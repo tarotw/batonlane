@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_USER: batonworks, POSTGRES_PASSWORD: "${BATONWORKS_DB_PASSWORD:?set it in .env}", POSTGRES_DB: batonworks }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD-SHELL, pg_isready -U batonworks], interval: 5s, retries: 20 }
+  server:
+    image: batonworks-server:0.3.0
+    build: { context: ., dockerfile: deploy/docker/server.Dockerfile }
+    env_file: [{ path: .env, required: false }]   # BATONWORKS_LDAP_*, BATONWORKS_LLM_* and the rest
+    environment:
+      BATONWORKS_DATABASE_URL: postgresql://batonworks:${BATONWORKS_DB_PASSWORD}@db:5432/batonworks
+      BATONWORKS_ADMIN_TOKEN: ${BATONWORKS_ADMIN_TOKEN:?set it in .env}
+      BATONWORKS_PUBLIC_URL: ${BATONWORKS_PUBLIC_URL:-http://localhost:8080}
+      BATONWORKS_WEBHOOK_URL: ${BATONWORKS_WEBHOOK_URL:-}
+      BATONWORKS_REMIND_HOURS: ${BATONWORKS_REMIND_HOURS:-24}
+      BATONWORKS_CATALOG_DIR: /catalog
+    volumes:
+      - ${BATONWORKS_CATALOG_PATH:-./catalog}:/catalog:ro   # everyone's skills
+      - ${BATONWORKS_CERTS_PATH:-./certs}:/certs:ro         # a company CA, for BATONWORKS_LDAP_CA_FILE and SSL_CERT_FILE
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: { db: { condition: service_healthy } }
+volumes: { db: {} }

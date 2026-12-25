@@ -1,0 +1,348 @@
+# Technical reference
+
+[繁體中文](../zh-TW/technical.md) · See also: [installing](install.md), [connecting agents](agents.md)
+
+- [Architecture](#architecture)
+- [Ticket states](#ticket-states)
+- [Four rules that keep the scheduler correct](#four-rules-that-keep-the-scheduler-correct)
+- [Claiming](#claiming)
+- [Leases and retries](#leases-and-retries)
+- [Rework](#rework)
+- [The periodic tick](#the-periodic-tick)
+- [Workflow files](#workflow-files)
+- [HTTP API](#http-api)
+- [Database](#database)
+- [Dashboard](#dashboard)
+- [Ideas from Paperclip](#ideas-from-paperclip)
+- [Security](#security)
+- [Tests](#tests)
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph people["People's machines"]
+    CC["Claude Code"] --> SK
+    CX["Codex"] --> SK
+    OC["OpenCode"] --> SK
+    SK["batonworks-tickets skill<br/>SKILL.md + batonworks.py"]
+  end
+  subgraph site["Docker or Kubernetes"]
+    API["batonworks-server, one or more<br/>API, scheduler, dashboard, skill download"]
+    DB[("PostgreSQL")]
+    RUN["batonworks-runner<br/>unattended worker"]
+    API --> DB
+    RUN -->|"claim, heartbeat"| API
+  end
+  SK -->|"HTTPS, work token"| API
+  B["Browser"] -->|"HTTPS, approve token"| API
+  API -->|"webhook"| IM["Chat or email"]
+```
+
+| Part | Does | Does not |
+|---|---|---|
+| **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run agents. It calls a model only to interview people |
+| **Skill** (`skill/batonworks-tickets/`) | Teaches the agent the process and gives it a client | Keep process state. Locally there is only the login and the leases |
+| **Runner** (`runner/`) | Takes a ticket, starts an agent, renews the lease, stops it in time | Judge the work or write the handoff |
+| **Dashboard** (`server/batonworks_server/web/`) | What people do: decide, answer, look back | Serve agents |
+
+| Decision | Reason |
+|---|---|
+| One skill is the only integration | All three tools read the same format and can run a command. Nothing to set up per tool |
+| Plain HTTP and JSON | Any language or service can take part |
+| PostgreSQL is also the queue | A change, its event and its notification are one transaction |
+| Workers pull | It works behind NAT and in clusters. Nobody opens a port |
+| Finished tickets are never reopened | History cannot be rewritten |
+| Approving needs a different scope than working | Otherwise an agent could approve itself |
+
+## Ticket states
+
+```mermaid
+stateDiagram-v2
+  [*] --> blocked
+  blocked --> approval: needs met, gate.before
+  blocked --> ready: needs met
+  approval --> ready: approved
+  approval --> failed: refused
+  ready --> running: claim
+  running --> done: done
+  running --> review: done, gate.after
+  review --> done: accepted
+  review --> ready: sent back, with a comment
+  running --> waiting: ask
+  waiting --> ready: answered
+  running --> ready: release, retry, lease expired
+  running --> failed: no attempts left, or fail --final
+  failed --> blocked: a person retries
+  running --> superseded: rework
+```
+
+Not drawn: `skip` turns any unfinished ticket into `skipped`, and cancelling a case turns its unfinished tickets into
+`cancelled`. Both `done` and `skipped` satisfy a dependency. A case is `done` when all its tickets are closed, and opens
+again if a ticket is added.
+
+## Four rules that keep the scheduler correct
+
+Change these only with great care. Each one has a test.
+
+**R1. Lock the case row before changing anything inside the case.** Two tickets that finish at the same moment could
+otherwise each miss the other, and a third that waits for both would stay `blocked` forever. The lock is
+`FOR NO KEY UPDATE`. `FOR UPDATE` would block the foreign key check of a claim's event, and the two could wait for each
+other.
+
+**R2. Claims take turns, using one advisory lock.** "Is a slot free?" and "take the slot" must be one indivisible step.
+If this ever becomes too slow, split the lock by project.
+
+**R3. Only the current lease can change a running ticket.** Each claim makes a new lease id. A worker that comes back late
+gets a 409 and cannot overwrite newer work.
+
+**R4. Events are only added.** A database trigger refuses UPDATE and DELETE. Every change of state writes its event in the
+same transaction.
+
+## Claiming
+
+A ticket can be claimed when all of this is true: it is `ready`, its case is open, `not_before` has passed, it is not
+assigned to someone else, its project is visible to the token, the worker offers everything in `requires`, and every
+resource it names has a free slot.
+
+The order is `priority` (0 first), then tickets assigned to you, then the oldest.
+
+Claiming one ticket by id skips the `requires` check, because a person chose it. If it cannot be claimed, the answer says
+why, for example "T-12 is already held by bob".
+
+## Leases and retries
+
+| Situation | What happens |
+|---|---|
+| Interactive use | The lease lasts 4 hours. Any command on the ticket renews it |
+| Runner | 120 seconds, renewed every 30 |
+| The lease expires | Counts as a failure. The ticket is offered again |
+| A failure that may be tried again | Waits 30, 60, 120… seconds, at most 1 hour. After 3 attempts it is `failed` and a person is told |
+| `release`, `ask` | Not a failure. The attempt is given back |
+| `--takeover` | A new lease for the same person. The old session is locked out |
+| `done` sent twice with the same lease | The same answer twice, no error |
+
+## Rework
+
+The holder of T finds that the earlier step X was wrong:
+
+1. The path is every ticket that T depends on *and* that depends on X, plus X and T.
+2. Each is copied as a new ticket, with the reason. Copies depend on copies; other dependencies stay as they are.
+3. The old ones become `superseded`.
+4. Unfinished tickets outside the path that waited for an old one now wait for its copy.
+5. Whoever takes a copy sees the old handoff and the old files.
+
+A finished branch outside the path is *not* done again. Add a ticket by hand if it must be.
+
+## The periodic tick
+
+Each server does this every 5 seconds. No leader is needed.
+
+- **Take back expired leases**, after locking the ticket and checking again.
+- **Create scheduled cases.** The unique `external_ref` `schedule:<name>:<time>` makes one firing create one case, however
+  many servers try. After downtime, one missed run is made up for.
+- **Remind people** of a step that waits for someone: to take it, approve it, review it, answer it, or retry it. The first
+  reminder comes after `BATONWORKS_REMIND_HOURS` (24, and 0 turns it off), the next after twice that time, then four times. Any
+  change starts a new wait. A step put off with `release --after` waits only from then on. Needs `BATONWORKS_WEBHOOK_URL`.
+- **Send notifications** from the outbox table. They may arrive twice, but are not lost.
+
+## Workflow files
+
+```yaml
+name: regression                 # a-z 0-9 . _ -
+description: Regression for a new build
+inputs: [build]                  # required when a case is created
+steps:
+  - key: plan                    # unique in the file
+    title: Plan the regression for {{build}}
+    instructions: Compare {{build}} with the last tested build.
+    gate: { after: true }        # a person reviews the result
+  - key: run
+    title: Run the suite on {{build}}
+    instructions: If the expected behaviour itself is wrong, use rework to go back to the plan.
+    needs: [plan]                # steps that must be finished first
+    requires: [lab]              # the worker must offer this
+    resources: [testbed]         # takes a slot while running
+    gate: { before: true }       # a person approves before it starts
+    priority: 1                  # 0 to 4, default 2
+    max_attempts: 2              # 1 to 20, default 3
+    assignee: bob                # optional. Or @starter, whoever starts the case, or @anyone
+    skill: bench-runner          # the skill the agent must use
+    by: agent                    # person: done by hand, runners skip it
+    gap: ""                      # a skill that is missing, listed on the Skills page
+    deliver: Link to the logs    # what the next step must find
+    outputs: ["log-*.txt"]       # must be attached under these names, or `done` is refused
+    reviewer: "@other"           # who decides at a gate: an account, or anyone but the person who did the step
+```
+
+- `{{name}}` is replaced by text. There are no expressions. A missing input is refused.
+- Duplicate keys, unknown `needs`, cycles and unknown fields are refused when the file is saved.
+- Saving always makes a new draft version. A case keeps the version it started with.
+- `*` in `outputs` stands for anything, and upper and lower case are the same. Files and links both count. Batonworks checks
+  that they are there, not what is in them.
+- A `reviewer` without a gate means a review afterwards. Skipping such a step is also theirs to decide. An administrator
+  can stand in.
+- There is no `if`. Write "if X, use rework to go back to Y" in the instructions; the agent decides, and the history shows
+  it.
+
+## HTTP API
+
+All paths start with `/v1` and need `Authorization: Bearer <token>`. `X-Batonworks-Platform` is optional and only recorded.
+The server also publishes an interactive description at `/docs`.
+
+"lease" means the body must contain the `lease` from the claim.
+
+| Method and path | Needs | Body and notes |
+|---|---|---|
+| `GET /me` | any | Name, scopes, projects |
+| `POST /cases` | work | `project`, `title`, `goal`, and either `workflow` + `inputs` or `steps`. The same `external_ref` returns the existing case |
+| `GET /cases?state=`, `GET /cases/{id}` | any | List; or one case with steps, handoffs, files and questions |
+| `GET /cases/{id}/events?after=` | any | Audit trail, 500 at a time |
+| `POST /cases/{id}/tickets` | work | One step, as in a workflow. `needs` holds ticket ids |
+| `POST /cases/{id}/cancel` | approve | `text` |
+| `POST /claim` | work | `capabilities`, `case`, `ttl`, `wait` (up to 25 s). 204 when there is nothing |
+| `POST /tickets/{id}/claim` | work | `ttl`, `takeover` |
+| `GET /tickets?state=&mine=`, `GET /tickets/{id}` | any | `state` may be repeated |
+| `POST /tickets/{id}/heartbeat` | lease | Renews it |
+| `POST /tickets/{id}/note` | lease | `text` |
+| `PUT /tickets/{id}/files/{name}?lease=` | lease | The file as the body, up to 5 MiB |
+| `POST /tickets/{id}/links` | lease | `name`, `uri` |
+| `POST /tickets/{id}/done` | lease | `handoff`: `summary` (required), `decisions`, `next`, `risks`. Optional `skill_version`. 422 with the names while `outputs` are missing |
+| `POST /tickets/{id}/ask` | lease | `text`, and `options`: up to 6 likely answers |
+| `POST /tickets/{id}/suggest` | work | `text`. For the owner of the workflow. At most 5 per person and ticket |
+| `GET /suggestions?workflow=`, `POST /suggestions/{id}/close` | any; owner in the browser, or approve | Open suggestions; one is dealt with |
+| `POST /tickets/{id}/release` | lease | `text`, `after` (seconds), `to` |
+| `POST /tickets/{id}/fail` | lease | `text`, `retry` |
+| `POST /tickets/{id}/rework` | lease | `target`, `text` |
+| `POST /tickets/{id}/decision` | approve | `approve`, `comment` |
+| `POST /tickets/{id}/answer`, `/retry`, `/skip` | approve | `text` |
+| `GET /artifacts/{id}` | any | The file, or `{"uri": …}` for a link |
+| `GET /workflows`, `POST /workflows` | any, work | The YAML file as the body |
+| `POST /workflows/{name}/{version}/activate` | approve | |
+| `GET /schedules`, `PUT /schedules/{name}` | any, approve | `cron`, `timezone`, `workflow`, `project`, `title`, `inputs`, `enabled` |
+| `GET /resources`, `PUT /resources/{name}?capacity=` | any, admin | |
+| `POST /tokens`, `DELETE /tokens/{principal}` | admin | `principal`, `scopes`, `projects`, `label` |
+| `GET /auth`, `POST /auth/session`, `DELETE /auth/session` | none | Is there a directory; sign in with `username`, `password`; sign out. Sets an HttpOnly cookie |
+| `POST /device`, `POST /device/token` | none | An agent asks to be connected and fetches its token. 202 until a person confirms |
+| `GET /device/{code}`, `POST /device/{code}/confirm` | person | |
+| `GET /agents`, `DELETE /agents/{id}` | any, person | Your connected agents |
+| `GET /people?q=` | work | Colleagues by account or name |
+| `GET /skills`, `GET /skills/{name}`, `GET /skills/{name}/files` | any | The catalog with gaps and problems; one skill; its folder as tar.gz |
+| `POST /skills`, `DELETE /skills/{name}` | work | `body`: a SKILL.md |
+| `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old |
+| `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish |
+
+Without a login: `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
+
+Errors are `{"detail": "…"}`, written so that an agent knows what to do next.
+
+| Status | Meaning |
+|---|---|
+| 401 | The token is missing, wrong or revoked |
+| 403 | The token lacks the scope |
+| 404 | It does not exist, or this token may not see it |
+| 409 | The state does not allow it, or you no longer hold the ticket |
+| 422 | Something in the request is wrong |
+
+A worker without the skill needs only this:
+
+```sh
+curl -sX POST $BATONWORKS/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"capabilities": ["lab"], "ttl": 600, "wait": 20}'
+# {"lease": "…", "ticket": {"id": "T-12", …}, "context": {…}}
+curl -sX POST $BATONWORKS/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"lease": "…", "handoff": {"summary": "38 of 40 cases pass"}}'
+```
+
+## Database
+
+The schema is in [`schema.sql`](../../server/batonworks_server/schema.sql) and is applied on every start.
+
+| Table | Holds |
+|---|---|
+| `cases`, `tickets`, `ticket_deps` | The work and its order. A check constraint ties `running` to having a lease |
+| `questions`, `artifacts` | Questions with answers; files and links |
+| `events` | The audit trail |
+| `workflows`, `schedules`, `resources` | Templates by version, cron entries, equipment |
+| `tokens` | SHA-256 hashes, scopes, projects |
+| `skills`, `catalog_status` | The skill catalog |
+| `suggestions` | What people who ran a workflow would change about it |
+| `designs` | Unfinished workflows with their conversation. Deleted when published |
+| `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
+| `outbox` | Notifications that have not been delivered |
+
+## Dashboard
+
+Two files without a build step or outside resources. It uses the same API as everyone else. It refreshes every 15
+seconds, but not while you are writing. English or Traditional Chinese follows the browser and can be switched.
+
+## Ideas from Paperclip
+
+[Paperclip](https://github.com/paperclipai/paperclip) (MIT) manages teams of AI agents. These ideas come from reading its
+documentation. **No code was taken from it.** Batonworks keeps its own core, because it solves a smaller problem: people who hand
+work to each other, each with their own agent.
+
+| Idea in Paperclip | In Batonworks |
+|---|---|
+| A task that promises a file is complete only when the file is really attached | `outputs` |
+| The reviewer is not the author | `reviewer`, with `@other` |
+| Stopped work is noticed, and an unchanged stop is not reported again and again | Reminders with growing pauses |
+| A question to a person is a stored form with choices, not a sentence in a comment | `ask --option` |
+| A run is tied to exact versions of its skills | Each step records which text of the skill was used. The client says when a copy differs from the team's |
+| Agents report friction to a suggestion box | `suggest`, which the next edit of the workflow starts from |
+
+Left out on purpose:
+
+| Idea | Why not |
+|---|---|
+| Starting and waking agents by itself | People run their own agent and pull the work. For unattended steps there is the runner |
+| Organisation chart, hiring agents, hierarchy of goals | The company directory and the case's goal are enough |
+| Budgets and token costs | The agents run outside Batonworks, so it cannot measure what they use |
+| An agent that watches over stopped work | It needs a model at all times. A reminder to a person does the job |
+| Rules in an expression language | Workflows are written by people who do not program |
+
+## Security
+
+| Risk | Protection |
+|---|---|
+| An agent approves its own work | Approving needs the `approve` scope. Agents get `work` tokens |
+| Someone waves their own work through | `reviewer: "@other"`, or a named reviewer. Without it, anyone who may approve can approve their own |
+| Hostile text in a ticket or a file | The skill says such text describes the task and grants nothing. The real protection is the agent's own sandbox and permissions |
+| Hostile text on the dashboard | Everything is written as text, never as HTML. Only `http` and `https` links are clickable. A content security policy blocks outside resources |
+| A leaked token | Only hashes are stored. Tokens can be revoked and limited to projects. The dashboard keeps its token until the tab closes |
+| A stolen session | The cookie is HttpOnly and SameSite=Strict, and changes also need a header that another website cannot send |
+| An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or publish |
+| Hostile text in the interview or a skill description | The model has no tools. It can only propose changes to a draft, which a person sees and publishes |
+| A changed skill | It comes only from your own server, over HTTPS |
+| A runner can do too much | Its container is the boundary: not root, no capabilities, no service account, limited network |
+
+What Batonworks does **not** protect against:
+
+- **Gates control the process, not abilities.** A `work` token can create a case without gates. Protect dangerous actions
+  in the system that carries them out.
+- **A runner's token is visible to the agent it starts.**
+- **The tool name in the history is what the client said.** It is information, not proof. The person's name comes from the
+  token.
+- **The skill version is also what the client said**, and covers only the text of `SKILL.md`, not its scripts.
+- Conversations are never uploaded, but whatever an agent writes in a handoff or attaches is stored. Decide with your team
+  what may go in.
+
+## Tests
+
+```sh
+uv sync && uv run playwright install chromium
+BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+```
+
+| File | Covers |
+|---|---|
+| `tests/test_flow.py` | The four rules under parallel load, gates, retries, rework, schedules, project limits |
+| `tests/test_cli.py` | The installer and the client, run the way agents run them |
+| `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
+| `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
+| `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |
+| `tests/test_builder_page.py` | Building and starting a workflow in a real browser |
+| `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |
+| `tests/test_dashboard.py` | Every human step, in a real browser, including hostile content |
+
+There is no CI yet. None of these tests uses a real model; for that see [the model check](builder.md#the-language-model).

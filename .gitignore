@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.batonworks/
+.env
+dist/
+deploy/k8s/secret.env
+/catalog/
+/certs/

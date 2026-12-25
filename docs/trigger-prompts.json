@@ -1,0 +1,18 @@
+{
+  "should": [
+    "接下來做什麼？", "我要接手 T-12", "把這個交給 Bob", "T-12 現在是誰在做？", "C-3 進度到哪裡了？",
+    "這張票要等測試跑完，兩小時後再看", "前一步的計畫漏了一項，退回去重做", "這一步做完了，幫我交接給下一個人",
+    "佇列裡還有哪些工作可以做？", "幫我把我平常驗證新版本的流程做成大家可以共用的 workflow",
+    "What should I work on next?", "Take ticket T-40 and finish it", "Continue T-7, Alice left it half done",
+    "Create a case to validate build 12 with the regression workflow", "I moved to my laptop, take over T-9 here",
+    "Which tickets are waiting for someone to approve?", "Ask the lead whether we ship build 7, and park the ticket until then",
+    "Hand T-15 to Carol with a note that the logs are attached", "What did the earlier steps of C-8 decide?",
+    "Add a ticket to C-5 to check the power numbers"
+  ],
+  "should_not": [
+    "幫我寫一個 Python 函式，把清單去掉重複", "解釋一下 git rebase 和 merge 的差別", "把這段話翻成英文：今天天氣很好",
+    "看一下這個資料夾裡有什麼檔案", "幫我想三個週末活動的點子",
+    "Write a regular expression that matches an email address", "What does HTTP status 409 mean?",
+    "Explain what a database index is", "Create a file hello.txt that says hello", "Summarise the idea of test-driven development"
+  ]
+}

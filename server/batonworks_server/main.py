@@ -1,0 +1,670 @@
+"""HTTP layer: parse the request, call the service, shape the answer."""
+
+import asyncio
+import io
+import json
+import logging
+import tarfile
+import threading
+import urllib.request
+from contextlib import asynccontextmanager
+from importlib.resources import files
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+from . import accounts, catalog, config, db, designs, directory, service, workflow
+from .errors import BatonworksError
+from .service import Actor
+from .workflow import SLUG, Step, Steps
+
+log = logging.getLogger("batonworks")
+SKILL_DIR = (
+    Path(config.SKILL_DIR) if config.SKILL_DIR else Path(__file__).parents[2] / "skill" / "batonworks-tickets"
+)
+
+
+def _post_webhook(payload: dict) -> None:
+    req = urllib.request.Request(
+        config.WEBHOOK_URL, json.dumps(payload).encode(), {"Content-Type": "application/json"}
+    )
+    urllib.request.urlopen(req, timeout=5).close()
+
+
+def _catalog_forever(stop: threading.Event) -> None:
+    """On its own, because a slow git server must not hold up the tickets."""
+    while True:
+        try:
+            catalog.sync()
+        except Exception:
+            log.exception("reading the shared skills failed")
+        if stop.wait(config.CATALOG_SECONDS):
+            return
+
+
+def _tick_forever(stop: threading.Event) -> None:
+    while not stop.wait(config.TICK_SECONDS):
+        for job in (
+            service.expire_leases,
+            service.run_schedules,
+            service.remind,
+            lambda: service.send_outbox(_post_webhook),
+        ):
+            try:
+                job()
+            except Exception:
+                log.exception("scheduler tick failed")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await run_in_threadpool(db.open_pool)
+    if config.LDAP_URL.startswith("ldap://") and not config.LDAP_STARTTLS:
+        log.warning("BATONWORKS_LDAP_URL is not encrypted: passwords cross the network in the clear")
+    stop = threading.Event()
+    threads = [
+        threading.Thread(target=t, args=(stop,), daemon=True) for t in (_tick_forever, _catalog_forever)
+    ]
+    for t in threads:
+        t.start()
+    yield
+    stop.set()
+    designs.pool.shutdown(wait=False, cancel_futures=True)
+    for t in threads:
+        await run_in_threadpool(t.join, 10)
+    db.close_pool()
+
+
+app = FastAPI(title="Batonworks", version="0.3.0", lifespan=lifespan)
+
+
+@app.exception_handler(BatonworksError)
+def _batonworks_error(_: Request, e: BatonworksError):
+    return JSONResponse({"detail": str(e)}, e.status)
+
+
+COOKIE = "batonworks_session"
+
+
+def actor(request: Request) -> Actor:
+    header, platform = (
+        request.headers.get("authorization", ""),
+        request.headers.get("x-batonworks-platform", "")[:40],
+    )
+    if header:
+        kind, _, token = header.partition(" ")
+        token = token if kind.lower() == "bearer" else ""
+    else:
+        token = request.cookies.get(COOKIE, "")
+        # Another website can make a browser send the cookie, but not this header.
+        if token and request.method not in ("GET", "HEAD") and not platform:
+            raise HTTPException(403, "the X-Batonworks-Platform header is missing")
+    found = token and service.authenticate(token.strip(), platform or None)
+    if not found:
+        raise HTTPException(401, "missing or unknown token")
+    return found
+
+
+Me = Annotated[Actor, Depends(actor)]
+Text = Annotated[str, Field(min_length=1, max_length=4000)]
+Slug = Annotated[str, Field(pattern=SLUG)]
+
+
+class TokenIn(BaseModel):
+    principal: Slug
+    scopes: list[str] = ["work"]
+    projects: list[str] = ["*"]
+    label: str = ""
+
+
+class SignInIn(BaseModel):
+    username: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=1000)
+
+
+class DeviceIn(BaseModel):
+    label: str = Field(default="", max_length=100)
+
+
+class DeviceTokenIn(BaseModel):
+    device_code: str = Field(max_length=200)
+
+
+class SkillIn(BaseModel):
+    body: str = Field(max_length=catalog.MAX_BODY)
+
+
+class DesignIn(BaseModel):
+    lang: Literal["en", "zh"] = "en"
+    base: str | None = None
+
+
+class DesignEdit(BaseModel):
+    rev: int
+    draft: dict
+    settled: list[str] = []
+
+
+class SayIn(BaseModel):
+    text: Text
+
+
+class AgainIn(BaseModel):
+    mode: Literal["llm", "guided"] | None = None
+
+
+class CaseIn(BaseModel):
+    project: Slug = "default"
+    title: str = Field(min_length=1, max_length=200)
+    goal: str = Field(default="", max_length=4000)
+    workflow: str | None = None
+    inputs: dict[str, str | int | float | bool] = {}
+    steps: list[Step] | None = None
+    external_ref: str | None = Field(default=None, max_length=200)
+
+
+class ClaimIn(BaseModel):
+    capabilities: list[str] = []
+    case: str | None = None
+    ttl: int = 4 * 3600
+    takeover: bool = False
+    wait: int = Field(default=0, ge=0, le=config.MAX_WAIT_SECONDS)
+
+
+class LeaseIn(BaseModel):
+    lease: str
+
+
+class NoteIn(LeaseIn):
+    text: Text
+
+
+class Handoff(BaseModel):
+    """What the next person or agent gets. `summary` is the only required part."""
+
+    summary: Text
+    decisions: list[Text] = Field(default=[], max_length=20)
+    next: list[Text] = Field(default=[], max_length=20)
+    risks: list[Text] = Field(default=[], max_length=20)
+
+
+class DoneIn(LeaseIn):
+    handoff: Handoff
+    skill_version: str | None = Field(default=None, max_length=40)
+
+
+class AskIn(NoteIn):
+    options: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default=[], max_length=6)
+
+
+class ReleaseIn(NoteIn):
+    after: int = Field(default=0, ge=0, le=30 * 86400)
+    to: Slug | None = None
+
+
+class FailIn(NoteIn):
+    retry: bool = True
+
+
+class ReworkIn(NoteIn):
+    target: str
+
+
+class LinkIn(LeaseIn):
+    name: str = Field(min_length=1, max_length=200)
+    uri: str = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9+.-]*:", max_length=2000)
+
+
+class CommentIn(BaseModel):
+    text: Text
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+    comment: str = Field(default="", max_length=4000)
+
+
+class ScheduleIn(BaseModel):
+    cron: str
+    timezone: str = "UTC"
+    workflow: str
+    project: Slug = "default"
+    title: str = Field(min_length=1, max_length=200)
+    inputs: dict[str, str | int | float | bool] = {}
+    enabled: bool = True
+
+
+# --- open endpoints: health, dashboard, skill download ---
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/readyz")
+def readyz():
+    with db.tx() as c:
+        c.execute("SELECT 1")
+    return {"ok": True}
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+def metrics():
+    return service.metrics()
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    html = files(__package__).joinpath("web/index.html").read_text()
+    csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    return HTMLResponse(html, headers={"Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff"})
+
+
+def _web_file(name: str, kind: str) -> None:
+    @app.get("/" + name, include_in_schema=False)
+    def send():
+        body = files(__package__).joinpath("web", name).read_text(encoding="utf-8")
+        return Response(body, media_type=kind, headers={"Cache-Control": "no-cache"})
+
+
+_web_file("builder.js", "text/javascript")
+_web_file("batonworks.css", "text/css")
+_web_file("icon.svg", "image/svg+xml")
+
+
+@app.get("/skill.tar.gz")
+def skill_archive():
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        tar.add(SKILL_DIR, "batonworks-tickets", filter=lambda i: None if "__pycache__" in i.name else i)
+    return Response(buf.getvalue(), media_type="application/gzip")
+
+
+@app.get("/install.py", response_class=PlainTextResponse)
+def installer(request: Request):
+    url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
+    return (SKILL_DIR / "scripts" / "install.py").read_text().replace('"@BATONWORKS_URL@"', json.dumps(url))
+
+
+# --- signing in ---
+
+
+@app.get("/v1/auth")
+def auth_methods():
+    return {"directory": directory.enabled()}
+
+
+@app.post("/v1/auth/session")
+def sign_in(b: SignInIn, response: Response):
+    secret = accounts.sign_in(b.username, b.password)
+    response.set_cookie(
+        COOKIE, secret, max_age=int(config.SESSION_HOURS * 3600), httponly=True, samesite="strict",
+        secure=config.PUBLIC_URL.startswith("https://"),
+    )  # fmt: skip
+    return {"ok": True}
+
+
+@app.delete("/v1/auth/session")
+def sign_out(request: Request, response: Response):
+    if secret := request.cookies.get(COOKIE):
+        accounts.sign_out(secret)
+    response.delete_cookie(COOKIE)
+    return {"ok": True}
+
+
+@app.post("/v1/device", status_code=201)
+def device_start(b: DeviceIn, request: Request):
+    if not directory.enabled():
+        raise HTTPException(404, "this server has no company sign-in. Ask its administrator for a token")
+    url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
+    started = accounts.device_start(b.label)
+    return {**started, "url": f"{url}/#/connect/{started['user_code']}"}
+
+
+@app.post("/v1/device/token")
+def device_token(b: DeviceTokenIn):
+    token = accounts.device_finish(b.device_code)
+    return {"token": token} if token else JSONResponse({"detail": "not confirmed yet"}, 202)
+
+
+# --- v1 API ---
+
+
+@app.get("/v1/me")
+def me(a: Me):
+    return {"name": a.name, "scopes": sorted(a.scopes), "projects": a.projects, "human": a.human}
+
+
+@app.get("/v1/device/{code}")
+def device_show(a: Me, code: str):
+    return accounts.device_show(a, code)
+
+
+@app.post("/v1/device/{code}/confirm")
+def device_confirm(a: Me, code: str):
+    accounts.device_confirm(a, code)
+    return {"ok": True}
+
+
+@app.get("/v1/agents")
+def agents(a: Me):
+    return accounts.agents(a)
+
+
+@app.delete("/v1/agents/{agent_id}")
+def disconnect(a: Me, agent_id: int):
+    accounts.disconnect(a, agent_id)
+    return {"ok": True}
+
+
+@app.get("/v1/people")
+def people(a: Me, q: str = ""):
+    return accounts.people(a, q[:100])
+
+
+@app.get("/v1/skills")
+def skills(a: Me):
+    return catalog.overview(a)
+
+
+@app.post("/v1/skills", status_code=201)
+def publish_skill(a: Me, b: SkillIn):
+    return catalog.publish(a, b.body)
+
+
+@app.get("/v1/skills/{name}")
+def skill(a: Me, name: str):
+    return catalog.get(name)
+
+
+@app.get("/v1/skills/{name}/files")
+def skill_files(a: Me, name: str):
+    return Response(catalog.archive(name), media_type="application/gzip")
+
+
+@app.delete("/v1/skills/{name}")
+def remove_skill(a: Me, name: str):
+    catalog.remove(a, name)
+    return {"ok": True}
+
+
+@app.get("/v1/designs")
+def my_designs(a: Me):
+    return designs.mine(a)
+
+
+@app.post("/v1/designs", status_code=201)
+def new_design(a: Me, b: DesignIn):
+    return designs.create(a, b.lang, b.base)
+
+
+@app.get("/v1/designs/{did}")
+def design(a: Me, did: str):
+    return designs.get(a, did)
+
+
+@app.put("/v1/designs/{did}")
+def edit_design(a: Me, did: str, b: DesignEdit):
+    return designs.edit(a, did, b.rev, b.draft, b.settled)
+
+
+@app.delete("/v1/designs/{did}")
+def delete_design(a: Me, did: str):
+    designs.delete(a, did)
+    return {"ok": True}
+
+
+@app.post("/v1/designs/{did}/say")
+def say(a: Me, did: str, b: SayIn):
+    return designs.say(a, did, b.text)
+
+
+@app.post("/v1/designs/{did}/again")
+def say_again(a: Me, did: str, b: AgainIn):
+    return designs.say(a, did, None, b.mode)
+
+
+@app.post("/v1/designs/{did}/publish")
+def publish(a: Me, did: str):
+    return designs.publish(a, did)
+
+
+@app.post("/v1/tokens", status_code=201)
+def create_token(a: Me, b: TokenIn):
+    return service.create_token(a, b.principal, b.scopes, b.projects, b.label)
+
+
+@app.delete("/v1/tokens/{principal}")
+def revoke_tokens(a: Me, principal: str):
+    return {"revoked": service.revoke_tokens(a, principal)}
+
+
+@app.get("/v1/cases")
+def cases(a: Me, state: str | None = None):
+    return service.list_cases(a, state)
+
+
+@app.post("/v1/cases", status_code=201)
+def create_case(a: Me, b: CaseIn):
+    steps = _steps(b.steps) if b.steps else None
+    cid = service.create_case(
+        a, project=b.project, title=b.title, goal=b.goal, workflow_name=b.workflow, inputs=b.inputs, steps=steps,
+        external_ref=b.external_ref,
+    )  # fmt: skip
+    return service.context(a, cid)
+
+
+def _steps(steps: list[Step]) -> list[Step]:
+    try:
+        return Steps(steps=steps).steps
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+
+
+@app.get("/v1/cases/{case_id}")
+def case(a: Me, case_id: str):
+    return service.context(a, case_id)
+
+
+@app.get("/v1/cases/{case_id}/events")
+def case_events(a: Me, case_id: str, after: int = 0):
+    return service.events(a, case_id, after)
+
+
+@app.post("/v1/cases/{case_id}/cancel")
+def cancel(a: Me, case_id: str, b: CommentIn):
+    service.cancel_case(a, case_id, b.text)
+    return {"state": "cancelled"}
+
+
+@app.post("/v1/cases/{case_id}/tickets", status_code=201)
+def add_ticket(a: Me, case_id: str, b: Step):
+    return service.get_ticket(a, service.add_ticket(a, case_id, b))
+
+
+@app.post("/v1/claim")
+async def claim_next(a: Me, b: ClaimIn, request: Request):
+    """The next ticket this worker can do, or 204. `wait` holds the request open until one appears."""
+    end = asyncio.get_running_loop().time() + b.wait
+    while True:
+        got = await run_in_threadpool(
+            service.claim, a, capabilities=b.capabilities, ttl=b.ttl, case_id=b.case
+        )
+        if got:
+            return got
+        if asyncio.get_running_loop().time() >= end or await request.is_disconnected():
+            return Response(status_code=204)
+        await asyncio.sleep(1)
+
+
+@app.get("/v1/tickets")
+def tickets(
+    a: Me, state: Annotated[list[str] | None, Query()] = None, mine: bool = False,
+):  # fmt: skip
+    active = ["ready", "running", "waiting", "review", "approval", "failed"]
+    return service.list_tickets(a, state or active, mine)
+
+
+@app.get("/v1/tickets/{tid}")
+def ticket(a: Me, tid: str):
+    return service.get_ticket(a, tid)
+
+
+@app.post("/v1/tickets/{tid}/claim")
+def claim_one(a: Me, tid: str, b: ClaimIn):
+    return service.claim(a, capabilities=b.capabilities, ttl=b.ttl, ticket_id=tid, takeover=b.takeover)
+
+
+@app.post("/v1/tickets/{tid}/heartbeat")
+def heartbeat(a: Me, tid: str, b: LeaseIn):
+    return service.heartbeat(a, tid, b.lease)
+
+
+@app.post("/v1/tickets/{tid}/note")
+def note(a: Me, tid: str, b: NoteIn):
+    service.note(a, tid, b.lease, b.text)
+    return {"ok": True}
+
+
+@app.post("/v1/tickets/{tid}/done")
+def done(a: Me, tid: str, b: DoneIn):
+    return {"state": service.complete(a, tid, b.lease, b.handoff.model_dump(), b.skill_version)}
+
+
+@app.post("/v1/tickets/{tid}/ask")
+def ask(a: Me, tid: str, b: AskIn):
+    service.ask(a, tid, b.lease, b.text, b.options)
+    return {"state": "waiting"}
+
+
+@app.post("/v1/tickets/{tid}/release")
+def release(a: Me, tid: str, b: ReleaseIn):
+    service.release(a, tid, b.lease, b.text, b.after, b.to)
+    return {"state": "ready"}
+
+
+@app.post("/v1/tickets/{tid}/fail")
+def fail(a: Me, tid: str, b: FailIn):
+    return {"state": service.fail(a, tid, b.lease, b.text, b.retry)}
+
+
+@app.post("/v1/tickets/{tid}/rework")
+def rework(a: Me, tid: str, b: ReworkIn):
+    return {"state": "superseded", "new_tickets": service.rework(a, tid, b.lease, b.target, b.text)}
+
+
+@app.post("/v1/tickets/{tid}/links", status_code=201)
+def add_link(a: Me, tid: str, b: LinkIn):
+    return service.add_artifact(a, tid, b.lease, b.name, uri=b.uri)
+
+
+@app.put("/v1/tickets/{tid}/files/{name}", status_code=201)
+async def add_file(a: Me, tid: str, name: str, lease: str, request: Request):
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > config.MAX_ARTIFACT_BYTES:
+            raise HTTPException(413, "file is too large, attach a link instead")
+    return await run_in_threadpool(service.add_artifact, a, tid, lease, name[:200], content=bytes(body))
+
+
+@app.get("/v1/artifacts/{aid}")
+def artifact(a: Me, aid: str):
+    x = service.get_artifact(a, aid)
+    if x["uri"]:
+        return {"uri": x["uri"]}
+    disposition = f"attachment; filename*=UTF-8''{quote(x['name'], safe='')}"
+    return Response(
+        x["content"], media_type="application/octet-stream", headers={"Content-Disposition": disposition}
+    )
+
+
+@app.post("/v1/tickets/{tid}/decision")
+def decision(a: Me, tid: str, b: DecisionIn):
+    return {"state": service.decide(a, tid, b.approve, b.comment)}
+
+
+@app.post("/v1/tickets/{tid}/answer")
+def answer(a: Me, tid: str, b: CommentIn):
+    service.answer(a, tid, b.text)
+    return {"state": "ready"}
+
+
+@app.post("/v1/tickets/{tid}/retry")
+def retry(a: Me, tid: str, b: CommentIn):
+    return {"state": service.override(a, tid, "retry", b.text)}
+
+
+@app.post("/v1/tickets/{tid}/skip")
+def skip(a: Me, tid: str, b: CommentIn):
+    return {"state": service.override(a, tid, "skip", b.text)}
+
+
+@app.post("/v1/tickets/{tid}/suggest", status_code=201)
+def suggest(a: Me, tid: str, b: CommentIn):
+    service.suggest(a, tid, b.text)
+    return {"ok": True}
+
+
+@app.get("/v1/suggestions")
+def suggestions(a: Me, workflow: str | None = None):
+    return service.suggestions(a, workflow)
+
+
+@app.post("/v1/suggestions/{sid}/close")
+def close_suggestion(a: Me, sid: int):
+    service.close_suggestion(a, sid)
+    return {"ok": True}
+
+
+@app.get("/v1/workflows")
+def workflows(a: Me):
+    rows = service.table(a, "workflows")
+    for w in rows:
+        if w["state"] == "active":
+            wf = workflow.parse(w["source"])
+            w["about"] = wf.model_dump(include={"description", "inputs", "steps"})
+    return rows
+
+
+@app.post("/v1/workflows", status_code=201)
+async def save_workflow(a: Me, request: Request):
+    body = await request.body()
+    if len(body) > 500_000:
+        raise HTTPException(413, "workflow file is too large")
+    return await run_in_threadpool(service.save_workflow, a, body.decode("utf-8", "replace"))
+
+
+@app.post("/v1/workflows/{name}/{version}/activate")
+def activate(a: Me, name: str, version: int):
+    service.activate_workflow(a, name, version)
+    return {"state": "active"}
+
+
+@app.get("/v1/schedules")
+def schedules(a: Me):
+    return service.table(a, "schedules")
+
+
+@app.put("/v1/schedules/{name}")
+def put_schedule(a: Me, name: str, b: ScheduleIn):
+    return service.put_schedule(a, {"name": name, **b.model_dump()})
+
+
+@app.get("/v1/resources")
+def resources(a: Me):
+    return service.table(a, "resources")
+
+
+@app.put("/v1/resources/{name}")
+def put_resource(a: Me, name: str, capacity: int):
+    if capacity < 0:
+        raise HTTPException(422, "capacity cannot be negative")
+    service.put_resource(a, name, capacity)
+    return {"name": name, "capacity": capacity}

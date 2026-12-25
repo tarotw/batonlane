@@ -1,0 +1,55 @@
+# Made-up people. Every password is the account name with "-demo" behind it, such as alice-demo.
+dn: dc=example,dc=com
+objectClass: dcObject
+objectClass: organization
+o: Example
+dc: example
+
+dn: ou=people,dc=example,dc=com
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=com
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=lookup,dc=example,dc=com
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: lookup
+userPassword: lookup-demo
+
+dn: uid=alice,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Chen
+sn: Chen
+userPassword: alice-demo
+memberOf: cn=batonworks-users,ou=groups,dc=example,dc=com
+
+dn: uid=bob,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Lin
+sn: Lin
+userPassword: bob-demo
+memberOf: cn=batonworks-users,ou=groups,dc=example,dc=com
+memberOf: cn=batonworks-leads,ou=groups,dc=example,dc=com
+
+dn: uid=carol,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Wu
+sn: Wu
+userPassword: carol-demo
+
+dn: cn=batonworks-users,ou=groups,dc=example,dc=com
+objectClass: groupOfNames
+cn: batonworks-users
+member: uid=alice,ou=people,dc=example,dc=com
+member: uid=bob,ou=people,dc=example,dc=com
+
+dn: cn=batonworks-leads,ou=groups,dc=example,dc=com
+objectClass: groupOfNames
+cn: batonworks-leads
+member: uid=bob,ou=people,dc=example,dc=com

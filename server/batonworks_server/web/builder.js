@@ -1,0 +1,512 @@
+"use strict";
+/* Building workflows, starting them, the skill catalog, and connecting agents.
+   Uses h, t, api, get, note, frame and act from index.html. Like there: textContent only, never innerHTML. */
+
+const BUILDER_ZH = {
+  "Skills": "Skill 目錄", "My agents": "我的 agent", "New workflow": "建立工作流", "Not finished yet": "還沒完成的",
+  "Untitled": "未命名", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
+  "Answer the questions, and the workflow takes shape. You can also change every step by hand.": "回答訪談的問題，工作流會跟著成形，每個步驟也可以直接修改。", "Who does what with which skill, and when it is handed on.": "每條工作流記錄誰用哪個 skill 做哪一步，以及何時交棒。",
+  "All skills": "全部 skill", "Uses skills": "使用的 skill", "Owners": "負責人", "Owner": "擁有者", "Version": "版本", "Handed on": "交付內容", "Handoff": "交付內容", "Approval": "核准點", "Rework": "退回規則",
+  "What the departments have shared. The builder picks from these.": "各部門貢獻的 skill，建立工作流時會從這裡挑選。", "Last read {when}": "最近同步 {when}", "Departments": "部門", "Used in workflows": "已用於工作流", "Missing": "缺少",
+  "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
+  "Describe how you work. Batonworks asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonworks 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
+  "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
+  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
+  "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
+  "No language model is connected, so Batonworks asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonworks 會依固定的問題來問。頁面上的內容都可以直接修改。",
+  "The last answer was interrupted.": "上一次回答中斷了。",
+  "Short name": "英文短名", "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
+  "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
+  "{n} things are still open. Publish anyway?": "還有 {n} 件事沒決定，仍要發布嗎？", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
+  "{id} is published. You can start it now.": "{id} 已發布，現在就可以開始。", "{id} is saved. Someone with approve rights has to activate it.": "{id} 已儲存，需要有核准權限的人啟用。",
+  "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "gates": "哪裡需要人核准或審查", "rework": "出錯時退回哪一步", "name": "名稱",
+  "That is settled": "已確認", "Steps appear here as you talk. You can also add them yourself.": "步驟會隨著對話出現在這裡，你也可以自己加。", "Add a step": "加一個步驟", "New step": "新的步驟",
+  "Hand over to {who}": "交棒給 {who}", "whoever starts it": "啟動的人", "anyone who is free": "有空的人", "Not decided": "未決定",
+  "By hand": "人工", "By hand, a skill is missing": "人工，缺 skill", "The agent itself": "agent 自己做", "Approval before": "開始前核准", "Review after": "完成後審查",
+  "Step": "步驟", "How it is done": "執行方式", "The agent, without a special skill": "agent 自己做，不用特別的 skill", "Someone, by hand": "由人動手做", "Missing skill, if one should exist": "缺少的 skill（如果應該要有）",
+  "Not in the catalog any more": "目錄裡已經沒有", "Who does it": "負責人", "A colleague": "指定同事", "Account name": "帳號", "What the next person must find": "要留給下一個人的東西", "Instructions": "做法說明",
+  "Someone approves before it starts": "開始前要有人核准", "Someone reviews the result": "結果要有人審查", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
+  "Start it": "開始這條工作流", "Title": "標題", "Start here": "在這裡開始", "Or say this to your agent": "或直接跟你的 agent 說", "Copy": "複製", "Copied": "已複製",
+  "Use Batonworks to start the workflow {name}": "用 Batonworks 開始工作流 {name}", "Use Batonworks to take {id}": "用 Batonworks 接手 {id}", "{id} has started. Say this to your agent: {say}": "{id} 已開始。跟你的 agent 說：{say}",
+  "Versions": "版本", "Fill in {name}.": "請填寫 {name}。",
+  "Your steps": "輪到你的步驟", "Say this to your agent to go on:": "跟你的 agent 說這句話就能繼續：", "How to begin": "開始使用",
+  "Connect your agent, once per machine.": "連接你的 agent，每台電腦做一次。", "Build a workflow out of how you already work.": "把你平常的做法建成一條工作流。", "Start it, and go on in your own agent.": "開始它，然後在你自己的 agent 裡繼續。",
+  "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonworks at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonworks 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
+  "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "Skills people are missing": "大家還缺的 skill", "Written down while building a workflow. Whoever can write one of these helps the most.": "這些是建立工作流時記下的缺口，最值得先補。",
+  "Used in a workflow, but not in the catalog: {list}": "工作流有用到、但目錄裡沒有：{list}", "{n} folders could not be read": "有 {n} 個資料夾讀不進來", "Publish a skill": "發布一個 skill",
+  "Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.": "貼上整份 SKILL.md。所有人都看得到。其他檔案不會上傳，所以有腳本的 skill 請放到共用的 repo。",
+  "{id} is in the catalog.": "{id} 已加入目錄。", "Remove": "移除", "{id} is removed.": "{id} 已移除。", "Remove {id} from the catalog?": "要把 {id} 從目錄移除嗎？",
+  "Connect an agent": "連接 agent", "1. Install the skill. It works for Claude Code, Codex and OpenCode.": "1. 安裝 skill，Claude Code、Codex、OpenCode 都能用。", "2. Connect. The command shows a link and a code, and you confirm here.": "2. 連線。指令會顯示連結和代碼，回到這裡確認。",
+  "Connected": "已連接的", "Nothing is connected yet.": "還沒有連接任何 agent。", "until {when}": "有效到 {when}", "Disconnect": "中斷連接", "Disconnect {id}? Agents there can no longer use Batonworks under your name.": "要中斷 {id} 嗎？那裡的 agent 就不能再用你的名義使用 Batonworks。", "{id} is disconnected.": "{id} 已中斷。",
+  "Connect this agent?": "要連接這個 agent 嗎？", "Only confirm if you just started this yourself, and the code is the same as on your screen.": "只有在這是你自己剛剛發起、而且代碼和你畫面上的相同時才確認。", "It can take steps and finish them under your name. It cannot approve anything.": "它可以用你的名義接步驟、完成步驟，但不能核准任何事。",
+  "Yes, connect it": "確認連接", "It is connected. Go back to your agent.": "連接完成，回到你的 agent 就可以了。", "This agent is already connected.": "這個 agent 已經連接了。",
+  "Files or links that must be attached": "必須附上的檔案或連結", "One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.": "一行一個名稱，沒附上就不能完成這一步。* 代表任意文字，例如 log-*.txt。",
+  "Who decides": "誰來決定", "anyone who may approve": "任何有核准權限的人", "someone other than its author": "非執行者本人", "Must be attached": "必須附上",
+  "Suggestions from people who ran it": "執行過的人提出的建議", "Handled": "已處理", "Press Change to work these in. Batonworks then starts the conversation with them.": "按「修改」就能把這些納入，Batonworks 會從這些建議開始對話。", "{n} suggestions": "{n} 則建議",
+  "Sign in with your company account to do this.": "請用公司帳號登入後再操作。",
+};
+const BUILDER_EN = {
+  goal: "What it is for", steps: "Which steps there are", how: "How it is done", who: "Who does it", deliver: "What the next person must find", gates: "Where a person approves or reviews", rework: "Where it goes back to when it fails", name: "A name",
+};
+
+const TOPICS = [["goal", "Goal"], ["steps", "Steps"], ["how", "Skill"], ["who", "Owners"], ["deliver", "Handoff"], ["gates", "Approval"], ["rework", "Rework"], ["name", "Name"]];
+
+const STARTER = "@starter", ANYONE = "@anyone", OTHER = "@other";
+const who = (a) => (!a ? t("Not decided") : a === STARTER ? t("whoever starts it") : a === ANYONE ? t("anyone who is free") : a);
+
+function field(label, input, hint) {
+  return h("div", {}, h("label", { for: input.id }, label), input, hint && h("p", { class: "soft small" }, hint));
+}
+async function copy(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch { // no clipboard without HTTPS
+    const x = h("textarea", {}, text);
+    document.body.append(x);
+    x.select();
+    document.execCommand("copy");
+    x.remove();
+  }
+  button.textContent = t("Copied");
+  setTimeout(() => (button.textContent = t("Copy")), 2000);
+}
+const say = (text, command) => h("div", { class: "say" + (command ? " command" : "") }, h("code", {}, text), h("button", { type: "button", class: "small-button", onclick: (e) => copy(text, e.currentTarget) }, t("Copy")));
+async function guard(work) {
+  try { return await work(); } catch (e) { if (!(e instanceof Gone)) note(e.message, true); }
+}
+
+/* --- the picture of a workflow --- */
+
+/* Steps that can run at the same time share a row. */
+function rows(steps) {
+  const level = {};
+  for (const s of steps) level[s.key] = Math.max(-1, ...s.needs.map((n) => level[n] ?? -1)) + 1;
+  const out = [];
+  for (const s of steps) (out[level[s.key]] ||= []).push(s);
+  return out;
+}
+/* `edit` is left out when the picture is only to look at. */
+function flow(steps, edit) {
+  const byKey = Object.fromEntries(steps.map((s) => [s.key, s]));
+  return h("ol", { class: "flow" }, rows(steps).map((row, i) => h("li", {},
+    i > 0 && h("div", { class: "arrow" }, handover(row, byKey)),
+    h("div", { class: "lane" }, row.map((s) => card(s, steps, edit))))));
+}
+function handover(row, byKey) {
+  const next = [...new Set(row.filter((s) => s.assignee && (s.assignee === ANYONE || s.needs.some((n) => byKey[n]?.assignee !== s.assignee))).map((s) => who(s.assignee)))];
+  return next.length > 0 && h("span", {}, icon("right", true), t("Hand over to {who}", { who: next.join(", ") }));
+}
+function card(s, steps, edit) {
+  const how = s.skill ? h("span", { class: "chip skill" }, s.skill)
+    : s.gap ? h("span", { class: "chip gap" }, t("By hand, a skill is missing"))
+    : s.by === "person" ? h("span", { class: "chip" }, t("By hand"))
+    : s.by === "agent" ? h("span", { class: "chip" }, t("The agent itself"))
+    : h("span", { class: "chip open" }, t("Not decided"));
+  const open = edit && edit.selected === s.key;
+  const cell = (label, value) => h("span", {}, h("span", { class: "key" }, t(label)), value);
+  const head = [h("span", { class: "no", "aria-hidden": "true" }, String(steps.indexOf(s) + 1)), h("span", {},
+    h("span", { class: "name" }, s.title, s.gate.before && h("span", { class: "chip gate" }, t("Approval before")), s.gate.after && h("span", { class: "chip gate" }, t("Review after"))),
+    !open && h("span", { class: "cells small" }, cell("How it is done", [how, s.gap && h("span", { class: "text soft" }, " " + s.gap)]),
+      cell("Who does it", s.assignee ? who(s.assignee) : h("span", { class: "chip open" }, t("Not decided"))),
+      s.deliver && cell("Handed on", h("span", { class: "text" }, s.deliver)),
+      s.outputs?.length > 0 && cell("Must be attached", h("span", { class: "text" }, s.outputs.join(", "))),
+      s.reviewer && cell("Who decides", h("span", { class: "text" }, s.reviewer === OTHER ? t("someone other than its author") : s.reviewer))))];
+  return h("div", { class: "card" + (open ? " selected" : ""), "data-step": s.key },
+    edit ? h("button", { type: "button", class: "head", id: "head-" + s.key, "aria-expanded": String(open), onclick: () => edit.select(open ? null : s.key) }, head) : h("div", { class: "head" }, head),
+    open && editor(s, steps, edit));
+}
+
+/* --- the builder --- */
+
+let B = null; // { d: the design from the server, skills, selected, queue, busy, timer }
+
+async function build(id) {
+  clearTimeout(timer);
+  const mine = visit;
+  if (B) clearTimeout(B.timer);
+  const [d, c] = await Promise.all([get("/designs/" + encodeURIComponent(id)), get("/skills")]);
+  if (mine !== visit) return;
+  B = { d, skills: c.skills, selected: null, naming: null, queue: [], busy: false, timer: 0 };
+  frame(PAGES.find((p) => p[0] === "workflows"), [title(t("Workflow builder"), t("Answer the questions, and the workflow takes shape. You can also change every step by hand."),
+    h("button", { type: "button", class: "go", onclick: publish }, t("Publish")), ["workflows", "Workflows", t("Draft")]), h("div", { class: "builder" }, h("section", { id: "chat", "aria-label": t("Conversation") }), h("section", { id: "draft" }))], true);
+  drawChat();
+  drawDraft();
+  watch();
+}
+/* Redrawing between the press and the release of a mouse button would swallow the click, and redrawing while someone
+   puts a Chinese word together would break the word. Both wait. */
+let held = null, waiting = new Set();
+const letGo = () => setTimeout(() => { held = null; const all = waiting; waiting = new Set(); if (document.getElementById("draft") && B) all.forEach((draw) => draw()); });
+addEventListener("pointerdown", () => { held = "pointer"; }, true);
+for (const e of ["pointerup", "pointercancel", "dragend"]) addEventListener(e, letGo, true);
+addEventListener("change", (e) => { if (e.target.tagName === "SELECT") letGo(); }, true); // its list swallows the release
+addEventListener("compositionstart", () => { held = "word"; }, true);
+addEventListener("compositionend", letGo, true);
+const later = (draw) => (held ? waiting.add(draw) : draw());
+
+const here = (id) => B && B.d.id === id && document.getElementById("draft");
+
+/* While the model works on an answer, ask for it every second. */
+function watch() {
+  clearTimeout(B.timer);
+  const id = B.d.id;
+  if (!B.d.thinking) return;
+  B.timer = setTimeout(async () => {
+    let d;
+    try { d = await get("/designs/" + id); } catch (e) { if (!(e instanceof Gone) && here(id)) watch(); return; }
+    if (!here(id)) return;
+    if (!d.thinking && !B.busy) accept(d);
+    else if (!d.thinking) B.d.thinking = true;
+    watch();
+  }, 1000);
+}
+function accept(d) {
+  const talked = d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
+  B.d = d;
+  if (B.selected && !d.draft.steps.some((s) => s.key === B.selected)) B.selected = null;
+  if (talked) later(drawChat);
+  later(drawDraft);
+}
+
+/* An edit is a function on the draft. If the draft moved on in the meantime, the edit is simply made again on the new one. */
+async function change(fn) {
+  B.queue.push(fn);
+  if (B.busy) return;
+  const b = B, path = "/designs/" + b.d.id;
+  b.busy = true;
+  let tries = 0;
+  while (b.queue.length) {
+    const draft = structuredClone(b.d.draft), settled = new Set(b.d.settled);
+    b.queue[0](draft, settled);
+    try {
+      const d = await (await api("PUT", path, { rev: b.d.rev, draft, settled: [...settled] })).json();
+      b.queue.shift();
+      tries = 0;
+      if (B === b && here(d.id)) { note(""); accept(d); } else b.d = d;
+    } catch (e) {
+      if (e.status === 409 && ++tries < 5) { b.d = await get(path).catch(() => b.d); continue; }
+      b.queue = [];
+      if (!(e instanceof Gone) && B === b) { drawDraft(); note(e.message, true); }
+    }
+  }
+  b.busy = false;
+  if (B === b && here(b.d.id)) watch();
+}
+const changeStep = (key, fn) => change((d) => { const s = d.steps.find((x) => x.key === key); if (s) fn(s, d); });
+
+async function send(path, body) {
+  const id = B.d.id;
+  B.d.thinking = true;
+  if (body.text) B.d.messages = [...B.d.messages, { who: "person", text: body.text }];
+  drawChat();
+  try {
+    const d = await (await api("POST", "/designs/" + id + path, body)).json();
+    if (here(id)) { B.d = { ...d, messages: [] }; accept(d); watch(); document.getElementById("answer")?.focus(); }
+  } catch (e) {
+    if (e instanceof Gone || !here(id)) return;
+    const d = await get("/designs/" + id).catch(() => null);
+    if (d) { B.d = d; drawChat(); watch(); }
+    const again = document.getElementById("answer");
+    if (again && !again.value) again.value = body.text || "";
+    note(e.message, true);
+  }
+}
+
+function drawChat() {
+  const d = B.d, last = d.messages[d.messages.length - 1];
+  const failed = last && last.error, idle = !d.thinking;
+  const old = document.getElementById("answer"), writing = old && old === document.activeElement;
+  const box = h("textarea", { id: "answer", rows: 2, maxlength: 4000, placeholder: t("Your answer"), "aria-label": t("Your answer") });
+  if (old) box.value = old.value;
+  const submit = () => { const text = box.value.trim(); if (text && !B.d.thinking) { box.value = ""; send("/say", { text }); } };
+  // Enter also confirms a word in a Chinese input method. That one must not send.
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } });
+  const again = (label, mode) => h("button", { type: "button", onclick: () => send("/again", { mode }) }, t(label));
+  const log = h("div", { class: "talk", role: "log" },
+    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonworks"), text(m.text))),
+    d.thinking && h("p", { class: "soft thinking" }, t("Thinking…")));
+  document.getElementById("chat").replaceChildren(
+    h("div", { class: "bar-top" }, t("Interview")),
+    d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonworks asks its fixed questions. You can change everything on the page.")) || "",
+    log,
+    idle && last && last.options && last.options.length > 0 ? h("div", { class: "options" }, last.options.map((o) =>
+      h("button", { type: "button", onclick: () => send("/say", { text: o.label }) }, o.label, o.note && h("span", { class: "soft small" }, o.note)))) : "",
+    idle && (failed || d.stuck) ? h("div", { class: "actions" }, d.stuck && h("span", { class: "soft" }, t("The last answer was interrupted.")), again("Try again", null), d.mode === "llm" && again("Go on without the model", "guided")) : "",
+    idle && d.model && d.mode === "guided" ? h("button", { type: "button", class: "link small", onclick: () => send("/again", { mode: "llm" }) }, t("Use the model again")) : "",
+    h("form", { onsubmit: (e) => { e.preventDefault(); submit(); } }, box, h("div", { class: "row" }, h("button", { class: "go", disabled: d.thinking }, t("Send")), h("span", { class: "soft small" }, t("Enter sends, Shift+Enter starts a new line.")))));
+  log.scrollTop = log.scrollHeight;
+  if (writing) { box.focus({ preventScroll: true }); box.setSelectionRange(old.selectionStart, old.selectionEnd); }
+}
+
+/* Redraw the draft, but leave whoever is typing in it alone: same field, same text, same cursor. */
+function drawDraft() {
+  const root = document.getElementById("draft"), active = document.activeElement;
+  const typing = root.contains(active) && active.id ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+  const wasOpen = root.querySelector("details.todo")?.open;
+  const { draft, open } = B.d;
+  const name = h("input", { id: "wf-name", value: draft.name, maxlength: 64, spellcheck: "false", placeholder: "nightly-regression",
+    onchange: (e) => { const v = e.target.value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, ""); change((d) => { d.name = v; }); } });
+  const about = h("textarea", { id: "wf-about", rows: 2, maxlength: 2000, onchange: (e) => { const v = e.target.value; change((d) => { d.description = v; }); } }, draft.description);
+  const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById("s-title"); if (x) x.focus(); else document.getElementById("head-" + key)?.focus(); } };
+  const points = open.map((p) => {
+    const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
+    return h("li", {}, p.step ? h("button", { type: "button", class: "link", onclick: () => edit.select(p.step) }, i + 1 + ". " + draft.steps[i].title + ": " + label) : label,
+      ["gates", "rework"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
+  });
+  // Until there are steps, nothing about steps can be settled, and what to hand on depends on who comes next.
+  const left = new Set(open.map((p) => p.kind));
+  if (!draft.steps.length) for (const [kind] of TOPICS) if (kind !== "goal" && (kind !== "name" || !draft.name)) left.add(kind);
+  if (left.has("who") && draft.steps.length > 1) left.add("deliver");
+  root.replaceChildren(
+    h("div", { class: "panel" }, h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))),
+      h("div", { class: "two" }, field(t("Short name"), name), field(t("What it is for"), about)),
+      draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.join(", ") })),
+      open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t("{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, t("Everything is decided."))),
+    draft.steps.length ? flow(draft.steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")),
+    h("button", { type: "button", onclick: () => addStep(draft.steps.length ? draft.steps[draft.steps.length - 1].key : null) }, icon("plus", true), t("Add a step")));
+  if (B.fresh && B.fresh === B.selected && draft.steps.some((s) => s.key === B.fresh)) {
+    B.fresh = null;
+    const x = document.getElementById("s-title");
+    x.focus();
+    x.select();
+  } else if (typing) {
+    const x = document.getElementById(typing.id);
+    if (x) {
+      if (["INPUT", "TEXTAREA"].includes(x.tagName) && x.type !== "checkbox") x.value = typing.value;
+      x.focus({ preventScroll: true });
+      if (typing.start !== null && typing.start !== undefined && x.setSelectionRange) try { x.setSelectionRange(typing.start, typing.end); } catch { /* not a text field */ }
+    }
+  }
+}
+function addStep(after) {
+  let n = B.d.draft.steps.length + 1;
+  while (B.d.draft.steps.some((s) => s.key === "step-" + n)) n++;
+  const key = "step-" + n;
+  change((d) => {
+    B.selected = B.fresh = key; B.naming = null; // here and not before, because an earlier edit may still be on its way
+    // Whatever came after now comes after the new step.
+    if (after) for (const s of d.steps) if (s.needs.includes(after)) s.needs = s.needs.map((x) => (x === after ? key : x));
+    d.steps.push({ key, title: t("New step"), needs: after ? [after] : [] });
+  });
+}
+function removeStep(key) {
+  B.selected = null;
+  change((d) => {
+    const gone = d.steps.find((s) => s.key === key);
+    d.steps = d.steps.filter((s) => s.key !== key);
+    for (const s of d.steps) if (s.needs.includes(key)) s.needs = [...new Set([...s.needs.filter((x) => x !== key), ...gone.needs])];
+  });
+}
+/* One of a few choices, or a colleague's account. B.naming remembers that someone chose to write a name, because saving
+   the field before it redraws the page. */
+function person(id, value, choices, set) {
+  const known = !value || choices.some(([v]) => v === value), naming = B.naming === id || !known;
+  const list = h("datalist", { id: id + "-people" });
+  const account = h("input", { id: id + "-account", list: list.id, value: known ? "" : value, placeholder: t("Account name"), "aria-label": t("Account name"), autocomplete: "off", spellcheck: "false",
+    oninput: (e) => findPeople(e.target.value, list), onchange: (e) => { const v = e.target.value.trim().toLowerCase(); if (v) { B.naming = null; set(v); } } });
+  const pick = h("select", { id, onchange: (e) => {
+    const v = e.target.value;
+    B.naming = v === "name" ? id : null;
+    account.hidden = v !== "name";
+    if (v === "name") account.focus(); else set(v || null);
+  } }, [...choices, ["name", t("A colleague")]].map(([v, label]) => h("option", { value: v, selected: v === (naming ? "name" : value || "") }, label)));
+  account.hidden = !naming;
+  return h("div", { class: "row" }, pick, account, list);
+}
+function editor(s, steps, edit) {
+  const area = (id, value, set, rows = 2) => h("textarea", { id, rows, onchange: (e) => { const v = e.target.value; changeStep(s.key, (x) => set(x, v)); } }, value);
+  const owners = Map.groupBy ? Map.groupBy(B.skills, (x) => x.owner || t("Others")) : B.skills.reduce((m, x) => m.set(x.owner || t("Others"), [...(m.get(x.owner || t("Others")) || []), x]), new Map());
+  const known = B.skills.find((x) => x.name === s.skill);
+  const now = s.skill ? "skill:" + s.skill : s.by || "";
+  const option = (value, label, title) => h("option", { value, selected: value === now, title }, label);
+  const how = h("select", { id: "s-how", onchange: (e) => { const v = e.target.value; changeStep(s.key, (x) => { x.skill = v.startsWith("skill:") ? v.slice(6) : null; x.by = v.startsWith("skill:") ? "agent" : v || null; if (x.by !== "person") x.gap = ""; }); } },
+    option("", t("Not decided")), option("agent", t("The agent, without a special skill")), option("person", t("Someone, by hand")),
+    s.skill && !known && option(now, s.skill + " (" + t("Not in the catalog any more") + ")"),
+    [...owners].map(([owner, list]) => h("optgroup", { label: owner }, list.map((x) => option("skill:" + x.name, x.name, x.description)))));
+  const whom = person("s-who", s.assignee, [["", t("Not decided")], [STARTER, t("whoever starts it")], [ANYONE, t("anyone who is free")]], (v) => changeStep(s.key, (x) => { x.assignee = v; }));
+  const check = (id, label, on, set) => h("label", { class: "check", for: id }, h("input", { type: "checkbox", id, checked: on, onchange: (e) => { const v = e.target.checked; changeStep(s.key, (x) => set(x, v)); } }), label);
+  const gate = (when) => (x, v) => { x.gate[when] = v; if (!x.gate.before && !x.gate.after) x.reviewer = null; };
+  const judge = person("s-judge", s.reviewer, [["", t("anyone who may approve")], [OTHER, t("someone other than its author")]], (v) => changeStep(s.key, (x) => { x.reviewer = v; }));
+  // A step cannot come after something that waits for it.
+  const after = new Set([s.key]);
+  for (const x of steps) if (x.needs.some((n) => after.has(n))) after.add(x.key);
+  const earlier = steps.filter((x) => !after.has(x.key));
+  return h("div", { class: "editor" },
+    field(t("Step"), h("input", { id: "s-title", value: s.title, maxlength: 200, onchange: (e) => { const v = e.target.value.trim(); if (v) changeStep(s.key, (x) => { x.title = v; }); } })),
+    field(t("How it is done"), how, known && known.description),
+    s.by === "person" && field(t("Missing skill, if one should exist"), area("s-gap", s.gap, (x, v) => { x.gap = v.trim(); })),
+    h("div", {}, h("label", { for: "s-who" }, t("Who does it")), whom),
+    field(t("What the next person must find"), area("s-deliver", s.deliver, (x, v) => { x.deliver = v; })),
+    field(t("Files or links that must be attached"), area("s-outputs", s.outputs.join("\n"), (x, v) => { x.outputs = [...new Set(v.split("\n").map((o) => o.trim()).filter(Boolean))]; }), t("One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.")),
+    field(t("Instructions"), area("s-instructions", s.instructions, (x, v) => { x.instructions = v; }, 4)),
+    check("s-before", t("Someone approves before it starts"), s.gate.before, gate("before")),
+    check("s-after", t("Someone reviews the result"), s.gate.after, gate("after")),
+    (s.gate.before || s.gate.after) && h("div", {}, h("label", { for: "s-judge" }, t("Who decides")), judge),
+    earlier.length > 0 && h("fieldset", {}, h("legend", {}, t("Comes after")), earlier.map((x) => check("s-need-" + x.key, steps.indexOf(x) + 1 + ". " + x.title, s.needs.includes(x.key), (y, v) => { y.needs = v ? [...y.needs, x.key] : y.needs.filter((n) => n !== x.key); }))),
+    h("div", { class: "actions" }, h("button", { type: "button", onclick: () => edit.select(null) }, t("Close")), h("button", { type: "button", onclick: () => addStep(s.key) }, t("Add a step after this")), h("button", { type: "button", class: "stop push", onclick: () => removeStep(s.key) }, t("Remove step"))));
+}
+let peopleTimer = 0;
+function findPeople(text, list) {
+  clearTimeout(peopleTimer);
+  if (text.trim().length < 2) return;
+  peopleTimer = setTimeout(async () => {
+    const found = await get("/people?q=" + encodeURIComponent(text.trim())).catch(() => []);
+    list.replaceChildren(...found.map((p) => h("option", { value: p.username }, p.name)));
+  }, 250);
+}
+async function publish() {
+  while (B.busy) await new Promise((r) => setTimeout(r, 50));
+  const { draft, open, id } = B.d;
+  if (!draft.steps.length) return note(t("Add at least one step first."), true);
+  if (!draft.name) { note(t("Give it a short name first."), true); return document.getElementById("wf-name").focus(); }
+  if (open.length && !confirm(t("{n} things are still open. Publish anyway?", { n: open.length }))) return;
+  await guard(async () => {
+    const r = await (await api("POST", "/designs/" + id + "/publish")).json();
+    flash = t(r.state === "active" ? "{id} is published. You can start it now." : "{id} is saved. Someone with approve rights has to activate it.", { id: r.name });
+    location.hash = "#/workflows/" + r.name;
+  });
+}
+
+/* --- workflows --- */
+
+async function design(base) {
+  await guard(async () => { location.hash = "#/build/" + (await (await api("POST", "/designs", { lang, base })).json()).id; });
+}
+workflows.load = async () => { const [list, drafts, ideas] = await Promise.all([get("/workflows"), get("/designs"), get("/suggestions")]); return { list, drafts, ideas }; };
+function workflows({ list, drafts, ideas }) {
+  const names = [...new Set(list.map((w) => w.name))], told = (name) => ideas.filter((x) => x.workflow === name).length;
+  return [
+    title(t("Workflows"), t("Who does what with which skill, and when it is handed on."), h("button", { class: "go", onclick: () => design(null) }, icon("plus", true), t("New workflow"))),
+    !names.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonworks asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.")),
+    drafts.length > 0 && [h("h2", {}, t("Not finished yet")), h("ul", { class: "panel table plain list" }, drafts.map((d) => {
+      const title = d.name || (d.description || "").slice(0, 60) || t("Untitled");
+      return h("li", { class: "row" }, h("a", { href: "#/build/" + d.id }, title), h("span", { class: "small soft" }, t("{n} steps", { n: d.steps }) + " · " + when(d.updated_at)),
+        h("button", { class: "link quiet small push", "aria-label": t("Delete") + " " + title, onclick: () => confirm(t("Delete this draft and its conversation?")) && guard(async () => { await api("DELETE", "/designs/" + d.id); show(true); }) }, t("Delete")));
+    }))],
+    names.length > 0 && drafts.length > 0 && h("h2", {}, t("Workflows")),
+    names.map((name) => {
+      const active = list.find((w) => w.name === name && w.state === "active"), any = list.find((w) => w.name === name);
+      return h("section", { class: "panel" },
+        h("div", { class: "row" }, h("h3", {}, h("a", { href: "#/workflows/" + encodeURIComponent(name) }, name)), !active && h("span", { class: "state" }, t("Not active yet")), h("span", { class: "small soft" }, any.owner), told(name) > 0 && h("a", { class: "small", href: "#/workflows/" + encodeURIComponent(name) }, t("{n} suggestions", { n: told(name) })),
+          active && h("a", { class: "button small-button push", href: "#/workflows/" + encodeURIComponent(name) }, t("Start"))),
+        active && [active.about.description && h("p", { class: "text soft" }, active.about.description),
+          h("div", { class: "chain" }, active.about.steps.map((s, i) => [i > 0 && icon("next", true), h("span", {}, s.title)]))]);
+    }),
+  ];
+}
+/* What people who ran the workflow would change about it. */
+function heard(ideas, mayClose) {
+  return ideas.length > 0 && [h("h2", {}, t("Suggestions from people who ran it")), mayClose && h("p", { class: "soft" }, t("Press Change to work these in. Batonworks then starts the conversation with them.")),
+    h("section", { class: "panel" }, ideas.map((x) => {
+      const area = h("div", { class: "step", "data-idea": x.id });
+      area.append(h("div", { class: "row" }, h("b", {}, x.step_title), h("a", { class: "small soft", href: "#/cases/" + x.case_id }, x.ticket_id), h("span", { class: "small soft" }, t("by {who}", { who: x.created_by }) + " · " + t("Version {n}", { n: x.version }) + " · " + when(x.created_at))),
+        text(x.text), h("div", { class: "problem", role: "alert" }));
+      if (mayClose) area.append(h("div", { class: "actions" }, h("button", { onclick: () => act(area, "/suggestions/" + x.id + "/close", null, "") }, t("Handled"))));
+      return area;
+    }))];
+}
+function workflowPage({ list, ideas }, name) {
+  const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active");
+  if (!versions.length) return h("p", { class: "message bad" }, t("Not found. It may be in a project you cannot see."));
+  const mayActivate = mayDecide() || (me.human && versions[0].owner === me.name);
+  return [
+    title(name, active && active.about.description, h("button", { onclick: () => design(name) }, t("Change")), ["workflows", "Workflows", name]),
+    active && [facts([["Owner", versions[0].owner], ["Version", String(active.version)], ["Steps", String(active.about.steps.length)], ["Uses skills", [...new Set(active.about.steps.map((s) => s.skill).filter(Boolean))].join(", ")]]),
+      starter(active), h("h2", {}, t("Steps")), flow(active.about.steps)],
+    heard(ideas.filter((x) => x.workflow === name), mayActivate),
+    h("h2", {}, t("Versions")),
+    h("section", { class: "panel" }, versions.map((w) => {
+      const id = w.name + "@" + w.version, area = h("div", { class: "step" });
+      area.append(
+        h("div", { class: "row" }, h("b", {}, t("Version {n}", { n: w.version })), state(w.state), h("span", { class: "small soft" }, t("by {who}", { who: w.created_by }))),
+        ...(active && active !== w ? [h("details", { "data-k": "d" + id }, h("summary", { class: "small" }, t("Changes from the active version ({id})", { id: name + "@" + active.version })),
+          active.source === w.source ? h("p", { class: "soft" }, t("Same as the active version.")) : diff(active.source, w.source))] : []),
+        h("details", { "data-k": "s" + id }, h("summary", { class: "small" }, t("Show the file")), h("pre", {}, w.source.split("\n").map((l) => h("div", {}, l)))),
+        h("div", { class: "problem", role: "alert" }));
+      if (mayActivate && w !== active) area.append(h("div", { class: "actions" }, h("button", { onclick: () =>
+        confirm(t("Activate {id}? New cases will use it. Cases already running keep their version.", { id })) &&
+        act(area, "/workflows/" + encodeURIComponent(w.name) + "/" + w.version + "/activate", null, t("{id} is now active.", { id })) }, t("Activate"))));
+      return area;
+    })),
+  ];
+}
+function starter(w) {
+  const inputs = w.about.inputs.map((name) => h("input", { id: "in-" + name, required: true, "data-keep": true }));
+  const name = h("input", { id: "case-title", maxlength: 200, placeholder: w.name, "data-keep": true });
+  const project = h("input", { id: "case-project", value: me.projects.includes("*") ? "default" : me.projects[0] || "default", required: true });
+  const go = h("button", { class: "go" }, t("Start here"));
+  const form = h("form", { class: "panel", id: "start", onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    await guard(async () => {
+      const values = Object.fromEntries(inputs.map((x) => [x.id.slice(3), x.value.trim()]));
+      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [w.name, ...Object.values(values)].join(" ").slice(0, 200) })).json();
+      const first = c.tickets.find((x) => x.state === "ready") || c.tickets[0];
+      inputs.concat(name).forEach((x) => (x.value = ""));
+      flash = t("{id} has started. Say this to your agent: {say}", { id: c.id, say: t("Use Batonworks to take {id}", { id: first.id }) });
+      location.hash = "#/cases/" + c.id;
+    });
+    go.disabled = false;
+  } },
+    h("h3", {}, t("Start it")), h("div", { class: "fields" }, inputs.map((x, i) => field(w.about.inputs[i], x)), field(t("Title"), name), field(t("Project"), project)),
+    h("div", { class: "actions" }, go), h("p", { class: "key or" }, t("Or say this to your agent")), say(t("Use Batonworks to start the workflow {name}", { name: w.name })));
+  return form;
+}
+
+/* --- skills --- */
+
+skills.load = () => get("/skills");
+function skills(c) {
+  const list = h("div", {});
+  const search = h("input", { id: "find", type: "search", "aria-label": t("Search"), placeholder: t("Search"), "data-keep": true, oninput: () => draw() });
+  function draw() {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = c.skills.filter((s) => words.every((w) => (s.name + " " + s.description + " " + s.owner).toLowerCase().includes(w)));
+    const owners = [...new Set(found.map((s) => s.owner))].sort((a, b) => !a - !b || a.localeCompare(b));
+    list.replaceChildren(...(found.length ? owners.flatMap((o) => [h("h2", {}, o || t("Others"), h("span", { class: "soft small" }, "  " + found.filter((s) => s.owner === o).length)), h("div", { class: "panel" }, found.filter((s) => s.owner === o).map(one))]) : [h("p", { class: "panel soft" }, t("No skill fits this search."))]));
+  }
+  const one = (s) => h("div", { class: "step", "data-skill": s.name },
+    h("div", { class: "row" }, h("b", { class: "mono" }, s.name), s.source === "published" && h("span", { class: "small soft" }, t("published by {who}", { who: s.added_by })),
+      s.source === "published" && (s.added_by === me.name || mayDecide()) && h("button", { class: "link quiet small push", "aria-label": t("Remove") + " " + s.name, onclick: () => confirm(t("Remove {id} from the catalog?", { id: s.name })) && guard(async () => { await api("DELETE", "/skills/" + encodeURIComponent(s.name)); flash = t("{id} is removed.", { id: s.name }); show(true); }) }, t("Remove"))),
+    text(s.description), s.used_by.length > 0 && h("p", { class: "small soft" }, t("Used in {list}", { list: s.used_by.join(", ") })),
+    h("details", { "data-k": "k" + s.name, ontoggle: (e) => {
+      const d = e.currentTarget;
+      if (d.open && !d.querySelector("pre")) guard(async () => { const x = await get("/skills/" + encodeURIComponent(s.name)); if (!d.querySelector("pre")) d.append(h("pre", {}, x.body.split("\n").map((l) => h("div", {}, l)))); });
+    } }, h("summary", { class: "small" }, t("Show SKILL.md"))));
+  const body = h("textarea", { id: "skill-body", rows: 8, placeholder: "---\nname: log-parser\ndescription: ...\n---" });
+  draw();
+  return [
+    title(t("Skills"), t("What the departments have shared. The builder picks from these.")),
+    c.skills.length > 0 && figures([["All skills", c.skills.length], ["Departments", new Set(c.skills.map((s) => s.owner).filter(Boolean)).size], ["Used in workflows", c.skills.filter((s) => s.used_by.length).length], ["Missing", c.gaps.length]]),
+    c.skills.length ? h("div", { class: "find" }, icon("find"), search, c.folder && c.synced_at && h("span", { class: "small soft" }, t("Last read {when}", { when: when(c.synced_at) }))) : empty("skills", t("The catalog is empty."), t("An administrator points Batonworks at the repository or folder with everyone's skills. People can also publish their own.")),
+    c.missing.length > 0 && h("p", { class: "message plain" }, t("Used in a workflow, but not in the catalog: {list}", { list: c.missing.join(", ") })),
+    c.gaps.length > 0 && [h("h2", {}, t("Skills people are missing")), h("div", { class: "panel" }, h("p", { class: "soft small" }, t("Written down while building a workflow. Whoever can write one of these helps the most.")),
+      h("ul", {}, c.gaps.map((g) => h("li", { class: "text" }, g.gap, h("span", { class: "small soft" }, " · " + g.workflow + ": " + g.step)))))],
+    c.skills.length > 0 && list,
+    c.problems.length > 0 && h("details", { class: "panel", "data-k": "problems" }, h("summary", {}, t("{n} folders could not be read", { n: c.problems.length })), h("ul", {}, c.problems.map((p) => h("li", { class: "text small" }, p)))),
+    h("details", { class: "panel", "data-k": "publish" }, h("summary", {}, t("Publish a skill")), h("p", { class: "soft small" }, t("Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.")),
+      h("label", { for: "skill-body" }, "SKILL.md"), body, h("div", { class: "actions" }, h("button", { onclick: () => guard(async () => { const r = await (await api("POST", "/skills", { body: body.value })).json(); body.value = search.value = ""; flash = t("{id} is in the catalog.", { id: r.name }); await show(true); }) }, t("Publish")))),
+  ];
+}
+
+/* --- connecting agents --- */
+
+agents.load = async (code) => ({ code, list: await get("/agents"), ask: code && me.human ? await get("/device/" + encodeURIComponent(code)).catch((e) => { if (e instanceof Gone) throw e; return { problem: e.message }; }) : null });
+function agents({ code, list, ask }) {
+  const origin = location.origin;
+  return [
+    title(t("My agents"), t("The tools that may take and finish steps under your name.")),
+    code && !me.human && h("p", { class: "message bad" }, t("Sign in with your company account to do this.")),
+    ask && ask.problem && h("p", { class: "message bad", role: "alert" }, ask.problem),
+    ask && ask.connected && h("p", { class: "message plain" }, t("This agent is already connected.")),
+    ask && ask.code && !ask.connected && h("section", { class: "panel" }, h("h3", {}, t("Connect this agent?")), h("p", { class: "code" }, ask.code), h("p", {}, ask.label),
+      h("p", {}, t("Only confirm if you just started this yourself, and the code is the same as on your screen.")), h("p", { class: "soft" }, t("It can take steps and finish them under your name. It cannot approve anything.")),
+      h("div", { class: "actions" }, h("button", { class: "go", onclick: () => guard(async () => { await api("POST", "/device/" + encodeURIComponent(ask.code) + "/confirm"); flash = t("It is connected. Go back to your agent."); history.replaceState(null, "", "#/agents"); await show(true); }) }, t("Yes, connect it")))),
+    h("h2", {}, t("Connected")),
+    list.length ? h("ul", { class: "panel table plain list" }, list.map((a) => { const id = a.label || "#" + a.id; return h("li", { class: "row" }, icon("agent"), h("b", {}, id), h("span", { class: "small soft" }, t("until {when}", { when: when(a.expires_at) })),
+      me.human && h("button", { class: "link quiet small push", "aria-label": t("Disconnect") + " " + id, onclick: () => confirm(t("Disconnect {id}? Agents there can no longer use Batonworks under your name.", { id })) && guard(async () => { await api("DELETE", "/agents/" + a.id); flash = t("{id} is disconnected.", { id }); await show(true); }) }, t("Disconnect"))); })) : h("p", { class: "panel soft" }, t("Nothing is connected yet.")),
+    h("h2", {}, t("Connect an agent")),
+    h("div", { class: "panel" }, h("p", {}, t("1. Install the skill. It works for Claude Code, Codex and OpenCode.")), say("curl -fsSL " + origin + "/install.py | python3 -", true),
+      h("p", {}, t("2. Connect. The command shows a link and a code, and you confirm here.")), say("python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url " + origin, true)),
+  ];
+}

@@ -1,0 +1,14 @@
+# Try everything on one machine, with made-up people and skills and no language model:
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
+# Then open http://localhost:8080 and sign in as alice / alice-demo, or bob / bob-demo.
+services:
+  ldap:
+    build: deploy/demo/ldap
+  server:
+    environment:
+      BATONWORKS_LDAP_URL: ldap://ldap:389
+      BATONWORKS_LDAP_BIND_DN: cn=lookup,dc=example,dc=com
+      BATONWORKS_LDAP_BIND_PASSWORD: lookup-demo
+      BATONWORKS_LDAP_BASE_DN: ou=people,dc=example,dc=com
+    volumes: ["./examples/skills:/catalog:ro"]
+    depends_on: { ldap: { condition: service_started } }

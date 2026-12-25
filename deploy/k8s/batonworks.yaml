@@ -1,0 +1,72 @@
+# Needs a Secret "batonworks" with DATABASE_URL, ADMIN_TOKEN and RUNNER_TOKEN, and a PostgreSQL 15+ database.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: batonworks-server, labels: { app: batonworks-server } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: batonworks-server } }
+  template:
+    metadata: { labels: { app: batonworks-server } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: server
+          image: batonworks-server:0.3.0
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: BATONWORKS_DATABASE_URL, valueFrom: { secretKeyRef: { name: batonworks, key: DATABASE_URL } } }
+            - { name: BATONWORKS_ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: batonworks, key: ADMIN_TOKEN } } }
+            - { name: BATONWORKS_PUBLIC_URL, value: "https://batonworks.example.com" }
+            # - { name: BATONWORKS_CATALOG_GIT, value: "https://git.example.com/ai/skills.git" }   # the token goes into batonworks-settings
+          envFrom: [{ secretRef: { name: batonworks-settings, optional: true } }]   # BATONWORKS_LDAP_* and BATONWORKS_LLM_*
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 } }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: batonworks-server }
+spec:
+  selector: { app: batonworks-server }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: batonworks-server }
+spec:
+  tls: [{ hosts: [batonworks.example.com], secretName: batonworks-tls }]
+  rules:
+    - host: batonworks.example.com
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: batonworks-server, port: { number: 80 } } } }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: batonworks-runner, labels: { app: batonworks-runner } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: batonworks-runner } }
+  template:
+    metadata: { labels: { app: batonworks-runner } }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext: { runAsNonRoot: true, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: runner
+          image: batonworks-runner-codex:0.3.0
+          env:
+            - { name: BATONWORKS_URL, value: "http://batonworks-server" }
+            - { name: BATONWORKS_TOKEN, valueFrom: { secretKeyRef: { name: batonworks, key: RUNNER_TOKEN } } }
+            - { name: BATONWORKS_AGENT, value: codex }
+            - { name: BATONWORKS_CAPABILITIES, value: "docs,python" }
+          envFrom: [{ secretRef: { name: batonworks-model-credentials } }]
+          resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 4Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: work, mountPath: /work }]
+      volumes: [{ name: work, emptyDir: { sizeLimit: 10Gi } }]

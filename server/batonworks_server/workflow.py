@@ -1,0 +1,143 @@
+"""Workflow files: YAML steps with dependencies, turned into tickets."""
+
+import re
+from graphlib import CycleError, TopologicalSorter
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from .errors import Invalid
+
+SLUG = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+STARTER, ANYONE = "@starter", "@anyone"  # assignees that are worked out when a case is created
+OTHER = "@other"  # a reviewer: anyone but the person who did the step
+VAR = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
+
+
+class Gate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    before: bool = False
+    after: bool = False
+
+
+class Step(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(pattern=SLUG)
+    title: str = Field(min_length=1, max_length=200)
+    instructions: str = Field(default="", max_length=20_000)
+    needs: list[str] = []
+    requires: list[str] = []
+    resources: list[str] = []
+    priority: int = Field(default=2, ge=0, le=4)
+    gate: Gate = Gate()
+    assignee: str | None = None
+    skill: str | None = Field(default=None, max_length=100)
+    by: Literal["agent", "person"] | None = None  # person: done by hand, so an unattended worker skips it
+    gap: str = Field(default="", max_length=1000)  # the skill that is missing, for whoever could write it
+    deliver: str = Field(default="", max_length=2000)  # what the next step must find when it starts
+    outputs: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default=[], max_length=20)
+    reviewer: str | None = Field(default=None, max_length=100)  # an account or @other. Nobody else may decide
+    max_attempts: int = Field(default=3, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _review(self):
+        """Naming a reviewer asks for a review, so it cannot be written down and then never happen."""
+        if self.reviewer and not (self.gate.before or self.gate.after):
+            self.gate = Gate(after=True)
+        return self
+
+
+class Steps(BaseModel):
+    """Steps that name each other only, with no cycle. Sorted so that needs come first."""
+
+    model_config = ConfigDict(extra="forbid")
+    steps: list[Step] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def _graph(self):
+        by_key = {s.key: s for s in self.steps}
+        if len(by_key) != len(self.steps):
+            raise ValueError("step keys must be unique")
+        for s in self.steps:
+            if missing := set(s.needs) - by_key.keys():
+                raise ValueError(f"step '{s.key}' needs unknown step(s): {', '.join(sorted(missing))}")
+        try:
+            order = TopologicalSorter({s.key: s.needs for s in self.steps}).static_order()
+            self.steps = [by_key[k] for k in order]
+        except CycleError as e:
+            raise ValueError(f"steps form a cycle: {' -> '.join(e.args[1])}") from None
+        return self
+
+
+class Workflow(Steps):
+    name: str = Field(pattern=SLUG)
+    description: str = ""
+    inputs: list[str] = []
+
+
+class Draft(Steps):
+    """A workflow that is not finished: it may have no name and no steps yet."""
+
+    name: str = Field(default="", pattern=SLUG + "|^$")
+    description: str = Field(default="", max_length=2000)
+    inputs: list[str] = Field(default=[], max_length=50)
+    steps: list[Step] = Field(default=[], max_length=200)
+
+    @model_validator(mode="after")
+    def _inputs(self):
+        """Everything written as {{name}} is an input, whether or not someone listed it."""
+        used = [
+            v
+            for s in self.steps
+            for v in VAR.findall(" ".join([s.title, s.instructions, s.deliver, *s.outputs]))
+        ]
+        self.inputs = list(dict.fromkeys([*self.inputs, *used]))
+        if bad := [i for i in self.inputs if not VAR.fullmatch("{{" + i + "}}")]:
+            raise ValueError(f"input names use letters, digits and _ only: {', '.join(bad)}")
+        return self
+
+
+def dump(draft: Draft) -> str:
+    """The YAML file for a draft, without everything that has its default value."""
+    data = draft.model_dump(exclude_defaults=True)
+    order = {k: data[k] for k in ("name", "description", "inputs", "steps") if k in data}
+    return yaml.safe_dump(order, allow_unicode=True, sort_keys=False, width=100)
+
+
+def problems(e: ValidationError) -> str:
+    return "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}".lstrip(": ") for x in e.errors())
+
+
+def parse(source: str) -> Workflow:
+    try:
+        return Workflow.model_validate(yaml.safe_load(source))
+    except yaml.YAMLError as e:
+        raise Invalid(f"workflow is not valid YAML: {e}") from None
+    except ValidationError as e:
+        raise Invalid(problems(e)) from None
+
+
+def fill(text: str, inputs: dict) -> str:
+    def sub(m: re.Match) -> str:
+        if m[1] not in inputs:
+            raise Invalid(f"missing workflow input '{m[1]}'")
+        return str(inputs[m[1]])
+
+    return VAR.sub(sub, text)
+
+
+def render(wf: Workflow, inputs: dict) -> list[Step]:
+    if missing := [i for i in wf.inputs if i not in inputs]:
+        raise Invalid(f"missing workflow input(s): {', '.join(missing)}")
+    return [
+        s.model_copy(
+            update={
+                "title": fill(s.title, inputs)[:200],
+                "instructions": fill(s.instructions, inputs),
+                "deliver": fill(s.deliver, inputs),
+                "outputs": [fill(o, inputs) for o in s.outputs],
+            }
+        )
+        for s in wf.steps
+    ]

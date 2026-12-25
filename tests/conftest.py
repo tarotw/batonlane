@@ -1,0 +1,199 @@
+import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import psycopg
+import pytest
+import uvicorn
+
+ADMIN_DSN = os.environ.get("BATONWORKS_TEST_DSN", "postgresql://postgres@localhost:5433/postgres")
+DB = "batonworks_test_" + uuid.uuid4().hex[:8]
+os.environ.update(
+    BATONWORKS_DATABASE_URL=ADMIN_DSN.rsplit("/", 1)[0] + "/" + DB,
+    BATONWORKS_ADMIN_TOKEN="admin-token",
+    BATONWORKS_WEBHOOK_URL="http://unused.invalid",
+    BATONWORKS_TICK_SECONDS="3600",
+    BATONWORKS_CATALOG_SECONDS="3600",
+    BATONWORKS_DB_POOL="20",
+)
+
+
+@pytest.fixture(scope="session")
+def api():
+    from batonworks_server.main import app
+    from fastapi.testclient import TestClient
+
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
+        c.execute(f"CREATE DATABASE {DB}")
+    with TestClient(app) as client:
+        yield client
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
+        c.execute(f"DROP DATABASE {DB} WITH (FORCE)")
+
+
+@pytest.fixture(scope="session")
+def site(api):
+    """The address of the same app behind a real socket, for the browser and the command line client."""
+    # `api` already runs the app's startup, so this second front end must not run it again.
+    server = uvicorn.Server(uvicorn.Config(api.app, port=0, lifespan="off", log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    server.should_exit = True
+    thread.join(10)
+
+
+class User:
+    def __init__(self, api, token):
+        self.api, self.headers = api, {"Authorization": f"Bearer {token}"}
+
+    def __call__(self, method, path, body=None, status=200):
+        r = self.api.request(method, "/v1" + path, json=body, headers=self.headers)
+        assert r.status_code == status, f"{r.status_code}: {r.text}"
+        return r.json() if r.content else None
+
+
+@pytest.fixture(scope="session")
+def admin(api):
+    return User(api, "admin-token")
+
+
+@pytest.fixture
+def user(api, admin):
+    def make(name=None, scopes=("work",), projects=("*",)):
+        name = name or "u" + uuid.uuid4().hex[:8]
+        t = admin("POST", "/tokens", {"principal": name, "scopes": scopes, "projects": projects}, 201)
+        u = User(api, t["token"])
+        u.name = name
+        return u
+
+    return make
+
+
+@pytest.fixture
+def case(user):
+    """Create a case in its own project and return (worker, case, tickets by key)."""
+
+    def make(steps, **kw):
+        project = "p" + uuid.uuid4().hex[:8]
+        w = user(projects=[project])
+        c = w("POST", "/cases", {"project": project, "title": "t", "steps": steps, **kw}, 201)
+        return w, c, {t["key"]: t["id"] for t in c["tickets"]}
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def browser():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.environ.get("BATONWORKS_TEST_CHROMIUM"))
+        yield b
+        b.close()
+
+
+# --- a real directory with made-up people, the one from compose.demo.yaml ---
+
+DEMO = Path(__file__).parents[1] / "deploy/demo/ldap"
+SLAPD = shutil.which("slapd", path=os.environ["PATH"] + ":/usr/sbin")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="session")
+def ldap_server(tmp_path_factory):
+    """Addresses without and with TLS, and the folder with the certificate."""
+    if not SLAPD:
+        pytest.skip("needs OpenLDAP's slapd (Debian and Ubuntu: apt install slapd)")
+    folder, tls = tmp_path_factory.mktemp("ldap"), tmp_path_factory.mktemp("tls")
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+         "-addext", "subjectAltName=DNS:localhost", "-keyout", tls / "key.pem", "-out", tls / "cert.pem"],
+        check=True, capture_output=True,
+    )  # fmt: skip
+    plain, secure = f"ldap://localhost:{free_port()}", f"ldaps://localhost:{free_port()}"
+    env = {**os.environ, "DEMO_LDAP_TLS": str(tls)}
+    p = subprocess.Popen([DEMO / "start.sh", folder, f"{plain} {secure}"], env=env)
+    for _ in range(100):
+        try:
+            socket.create_connection(("localhost", int(plain.rsplit(":", 1)[1])), 1).close()
+            break
+        except OSError:
+            assert p.poll() is None, "slapd did not start"
+            time.sleep(0.1)
+    yield plain, secure, tls
+    p.terminate()
+    p.wait(10)
+
+
+@pytest.fixture
+def company(api, ldap_server, monkeypatch):
+    """Turns on signing in with the directory. Bob is a lead, Alice is not, Carol may not use Batonworks."""
+    from batonworks_server import config, db
+
+    for name, value in {
+        "LDAP_URL": ldap_server[0],
+        "LDAP_BIND_DN": "cn=lookup,dc=example,dc=com",
+        "LDAP_BIND_PASSWORD": "lookup-demo",
+        "LDAP_BASE_DN": "ou=people,dc=example,dc=com",
+        "LDAP_ROLES": [
+            {"group": "batonworks-users", "scopes": ["work"], "projects": ["*"]},
+            {"group": "cn=batonworks-leads,ou=groups,dc=example,dc=com", "scopes": ["approve"]},
+        ],
+    }.items():
+        monkeypatch.setattr(config, name, value)
+    with db.tx() as c:
+        c.execute("DELETE FROM login_failures")
+    return config
+
+
+# --- a language model that says what the test tells it to, behind a real HTTP server ---
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """model.answers: each a dict (sent as JSON), a text, an HTTP status, or a function of the request body."""
+    from batonworks_server import config
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.asked.append((self.path, dict(self.headers), body))
+            answer = self.server.answers.pop(0)
+            answer = answer(body) if callable(answer) else answer
+            status = answer if isinstance(answer, int) else 200
+            text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+            data = json.dumps(
+                {"choices": [{"message": {"content": text}}]} if status == 200 else {"error": "busy"}
+            )
+            try:
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(data.encode())
+            except OSError:
+                pass  # the client gave up waiting
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.answers, server.asked = [], []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(config, "LLM_URL", f"http://127.0.0.1:{server.server_port}/v1")
+    monkeypatch.setattr(config, "LLM_MODEL", "fake")
+    yield server
+    server.shutdown()

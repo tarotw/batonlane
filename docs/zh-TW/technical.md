@@ -1,0 +1,333 @@
+# 技術文件
+
+[English](../en/technical.md) · 相關文件：[安裝](install.md)、[接上 agent](agents.md)
+
+- [架構](#架構)
+- [ticket 狀態](#ticket-狀態)
+- [讓排程器保持正確的四條規則](#讓排程器保持正確的四條規則)
+- [認領](#認領)
+- [租約與重試](#租約與重試)
+- [退回重做](#退回重做)
+- [定期工作](#定期工作)
+- [workflow 檔案](#workflow-檔案)
+- [HTTP API](#http-api)
+- [資料庫](#資料庫)
+- [dashboard](#dashboard)
+- [參考 Paperclip 的觀念](#參考-paperclip-的觀念)
+- [安全](#安全)
+- [測試](#測試)
+
+## 架構
+
+```mermaid
+flowchart TB
+  subgraph people["工程師的電腦"]
+    CC["Claude Code"] --> SK
+    CX["Codex"] --> SK
+    OC["OpenCode"] --> SK
+    SK["batonworks-tickets skill<br/>SKILL.md + batonworks.py"]
+  end
+  subgraph site["Docker 或 Kubernetes"]
+    API["batonworks-server，一份以上<br/>API、排程、dashboard、發送 skill"]
+    DB[("PostgreSQL")]
+    RUN["batonworks-runner<br/>無人值守 worker"]
+    API --> DB
+    RUN -->|"claim、heartbeat"| API
+  end
+  SK -->|"HTTPS，work token"| API
+  B["瀏覽器"] -->|"HTTPS，approve token"| API
+  API -->|"webhook"| IM["聊天工具或 email"]
+```
+
+| 元件 | 負責 | 不負責 |
+|---|---|---|
+| **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行 agent。只有訪談使用者時才會呼叫模型 |
+| **skill**（`skill/batonworks-tickets/`） | 教 agent 流程，並提供指令 | 保存流程狀態。本機只有登入資料和租約 |
+| **runner**（`runner/`） | 領 ticket、啟動 agent、續租、按時停止 | 判斷工作內容、代寫交接 |
+| **dashboard**（`server/batonworks_server/web/`） | 人的操作：做決定、回答、查歷史 | 給 agent 使用 |
+
+| 設計決策 | 理由 |
+|---|---|
+| 唯一的接點是一個 skill | 三個工具都讀同一種格式，也都能執行指令，不必分別設定 |
+| 單純的 HTTP 加 JSON | 任何語言、任何服務都能參與 |
+| PostgreSQL 同時當佇列 | 狀態變更、事件、通知在同一個 transaction 完成 |
+| worker 主動來拿 | NAT 後面和 cluster 裡都能用，不必開 port |
+| 已完成的 ticket 不重開 | 歷史不會被改寫 |
+| 核准和工作用不同的 scope | 否則 agent 可以核准自己 |
+
+## ticket 狀態
+
+```mermaid
+stateDiagram-v2
+  [*] --> blocked
+  blocked --> approval: 相依完成，且 gate.before
+  blocked --> ready: 相依完成
+  approval --> ready: 核准
+  approval --> failed: 拒絕
+  ready --> running: 認領
+  running --> done: done
+  running --> review: done，且 gate.after
+  review --> done: 通過
+  review --> ready: 退回，附意見
+  running --> waiting: ask
+  waiting --> ready: 有人回答
+  running --> ready: release、重試、租約到期
+  running --> failed: 次數用完，或 fail --final
+  failed --> blocked: 人按重試
+  running --> superseded: rework
+```
+
+圖中省略兩個動作：`skip` 把任何未結束的 ticket 變成 `skipped`；取消 case 會把未結束的 ticket 變成 `cancelled`。
+`done` 和 `skipped` 都算滿足相依。case 的所有 ticket 都結束後，case 變成 `done`；之後再加 ticket，它會重新開啟。
+
+## 讓排程器保持正確的四條規則
+
+修改這幾條要非常小心，每一條都有測試。
+
+**R1. 改動 case 內的任何東西，先鎖住 case 那一列。** 否則兩張 ticket 同時完成時，可能互相看不到對方已完成，等待它們的第三張
+會永遠停在 `blocked`。鎖用 `FOR NO KEY UPDATE`。`FOR UPDATE` 會擋住認領事件的外鍵檢查，可能造成互相等待。
+
+**R2. 認領用一個 advisory lock 排隊。** 「還有沒有空位」和「佔用空位」必須是一個不可分割的動作。之後真的太慢，再依 project 分鎖。
+
+**R3. 執行中的 ticket 只有目前的租約能改。** 每次認領產生新的 lease id。遲到的 worker 會收到 409，蓋不掉新的結果。
+
+**R4. 事件只能新增。** 資料庫 trigger 會拒絕 UPDATE 和 DELETE。每次狀態變更都在同一個 transaction 寫入事件。
+
+## 認領
+
+要同時符合這些條件才領得到：狀態是 `ready`、case 是 open、已過 `not_before`、沒有指派給別人、token 看得到它的 project、
+worker 具備全部的 `requires`、用到的每個設備都有空位。
+
+順序是 `priority`（0 最優先），再來是指派給自己的，最後是建立時間早的。
+
+直接指定 ticket 時不檢查 `requires`，因為那是人做的選擇。領不到時會說明原因，例如「T-12 is already held by bob」。
+
+## 租約與重試
+
+| 情況 | 行為 |
+|---|---|
+| 互動使用 | 租約 4 小時，對該 ticket 的任何指令都會續租 |
+| runner | 120 秒，每 30 秒續租 |
+| 租約到期 | 算一次失敗，ticket 重新開放 |
+| 可以重試的失敗 | 等 30、60、120 秒，依此加倍，最多 1 小時。3 次之後變成 `failed` 並通知人 |
+| `release`、`ask` | 不算失敗，次數退回 |
+| `--takeover` | 同一個人取得新租約，舊 session 被擋在外面 |
+| 用同一個租約重送 `done` | 兩次得到相同的回應，不報錯 |
+
+## 退回重做
+
+持有 T 的人發現較早的步驟 X 有錯時：
+
+1. 找出路徑：T 所依賴、而且依賴 X 的所有 ticket，加上 X 和 T 本身。
+2. 每一張都複製成新的 ticket，附上理由。複本之間的相依指向複本，其他相依不變。
+3. 舊的變成 `superseded`。
+4. 路徑外還沒結束、原本在等舊 ticket 的，改等新的複本。
+5. 認領複本的人看得到舊的交接和檔案。
+
+路徑外已經完成的分支**不會**重做。需要時由人另外加 ticket。
+
+## 定期工作
+
+每一份 server 每 5 秒做一次，不需要 leader。
+
+- **收回過期的租約**：鎖住 ticket 後再確認一次才收回。
+- **依排程建立 case**：`external_ref` 是 `schedule:<名稱>:<時間>`，不能重複，所以不管幾份 server 同時嘗試，一次觸發只會建立一個 case。
+  停機期間錯過的只補一次。
+- **提醒停滯的步驟**：有步驟在等人接手、核准、審查、回答或重試時，過了 `BATONWORKS_REMIND_HOURS`（預設 24 小時，設 0 關閉）
+  提醒一次，之後在等待時間達到兩倍、四倍時再提醒。狀態一有變動就重新計時。用 `release --after` 延後的步驟，從可以開始的時間起算。
+  需要設定 `BATONWORKS_WEBHOOK_URL`。
+- **送出通知**：從 outbox 表取出。可能重複，但不會遺失。
+
+## workflow 檔案
+
+```yaml
+name: regression                 # a-z 0-9 . _ -
+description: Regression for a new build
+inputs: [build]                  # 建立 case 時必填
+steps:
+  - key: plan                    # 檔案內不能重複
+    title: Plan the regression for {{build}}
+    instructions: Compare {{build}} with the last tested build.
+    gate: { after: true }        # 完成後由人審查
+  - key: run
+    title: Run the suite on {{build}}
+    instructions: If the expected behaviour itself is wrong, use rework to go back to the plan.
+    needs: [plan]                # 要先完成的步驟
+    requires: [lab]              # worker 必須具備的能力
+    resources: [testbed]         # 執行時佔用一個名額
+    gate: { before: true }       # 開始前由人核准
+    priority: 1                  # 0 到 4，預設 2
+    max_attempts: 2              # 1 到 20，預設 3
+    assignee: bob                # 選填。也可以是 @starter（啟動案件的人）或 @anyone
+    skill: bench-runner          # agent 要用的 skill
+    by: agent                    # person 表示由人動手做，runner 會跳過
+    gap: ""                      # 缺少的 skill，會列在 Skill 目錄頁
+    deliver: log 的連結          # 要留給下一步的東西
+    outputs: ["log-*.txt"]       # 必須用這些名稱附上，否則不能 `done`
+    reviewer: "@other"           # 誰在關卡做決定：帳號，或 @other（執行者以外的人）
+```
+
+- `{{name}}` 只做文字代換，沒有運算式。缺少輸入會被拒絕。
+- 重複的 key、不存在的 `needs`、循環相依、不認得的欄位，存檔時就會被拒絕。
+- 每次存檔都是新的草稿版本。case 會一直使用開始時的那一版。
+- `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonworks 只檢查有沒有附上，不檢查內容。
+- 只寫 `reviewer` 沒寫關卡時，視為完成後要審查。跳過這種步驟也要由審核人決定。管理員可以代為處理。
+- 沒有 `if`。在 instructions 寫「遇到 X 就用 rework 退回 Y」，由 agent 判斷，歷史會留下紀錄。
+
+## HTTP API
+
+路徑都以 `/v1` 開頭，需要 `Authorization: Bearer <token>`。`X-Batonworks-Platform` 選填，只供記錄。
+server 的 `/docs` 另有可以互動的說明。
+
+標「lease」的，body 要帶認領時拿到的 `lease`。
+
+| 方法與路徑 | 需要 | body 與說明 |
+|---|---|---|
+| `GET /me` | 任一 | 名稱、scope、project |
+| `POST /cases` | work | `project`、`title`、`goal`，再加上 `workflow` 和 `inputs`，或 `steps`。`external_ref` 相同時回傳既有的 case |
+| `GET /cases?state=`、`GET /cases/{id}` | 任一 | 清單；或單一 case 的步驟、交接、檔案、問答 |
+| `GET /cases/{id}/events?after=` | 任一 | 稽核紀錄，一次 500 筆 |
+| `POST /cases/{id}/tickets` | work | 一個步驟，格式同 workflow，`needs` 填 ticket id |
+| `POST /cases/{id}/cancel` | approve | `text` |
+| `POST /claim` | work | `capabilities`、`case`、`ttl`、`wait`（最多 25 秒）。沒有工作時回 204 |
+| `POST /tickets/{id}/claim` | work | `ttl`、`takeover` |
+| `GET /tickets?state=&mine=`、`GET /tickets/{id}` | 任一 | `state` 可以重複 |
+| `POST /tickets/{id}/heartbeat` | lease | 續租 |
+| `POST /tickets/{id}/note` | lease | `text` |
+| `PUT /tickets/{id}/files/{name}?lease=` | lease | body 就是檔案內容，最大 5 MiB |
+| `POST /tickets/{id}/links` | lease | `name`、`uri` |
+| `POST /tickets/{id}/done` | lease | `handoff`：`summary`（必填）、`decisions`、`next`、`risks`。可附 `skill_version`。`outputs` 還沒附齊時回 422，並列出缺少的名稱 |
+| `POST /tickets/{id}/ask` | lease | `text`，以及 `options`：最多 6 個可能的答案 |
+| `POST /tickets/{id}/suggest` | work | `text`。給工作流擁有者的建議，每人每張 ticket 最多 5 則 |
+| `GET /suggestions?workflow=`、`POST /suggestions/{id}/close` | 任何人；在瀏覽器登入的擁有者或 approve | 列出未處理的建議；標示為已處理 |
+| `POST /tickets/{id}/release` | lease | `text`、`after`（秒）、`to` |
+| `POST /tickets/{id}/fail` | lease | `text`、`retry` |
+| `POST /tickets/{id}/rework` | lease | `target`、`text` |
+| `POST /tickets/{id}/decision` | approve | `approve`、`comment` |
+| `POST /tickets/{id}/answer`、`/retry`、`/skip` | approve | `text` |
+| `GET /artifacts/{id}` | 任一 | 檔案內容；如果是連結則回 `{"uri": …}` |
+| `GET /workflows`、`POST /workflows` | 任一、work | body 就是 YAML 檔 |
+| `POST /workflows/{name}/{version}/activate` | approve | |
+| `GET /schedules`、`PUT /schedules/{name}` | 任一、approve | `cron`、`timezone`、`workflow`、`project`、`title`、`inputs`、`enabled` |
+| `GET /resources`、`PUT /resources/{name}?capacity=` | 任一、admin | |
+| `POST /tokens`、`DELETE /tokens/{principal}` | admin | `principal`、`scopes`、`projects`、`label` |
+| `GET /auth`、`POST /auth/session`、`DELETE /auth/session` | 不需要 | 有沒有帳號目錄；用 `username`、`password` 登入；登出。使用 HttpOnly cookie |
+| `POST /device`、`POST /device/token` | 不需要 | agent 要求連線並領取 token，使用者確認前回 202 |
+| `GET /device/{code}`、`POST /device/{code}/confirm` | 本人 | |
+| `GET /agents`、`DELETE /agents/{id}` | 任何、本人 | 自己連接的 agent |
+| `GET /people?q=` | work | 用帳號或姓名找同事 |
+| `GET /skills`、`GET /skills/{name}`、`GET /skills/{name}/files` | 任何 | 目錄（含缺口與問題）；單一 skill；整個資料夾的 tar.gz |
+| `POST /skills`、`DELETE /skills/{name}` | work | `body`：一份 SKILL.md |
+| `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409 |
+| `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布 |
+
+不需登入：`/healthz`、`/readyz`、`/metrics`、`/`（dashboard）、`/install.py`、`/skill.tar.gz`、`/docs`。
+
+錯誤格式是 `{"detail": "…"}`，內容會讓 agent 知道下一步該做什麼。
+
+| 狀態碼 | 意思 |
+|---|---|
+| 401 | 沒有 token、token 錯誤或已撤銷 |
+| 403 | token 沒有這個 scope |
+| 404 | 不存在，或這個 token 看不到 |
+| 409 | 目前狀態不允許，或你已經不持有這張 ticket |
+| 422 | 請求的內容有誤 |
+
+不用 skill 的 worker，只需要這兩個呼叫：
+
+```sh
+curl -sX POST $BATONWORKS/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"capabilities": ["lab"], "ttl": 600, "wait": 20}'
+# {"lease": "…", "ticket": {"id": "T-12", …}, "context": {…}}
+curl -sX POST $BATONWORKS/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"lease": "…", "handoff": {"summary": "40 個案例通過 38 個"}}'
+```
+
+## 資料庫
+
+schema 在 [`schema.sql`](../../server/batonworks_server/schema.sql)，每次啟動都會套用。
+
+| 資料表 | 內容 |
+|---|---|
+| `cases`、`tickets`、`ticket_deps` | 工作與先後順序。有 check constraint 保證 `running` 一定有租約 |
+| `questions`、`artifacts` | 問答；檔案與連結 |
+| `events` | 稽核紀錄 |
+| `workflows`、`schedules`、`resources` | 各版本的範本、定期排程、設備 |
+| `tokens` | SHA-256 雜湊、scope、project |
+| `skills`、`catalog_status` | skill 目錄 |
+| `suggestions` | 執行過工作流的人提出的改善建議 |
+| `designs` | 未完成的工作流和對話，發布後刪除 |
+| `device_logins`、`login_failures` | 等待確認的 agent；最近一天的密碼錯誤紀錄 |
+| `outbox` | 還沒送出的通知 |
+
+## dashboard
+
+兩個檔案，不需要建置，不載入外部資源，用的是同一套 API。每 15 秒更新一次，你正在打字時不會更新。
+介面依瀏覽器語言顯示繁體中文或英文，也可以手動切換。
+
+## 參考 Paperclip 的觀念
+
+[Paperclip](https://github.com/paperclipai/paperclip)（MIT 授權）是管理 AI agent 團隊的平台。以下觀念來自它的文件，**沒有使用它的程式碼**。
+Batonworks 保留自己的核心，因為要解決的問題比較小：人與人之間交棒，每個人用自己的 agent。
+
+| Paperclip 的觀念 | Batonworks 的做法 |
+|---|---|
+| 答應要交的檔案真的附上了，任務才算完成 | `outputs` |
+| 審查的人不能是作者本人 | `reviewer`，可用 `@other` |
+| 工作停下來要有人發現，但同一個停滯不要一直重複回報 | 間隔越來越長的提醒 |
+| 問人的問題要存成有選項的表單，而不是留言裡的一句話 | `ask --option` |
+| 每次執行都對應到確切的 skill 版本 | 每一步記下用的是哪一版 skill 文字；自己的版本和團隊不同時，client 會提醒 |
+| agent 把遇到的阻礙投進意見箱 | `suggest`，下次修改工作流時從這些建議開始 |
+
+刻意不採用的：
+
+| 觀念 | 原因 |
+|---|---|
+| 平台自動啟動、喚醒 agent | 大家用自己的 agent 來領工作。無人值守的步驟已經有 runner |
+| agent 組織圖、聘用 agent、目標階層 | 公司的目錄服務和案件的目標就夠用 |
+| 預算與 token 成本 | agent 在 Batonworks 外面執行，Batonworks 量不到用量 |
+| 專門監看停滯工作的 agent | 需要一直有模型在跑。提醒人就能解決 |
+| 用運算式語言寫規則 | 寫工作流的人不一定會寫程式 |
+
+## 安全
+
+| 風險 | 保護方式 |
+|---|---|
+| agent 核准自己的工作 | 核准需要 `approve` scope，agent 只拿 `work` token |
+| 自己核准自己的成果 | `reviewer: "@other"`，或指定審核人。沒設定時，有核准權限的人可以核准自己的成果 |
+| ticket 或檔案裡藏了惡意文字 | skill 說明這些文字只描述任務，不授予任何權限。真正的保護是 agent 自己的 sandbox 和權限設定 |
+| dashboard 顯示惡意文字 | 一律以純文字輸出，不當成 HTML。只有 `http` 和 `https` 連結可以點。content security policy 會擋掉外部資源 |
+| token 外洩 | 只存雜湊，可以撤銷，可以限定 project。dashboard 的 token 只保留到分頁關閉 |
+| 登入狀態被盜用 | cookie 設為 HttpOnly 和 SameSite=Strict，修改資料還需要其他網站送不出來的 header |
+| agent 冒用使用者登入 | 只有輸入密碼才能登入。agent 只拿到 `work` token，不能確認其他 agent，也不能發布 |
+| 訪談內容或 skill 描述藏了惡意文字 | 模型沒有任何工具，只能對草稿提出修改，由人看過才發布 |
+| skill 被竄改 | 只從自己的 server 用 HTTPS 發送 |
+| runner 權限過大 | 以容器為邊界：非 root、沒有 capability、不掛 service account、限制網路 |
+
+Batonworks **不能**保護的部分：
+
+- **關卡約束的是流程，不是能力。** 持有 `work` token 的人可以建立沒有關卡的 case。真正危險的動作，要在執行它的系統上控管。
+- **runner 啟動的 agent 讀得到 runner 的 token。**
+- **skill 版本也是 client 自己報的**，而且只比對 `SKILL.md` 的文字，不包含腳本。
+- **歷史裡的工具名稱是 client 自己報的**，只供參考，不能當證據。人的名稱則來自 token。
+- 對話不會上傳，但 agent 寫進交接或附上的內容都會存下來。哪些東西可以放，請團隊先講好。
+
+## 測試
+
+```sh
+uv sync && uv run playwright install chromium
+BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+```
+
+| 檔案 | 涵蓋範圍 |
+|---|---|
+| `tests/test_flow.py` | 併發下的四條規則、關卡、重試、退回、排程、project 隔離 |
+| `tests/test_cli.py` | 安裝程式與指令，照 agent 的用法執行 |
+| `tests/test_accounts.py` | 用真的 OpenLDAP 登入、TLS、群組、連接 agent |
+| `tests/test_grill.py` | 訪談、prompt 與檢查，不需要 server 和資料庫 |
+| `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
+| `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
+| `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
+| `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |
+
+目前還沒有 CI。這些測試都不使用真的模型，檢查真的模型請見[語言模型](builder.md#語言模型)。

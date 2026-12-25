@@ -1,0 +1,46 @@
+# Made-up employees for llm_check.py. `facts` is all the employee knows; `expect` is what the workflow must contain.
+skills:
+  - {name: spec-reader, description: "Read a specification or change request and list the requirements that can be tested."}
+  - {name: test-planner, description: "Write a test plan from requirements, with scope, priorities and entry criteria."}
+  - {name: case-generator, description: "Generate test cases from a test plan."}
+  - {name: bench-runner, description: "Run a test suite on the lab bench and collect the logs."}
+  - {name: log-triage, description: "Read test logs, group the failures by cause and suggest an owner for each."}
+  - {name: report-writer, description: "Write a test report from results, with pass rate, risks and open issues."}
+  - {name: slide-maker, description: "Turn a text into presentation slides."}
+  - {name: db-migrator, description: "Write and check database schema migrations."}
+
+scenarios:
+  - name: Regression that a colleague runs in the lab
+    lang: en
+    opening: Every time a new build comes out I do the regression round.
+    facts: |
+      A new build comes out about once a week, and its number is different every time.
+      First I write a test plan for it. Then Bob, whose account is bob, runs the tests on the lab bench.
+      Someone has to approve before Bob starts, because the bench is expensive.
+      Bob needs the plan as a file and the build number.
+      When Bob is done he leaves the link to the logs. Then I go through the failures and group them by cause.
+      At the end I write the report, and my manager reads it before it goes out.
+      What goes wrong most: the plan missed something, and then we go back to the plan.
+      Except for Bob's part I do everything myself.
+    expect:
+      skills: [test-planner, bench-runner, log-triage, report-writer]
+      assignee: {bench-runner: bob, log-triage: "@starter"}
+      approve_before: [bench-runner]
+      review_after: [report-writer]
+      gap: false
+
+  - name: 新功能驗證，有一步沒有 skill
+    lang: zh
+    opening: 收到新功能的規格之後，我要安排驗證。
+    facts: |
+      收到規格後，我先把可以測的需求整理出來，再寫測試計畫，然後產生測試案例。
+      案例產生後，要打電話跟實驗室預約設備。這件事一直是人工做的，沒有工具可以用，很希望有人能做一個。
+      預約好之後，同事 carol（帳號就是 carol）上機執行，她需要測試案例的檔案和預約的時段。
+      測試計畫寫完要給主管看過才能往下走。其他地方不用審查，也不用核准。
+      最常出的問題是需求看錯，那就要退回去重新整理需求。
+      除了 carol 那一步，其他都是我自己做。跑完就結束，不用寫報告。
+    expect:
+      skills: [spec-reader, test-planner, case-generator, bench-runner]
+      assignee: {bench-runner: carol, test-planner: "@starter"}
+      review_after: [test-planner]
+      gap: true

@@ -1,0 +1,21 @@
+name: regression
+description: Regression for a new build
+inputs: [build]
+steps:
+  - key: plan
+    title: Plan the regression for {{build}}
+    instructions: Compare {{build}} with the last tested build. List what changed and what to test.
+    gate: { after: true }
+  - key: cases
+    title: Generate test cases
+    needs: [plan]
+  - key: run
+    title: Run the suite on {{build}}
+    instructions: If the expected behaviour itself is wrong, use rework to go back to the plan.
+    needs: [cases]
+    requires: [lab]
+    gate: { before: true }
+  - key: report
+    title: Write the report
+    needs: [run]
+    gate: { after: true }

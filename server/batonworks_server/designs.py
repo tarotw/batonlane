@@ -1,0 +1,214 @@
+"""Workflows that someone is still building: the conversation, the draft next to it, and publishing it.
+
+A model can take minutes, so a turn runs in the background and the page asks for the result. The model's
+changes are applied to the draft as it is when the answer arrives, so editing meanwhile loses nothing.
+"""
+
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
+from psycopg.types.json import Jsonb
+from pydantic import ValidationError
+
+from . import catalog, config, db, grill, llm, workflow
+from .errors import Conflict, Invalid, NotFound
+from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
+from .workflow import Draft
+
+log = logging.getLogger("batonworks")
+pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="grill")
+MAX_MESSAGES = 400
+
+
+def _row(c, actor: Actor, design_id: str, lock: bool = False) -> dict:
+    sql = "SELECT *, coalesce(busy_until > now(), false) AS thinking FROM designs WHERE id=%s AND owner=%s"
+    row = c.execute(sql + (" FOR UPDATE" if lock else ""), (design_id, actor.name)).fetchone()
+    if not row:
+        raise NotFound(f"no draft {design_id}")
+    return row
+
+
+def _show(row: dict) -> dict:
+    draft = Draft.model_validate(row["draft"])
+    keep = ("id", "base", "lang", "mode", "messages", "rev", "thinking", "updated_at")
+    return {
+        **{k: row[k] for k in keep},
+        "draft": draft.model_dump(),
+        "open": grill.open_points(draft, set(row["settled"])),
+        "settled": row["settled"],
+        "model": llm.configured(),
+        # A turn that was cut off, for example by a restart, can be asked for again.
+        "stuck": not row["thinking"] and bool(row["messages"]) and row["messages"][-1]["who"] == "person",
+    }
+
+
+def get(actor: Actor, design_id: str) -> dict:
+    with db.tx() as c:
+        return _show(_row(c, actor, design_id))
+
+
+def mine(actor: Actor) -> list[dict]:
+    with db.tx() as c:
+        return c.execute(
+            """SELECT id, base, draft->>'name' AS name, draft->>'description' AS description,
+                 jsonb_array_length(draft->'steps') AS steps, updated_at
+               FROM designs WHERE owner=%s ORDER BY updated_at DESC LIMIT 100""",
+            (actor.name,),
+        ).fetchall()
+
+
+def create(actor: Actor, lang: str, base: str | None) -> dict:
+    """Start with a question, or with an existing workflow to change."""
+    actor.need("work")
+    draft, settled = Draft(), []
+    heard = suggestions(actor, base)[-20:] if base else []
+    with db.tx() as c:
+        if base:
+            row = c.execute(
+                "SELECT source FROM workflows WHERE name=%s ORDER BY (state='active') DESC, version DESC LIMIT 1",
+                (base,),
+            ).fetchone()
+            if not row:
+                raise NotFound(f"no workflow '{base}'")
+            draft = Draft.model_validate(workflow.parse(row["source"]).model_dump())
+            settled = list(grill.TOPICS)
+        kind = "change" if base else "goal"
+        text = grill.SAY[lang][kind]
+        if heard:
+            lines = [f"• {s['step_title']}: {s['text'][:500]} ({s['created_by']})" for s in heard]
+            text = "\n".join([grill.SAY[lang]["heard"], *lines, "", text])
+        first = [{"who": "batonworks", "text": text, "options": [], "asked": "" if base else kind}]
+        row = c.execute(
+            """INSERT INTO designs(owner, lang, mode, base, draft, settled, messages) VALUES (%s,%s,%s,%s,%s,%s,%s)
+               RETURNING *, false AS thinking""",
+            (
+                actor.name,
+                lang,
+                "llm" if llm.configured() else "guided",
+                base,
+                Jsonb(draft.model_dump()),
+                settled,
+                Jsonb(first),
+            ),
+        ).fetchone()
+    return _show(row)
+
+
+def delete(actor: Actor, design_id: str) -> None:
+    with db.tx() as c:
+        _row(c, actor, design_id, lock=True)
+        c.execute("DELETE FROM designs WHERE id=%s", (design_id,))
+
+
+def edit(actor: Actor, design_id: str, rev: int, draft: dict, settled: list[str]) -> dict:
+    """Save what the person changed on the page. `rev` is the version they were looking at."""
+    actor.need("work")
+    try:
+        new = Draft.model_validate(draft)
+    except ValidationError as e:
+        raise Invalid(workflow.problems(e)) from None
+    with db.tx() as c:
+        if _row(c, actor, design_id, lock=True)["rev"] != rev:
+            raise Conflict("the draft changed in the meantime")
+        row = c.execute(
+            """UPDATE designs SET draft=%s, settled=%s, rev=rev+1, updated_at=now() WHERE id=%s
+               RETURNING *, coalesce(busy_until > now(), false) AS thinking""",
+            (Jsonb(new.model_dump()), sorted(set(settled) & set(grill.TOPICS)), design_id),
+        ).fetchone()
+    return _show(row)
+
+
+def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None) -> dict:
+    """Answer the last question. Without `text`, try the last answer again, for example after an error."""
+    actor.need("work")
+    with db.tx() as c:
+        row = _row(c, actor, design_id, lock=True)
+        if row["thinking"]:
+            raise Conflict("Batonworks is still working on your last answer")
+        mode = mode or row["mode"]
+        if mode == "llm" and not llm.configured():
+            mode = "guided"
+        messages = row["messages"]
+        if text:
+            messages = [*messages, {"who": "person", "text": text}]
+        else:
+            while messages and messages[-1].get("error"):
+                messages = messages[:-1]
+        if len(messages) > MAX_MESSAGES:
+            raise Conflict(
+                "this conversation is too long. Publish the workflow, or go on editing it on the page"
+            )
+        # Two calls at most, and some waiting for a free thread.
+        seconds = 2 * config.LLM_TIMEOUT + 60 if mode == "llm" else 30
+        row = c.execute(
+            """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, busy_until=now()+make_interval(secs => %s),
+                 updated_at=now() WHERE id=%s RETURNING *, true AS thinking""",
+            (Jsonb(messages), mode, seconds, design_id),
+        ).fetchone()
+    if mode == "guided":
+        _think(row)  # immediate, so the answer to this request already has the next question
+        return get(actor, design_id)
+    pool.submit(_think, row)
+    return _show(row)
+
+
+def _think(row: dict) -> None:
+    """One turn, from the state in `row`. The result counts only if no newer turn has begun."""
+    skills, draft = catalog.skills(), Draft.model_validate(row["draft"])
+    iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"])
+    turn = None
+    try:
+        turn = grill.ask_model(iv) if row["mode"] == "llm" else grill.guided(iv)
+        said = {
+            "who": "batonworks",
+            "text": turn.reply.message,
+            "options": [o.model_dump() for o in turn.reply.options],
+            "asked": turn.asked,
+        }
+    except llm.ModelError as e:
+        log.warning("interview %s: %s", row["id"], e)
+        said = {"who": "batonworks", "text": str(e), "options": [], "error": True}
+    except Exception:
+        log.exception("interview %s failed", row["id"])
+        said = {"who": "batonworks", "text": "Something went wrong inside Batonworks. The server's log has the details.", "options": [], "error": True}  # fmt: skip
+    with db.tx() as c:
+        now = c.execute(
+            "SELECT * FROM designs WHERE id=%s AND turn=%s FOR UPDATE", (row["id"], row["turn"])
+        ).fetchone()
+        if not now:
+            return
+        draft, settled = Draft.model_validate(now["draft"]), set(now["settled"])
+        if turn:
+            try:
+                draft, settled = grill.apply(draft, settled, turn.reply.changes, skills)
+            except Invalid as e:  # the person edited the page meanwhile, and the changes no longer fit
+                said = {"who": "batonworks", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
+        c.execute(
+            """UPDATE designs SET draft=%s, settled=%s, messages=%s, rev=rev+1, busy_until=NULL, updated_at=now()
+               WHERE id=%s""",
+            (Jsonb(draft.model_dump()), sorted(settled), Jsonb([*now["messages"], said]), row["id"]),
+        )
+
+
+def publish(actor: Actor, design_id: str) -> dict:
+    """Make it a workflow that cases can use. Open points do not stop anyone; the page points them out."""
+    actor.need("work")
+    with db.tx() as c:
+        row = _row(c, actor, design_id)
+        if row["thinking"]:
+            raise Conflict("Batonworks is still working on your last answer")
+        draft = Draft.model_validate(row["draft"])
+        if not draft.name or not draft.steps:
+            raise Invalid("a workflow needs a name and at least one step")
+        owner = workflow_owner(c, draft.name)
+    if owner and row["base"] != draft.name:
+        raise Conflict(f"there is already a workflow '{draft.name}', by {owner}. Choose another name")
+    saved = save_workflow(actor, workflow.dump(draft))
+    # A colleague's workflow, or an agent without a person: it stays a draft until someone activates it.
+    if actor.human and (owner in (None, actor.name) or "approve" in actor.scopes):
+        activate_workflow(actor, saved["name"], saved["version"])
+        saved["state"] = "active"
+    with db.tx() as c:
+        c.execute("DELETE FROM designs WHERE id=%s", (design_id,))
+        _event(c, None, None, "design.published", actor, {"design": design_id, "name": saved["name"]})
+    return saved

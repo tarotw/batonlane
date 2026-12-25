@@ -1,0 +1,241 @@
+CREATE SEQUENCE IF NOT EXISTS case_seq;
+CREATE SEQUENCE IF NOT EXISTS ticket_seq;
+CREATE SEQUENCE IF NOT EXISTS artifact_seq;
+
+CREATE TABLE IF NOT EXISTS tokens (
+  token_hash  text PRIMARY KEY,
+  principal   text NOT NULL,
+  label       text NOT NULL DEFAULT '',
+  scopes      text[] NOT NULL,
+  projects    text[] NOT NULL DEFAULT '{*}',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  revoked_at  timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS workflows (
+  name        text NOT NULL,
+  version     int  NOT NULL,
+  state       text NOT NULL CHECK (state IN ('draft','active','retired')),
+  source      text NOT NULL,
+  created_by  text NOT NULL,
+  activated_by text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (name, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_workflow ON workflows(name) WHERE state = 'active';
+
+CREATE TABLE IF NOT EXISTS cases (
+  id          text PRIMARY KEY DEFAULT 'C-' || nextval('case_seq'),
+  project     text NOT NULL,
+  title       text NOT NULL,
+  goal        text NOT NULL DEFAULT '',
+  state       text NOT NULL DEFAULT 'open' CHECK (state IN ('open','done','cancelled')),
+  workflow    text,
+  inputs      jsonb NOT NULL DEFAULT '{}',
+  external_ref text UNIQUE,
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  closed_at   timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS resources (
+  name        text PRIMARY KEY,
+  capacity    int NOT NULL CHECK (capacity >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id          text PRIMARY KEY DEFAULT 'T-' || nextval('ticket_seq'),
+  seq         bigserial,
+  case_id     text NOT NULL REFERENCES cases(id),
+  key         text NOT NULL,
+  title       text NOT NULL,
+  instructions text NOT NULL DEFAULT '',
+  state       text NOT NULL CHECK (state IN
+    ('blocked','approval','ready','running','waiting','review','done','skipped','failed','superseded','cancelled')),
+  requires    text[] NOT NULL DEFAULT '{}',
+  resources   text[] NOT NULL DEFAULT '{}',
+  priority    int NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 4),
+  gate_before boolean NOT NULL DEFAULT false,
+  gate_after  boolean NOT NULL DEFAULT false,
+  assignee    text,
+  feedback    text,
+  supersedes  text REFERENCES tickets(id),
+  attempts    int NOT NULL DEFAULT 0,
+  max_attempts int NOT NULL DEFAULT 3,
+  not_before  timestamptz NOT NULL DEFAULT now(),
+  lease_id    uuid,
+  lease_owner text,
+  lease_platform text,
+  lease_ttl   int,
+  lease_expires_at timestamptz,
+  last_lease_id uuid,
+  handoff     jsonb,
+  worked_by   text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CHECK ((state = 'running') = (lease_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS tickets_ready ON tickets(priority, seq) WHERE state = 'ready';
+CREATE INDEX IF NOT EXISTS tickets_running ON tickets(lease_expires_at) WHERE state = 'running';
+CREATE INDEX IF NOT EXISTS tickets_case ON tickets(case_id, seq);
+
+CREATE TABLE IF NOT EXISTS ticket_deps (
+  ticket_id   text NOT NULL REFERENCES tickets(id),
+  needs_id    text NOT NULL REFERENCES tickets(id),
+  PRIMARY KEY (ticket_id, needs_id),
+  CHECK (ticket_id <> needs_id)
+);
+CREATE INDEX IF NOT EXISTS deps_needs ON ticket_deps(needs_id);
+
+CREATE TABLE IF NOT EXISTS questions (
+  id          bigserial PRIMARY KEY,
+  case_id     text NOT NULL REFERENCES cases(id),
+  ticket_id   text NOT NULL REFERENCES tickets(id),
+  question    text NOT NULL,
+  asked_by    text NOT NULL,
+  asked_at    timestamptz NOT NULL DEFAULT now(),
+  answer      text,
+  answered_by text,
+  answered_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+  id          text PRIMARY KEY DEFAULT 'A-' || nextval('artifact_seq'),
+  case_id     text NOT NULL REFERENCES cases(id),
+  ticket_id   text NOT NULL REFERENCES tickets(id),
+  name        text NOT NULL,
+  uri         text,
+  content     bytea,
+  size        bigint,
+  sha256      text,
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CHECK ((uri IS NULL) <> (content IS NULL))
+);
+CREATE INDEX IF NOT EXISTS artifacts_case ON artifacts(case_id);
+
+CREATE TABLE IF NOT EXISTS schedules (
+  name        text PRIMARY KEY,
+  cron        text NOT NULL,
+  timezone    text NOT NULL DEFAULT 'UTC',
+  workflow    text NOT NULL,
+  project     text NOT NULL,
+  title       text NOT NULL,
+  inputs      jsonb NOT NULL DEFAULT '{}',
+  enabled     boolean NOT NULL DEFAULT true,
+  next_run_at timestamptz NOT NULL,
+  last_error  text,
+  created_by  text NOT NULL
+);
+
+-- The audit trail. A trigger refuses UPDATE and DELETE.
+CREATE TABLE IF NOT EXISTS events (
+  id          bigserial PRIMARY KEY,
+  at          timestamptz NOT NULL DEFAULT now(),
+  case_id     text REFERENCES cases(id),
+  ticket_id   text REFERENCES tickets(id),
+  type        text NOT NULL,
+  actor       text NOT NULL,
+  platform    text,
+  data        jsonb NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS events_case ON events(case_id, id);
+
+CREATE OR REPLACE FUNCTION events_append_only() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN RAISE EXCEPTION 'events are append-only'; END $$;
+CREATE OR REPLACE TRIGGER events_no_change BEFORE UPDATE OR DELETE ON events
+  FOR EACH ROW EXECUTE FUNCTION events_append_only();
+
+-- Messages for people, written in the same transaction as the change that caused them.
+CREATE TABLE IF NOT EXISTS outbox (
+  id          bigserial PRIMARY KEY,
+  payload     jsonb NOT NULL,
+  attempts    int NOT NULL DEFAULT 0,
+  next_try_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- --- people, skills and the workflow builder ---
+
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'token';  -- token, agent or session
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS id bigserial;
+CREATE INDEX IF NOT EXISTS tokens_principal ON tokens(principal);
+
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS skill text;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS by text;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS deliver text NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS login_failures (
+  username    text NOT NULL,
+  at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_failures_user ON login_failures(username, at);
+
+-- A machine that asked to be connected, until its owner says yes in the browser.
+CREATE TABLE IF NOT EXISTS device_logins (
+  device_hash text PRIMARY KEY,
+  user_code   text NOT NULL UNIQUE,
+  label       text NOT NULL,
+  principal   text,
+  projects    text[],
+  expires_at  timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS skills (
+  source      text NOT NULL CHECK (source IN ('folder','published')),
+  name        text NOT NULL,
+  description text NOT NULL,
+  owner       text NOT NULL DEFAULT '',
+  body        text NOT NULL,
+  path        text,                      -- inside the catalog folder
+  added_by    text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source, name)
+);
+CREATE TABLE IF NOT EXISTS catalog_status (
+  one         boolean PRIMARY KEY DEFAULT true CHECK (one),
+  synced_at   timestamptz NOT NULL,
+  problems    jsonb NOT NULL
+);
+
+-- A workflow that someone is still working out. Only its owner sees it, because it holds a conversation.
+CREATE SEQUENCE IF NOT EXISTS design_seq;
+CREATE TABLE IF NOT EXISTS designs (
+  id          text PRIMARY KEY DEFAULT 'D-' || nextval('design_seq'),
+  owner       text NOT NULL,
+  lang        text NOT NULL,
+  mode        text NOT NULL CHECK (mode IN ('llm','guided')),
+  base        text,                      -- the workflow this will be a new version of
+  draft       jsonb NOT NULL,
+  settled     text[] NOT NULL DEFAULT '{}',
+  messages    jsonb NOT NULL DEFAULT '[]',
+  rev         int NOT NULL DEFAULT 1,
+  turn        int NOT NULL DEFAULT 0,
+  busy_until  timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS designs_owner ON designs(owner, updated_at DESC);
+
+-- --- keeping the relay moving ---
+
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS outputs text[] NOT NULL DEFAULT '{}';  -- must be attached before 'done'
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reviewer text;           -- who decides at the gates
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS skill_version text;      -- the copy the worker said it used
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reminded_since timestamptz;  -- the wait that `reminders` counts for
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reminders int NOT NULL DEFAULT 0;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS options text[] NOT NULL DEFAULT '{}';
+
+-- What someone who ran a workflow would change about it, for whoever edits it next.
+CREATE TABLE IF NOT EXISTS suggestions (
+  id          bigserial PRIMARY KEY,
+  workflow    text NOT NULL,
+  version     int  NOT NULL,
+  ticket_id   text NOT NULL REFERENCES tickets(id),
+  text        text NOT NULL,
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  closed_by   text,
+  closed_at   timestamptz
+);
+CREATE INDEX IF NOT EXISTS suggestions_open ON suggestions(workflow) WHERE closed_at IS NULL;
