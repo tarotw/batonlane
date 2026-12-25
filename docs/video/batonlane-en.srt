@@ -1,0 +1,107 @@
+1
+00:00:00,700 --> 00:00:03,179
+AI agents are good at getting things done.
+
+2
+00:00:03,179 --> 00:00:05,728
+But long jobs pass through many people,
+
+3
+00:00:05,858 --> 00:00:08,248
+and the story stays in one person's chat.
+
+4
+00:00:08,248 --> 00:00:10,966
+The next person starts by asking again.
+
+5
+00:00:11,796 --> 00:00:13,966
+Batonlane is a shared ticket queue that hands work
+
+6
+00:00:13,966 --> 00:00:17,138
+from one person's agent to the next.
+
+7
+00:00:17,268 --> 00:00:20,878
+Claude Code, Codex and OpenCode use the same skill,
+
+8
+00:00:20,878 --> 00:00:23,715
+and the state of the work lives on your own server.
+
+9
+00:00:24,345 --> 00:00:25,955
+First, say how you work.
+
+10
+00:00:25,955 --> 00:00:27,935
+The page asks about each step,
+
+11
+00:00:27,935 --> 00:00:30,917
+and finds matching skills in your team's catalog.
+
+12
+00:00:31,245 --> 00:00:33,915
+Decide who takes each step, what they hand on,
+
+13
+00:00:33,915 --> 00:00:35,881
+and where a person has to review.
+
+14
+00:00:37,845 --> 00:00:40,643
+Publish it, and anyone on the team can start it.
+
+15
+00:00:42,845 --> 00:00:45,485
+Alice asks the agent what to work on next.
+
+16
+00:00:45,485 --> 00:00:47,850
+It takes the ticket, and does the work.
+
+17
+00:00:48,845 --> 00:00:51,805
+At the end it attaches the files and writes a handoff:
+
+18
+00:00:51,805 --> 00:00:55,418
+what was done, what was decided, and what to watch for.
+
+19
+00:00:56,845 --> 00:00:58,425
+People stay in control.
+
+20
+00:00:58,425 --> 00:01:00,795
+Bob reads the result in the browser,
+
+21
+00:01:00,795 --> 00:01:03,717
+then accepts it, or sends it back with a reason.
+
+22
+00:01:04,247 --> 00:01:05,927
+Now it is Bob's turn.
+
+23
+00:01:05,927 --> 00:01:07,447
+Even in a different tool,
+
+24
+00:01:07,447 --> 00:01:10,812
+everything Alice's agent left behind is in the ticket.
+
+25
+00:01:10,942 --> 00:01:14,166
+And the history shows who did each step, and who approved it.
+
+26
+00:01:16,442 --> 00:01:19,302
+Batonlane is open source, and still early.
+
+27
+00:01:19,302 --> 00:01:22,753
+Try it, and open an issue on GitHub if something breaks.

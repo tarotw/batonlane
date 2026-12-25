@@ -24,6 +24,10 @@ night. Everyone installs the same [agent skill](skill/batonlane-tickets/SKILL.md
 The state of the work lives on your server, not in a conversation. Any session can be thrown away: the next person takes
 the ticket, in whatever tool they use, and sees what was decided and which files were made.
 
+<a href="docs/video/batonlane-en.mp4"><img src="docs/images/video-en.png" width="640" alt="Watch the introduction: 85 seconds, with subtitles"></a>
+
+[Watch the introduction: 85 seconds, with subtitles](docs/video/batonlane-en.mp4). Also in [Chinese](docs/video/batonlane-zh-TW.mp4).
+
 ![The workflow builder: an interview on the left, the finished steps with their skills and owners on the right](docs/images/builder-en.png)
 
 ## Why Batonlane

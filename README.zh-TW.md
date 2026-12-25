@@ -24,6 +24,10 @@ Batonlane 讓人和 AI coding agent 一起完成耗時的工作。一個人在 C
 工作的狀態放在你的 server，不放在任何一段對話裡。任何 session 都可以丟掉：下一個人用自己習慣的工具領 ticket，
 就看得到之前決定了什麼、產出了哪些檔案。
 
+<a href="docs/video/batonlane-zh-TW.mp4"><img src="docs/images/video-zh-TW.png" width="640" alt="觀看介紹影片：90 秒，有字幕"></a>
+
+[觀看介紹影片：90 秒，有字幕](docs/video/batonlane-zh-TW.mp4)。也有[英文版](docs/video/batonlane-en.mp4)。
+
 ![建立工作流的頁面：左邊是訪談，右邊是成形的步驟，以及各步驟的 skill 和負責人](docs/images/builder-zh-TW.png)
 
 ## 為什麼需要 Batonlane

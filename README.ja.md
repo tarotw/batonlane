@@ -24,6 +24,10 @@ Batonlane は、人と AI コーディングエージェントが時間のかか
 作業の状態は会話の中ではなく、あなたのサーバーに保存されます。どのセッションも捨ててかまいません。次の人は使い慣れたツールでチケットを受け取り、
 それまでの決定と作成されたファイルを確認できます。
 
+<a href="docs/video/batonlane-en.mp4"><img src="docs/images/video-en.png" width="640" alt="紹介動画を見る（85 秒、英語、英語字幕付き）"></a>
+
+[紹介動画を見る（85 秒、英語、英語字幕付き）](docs/video/batonlane-en.mp4)。[中国語版](docs/video/batonlane-zh-TW.mp4)もあります。
+
 ![ワークフロー作成画面。左がインタビュー、右ができあがった手順とそのスキル、担当者](docs/images/builder-en.png)
 
 ## なぜ Batonlane か
