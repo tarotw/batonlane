@@ -24,6 +24,10 @@ Batonlane은 사람과 AI 코딩 에이전트가 오래 걸리는 일을 함께 
 작업 상태는 대화가 아니라 여러분의 서버에 저장됩니다. 어떤 세션이든 버려도 괜찮습니다. 다음 사람은 자신이 쓰는 도구에서 티켓을 받아
 지금까지의 결정과 만들어진 파일을 확인할 수 있습니다.
 
+<a href="docs/video/batonlane-en.mp4"><img src="docs/images/video-en.png" width="640" alt="소개 영상 보기(85초, 영어, 영어 자막 포함)"></a>
+
+[소개 영상 보기(85초, 영어, 영어 자막 포함)](docs/video/batonlane-en.mp4). [중국어 버전](docs/video/batonlane-zh-TW.mp4)도 있습니다.
+
 ![워크플로 작성 화면. 왼쪽은 인터뷰, 오른쪽은 완성된 단계와 각 단계의 스킬 및 담당자](docs/images/builder-en.png)
 
 ## 왜 Batonlane인가

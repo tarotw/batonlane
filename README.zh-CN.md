@@ -23,6 +23,10 @@ Batonlane 让人和 AI 编程 agent 一起完成耗时较长的工作。一个�
 工作的状态保存在你的服务器上，而不是某一段对话里。任何会话都可以丢弃：下一个人用自己习惯的工具领取 ticket，
 就能看到之前做了哪些决定、产出了哪些文件。
 
+<a href="docs/video/batonlane-zh-TW.mp4"><img src="docs/images/video-zh-TW.png" width="640" alt="观看介绍视频：90 秒，中文配音，繁体字幕"></a>
+
+[观看介绍视频：90 秒，中文配音，繁体字幕](docs/video/batonlane-zh-TW.mp4)。也有[英文版](docs/video/batonlane-en.mp4)。
+
 ![创建工作流的页面：左侧是访谈，右侧是成形的步骤，以及各步骤的 skill 和负责人](docs/images/builder-zh-TW.png)
 
 ## 为什么需要 Batonlane
