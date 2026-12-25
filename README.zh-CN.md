@@ -117,6 +117,9 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 在浏览器里确认代码，然后问 agent“接下来做什么？”。Codex 默认禁止访问网络，也连不到 `localhost`，请看
 [Codex 的设置](docs/en/agents.md#codex)。
 
+**第一次接触 Batonlane？** [入门教程](docs/en/quickstart.md)（[繁体中文版](docs/zh-TW/quickstart.md)）用大约十分钟，带你把一项工作从
+Alice 交给 Bob 再交回来。接着可以试试[示例](examples/README.md)。
+
 **正式使用时，** 请为服务器准备域名和 HTTPS，并接入公司的账号目录。从[安装服务器](docs/en/install.md)开始。
 
 ## 文档
@@ -125,6 +128,8 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 
 | 文档 | 内容 |
 |---|---|
+| [入门教程](docs/en/quickstart.md) | 在自己的电脑上花十分钟走一遍，不需要语言模型 |
+| [示例](examples/README.md) | 可以直接复制的小工作流：退回、批准、并行步骤、用脚本当 worker |
 | [安装服务器](docs/en/install.md) | Docker、Kubernetes、token、定时、通知、备份、升级 |
 | [连接 agent](docs/en/agents.md) | 安装 skill、agent 之间如何交接、无人值守的 worker |
 | [创建工作流](docs/en/builder.md) | 访谈、LDAP 登录、skill 目录、接入语言模型 |
@@ -144,8 +149,8 @@ Batonlane 还是早期版本，细节见[验证记录](docs/en/acceptance.md)。
 | runner 执行脚本 | runner 搭配真正的模型 |
 | Kubernetes manifest 通过校验 | 真正的集群、Windows、macOS |
 
-0.3 版的镜像和试用环境还没有用 Docker 实际构建过。如果快速开始失败，请[提交 issue](https://github.com/tarotw/batonlane/issues)
-告诉我们。
+快速开始已经用 Docker 从头到尾跑过，但当时连不上 Debian 的软件包服务器，所以服务器和试用账号目录用了别的基础镜像。
+如果在你那边失败，请[提交 issue](https://github.com/tarotw/batonlane/issues) 告诉我们。
 
 ## 安全方面的限制
 

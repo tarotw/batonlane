@@ -1,0 +1,21 @@
+# Steps side by side, a person who approves before anything is published, and a step done by hand.
+name: release
+description: Prepare and publish a release
+inputs: [version]
+steps:
+  - key: notes
+    title: Write the release notes for {{version}}
+    outputs: [release-notes.md]
+  - key: tests
+    title: Run the full test suite on {{version}}
+    instructions: If a test fails, use ask with the options "Fix it first" and "Release anyway".
+    outputs: ["*.txt"]          # any text file, for example results.txt
+  - key: docs
+    title: Bring the documentation up to date for {{version}}
+  - key: publish                # waits for all three, which can run at the same time
+    title: Publish {{version}}
+    instructions: Create the tag and upload the packages. Attach the link to the release page.
+    needs: [notes, tests, docs]
+    by: person                  # the agent says what to do and records what happened
+    gate: { before: true }      # nobody can take this step until a person approves it
+    outputs: [release-page]

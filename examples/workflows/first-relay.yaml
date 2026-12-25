@@ -1,0 +1,18 @@
+# The smallest useful relay: one person drafts, another improves it, and the first one accepts the result.
+name: first-relay
+description: Two people write a short note together
+inputs: [topic]
+steps:
+  - key: draft
+    title: Draft a note about {{topic}}
+    instructions: Write five sentences at most. It does not have to be good yet.
+    assignee: "@starter"        # whoever starts the workflow
+    outputs: [note.md]          # `done` is refused until this file is attached
+    deliver: The draft, and what you are unsure about
+  - key: improve
+    title: Improve the note about {{topic}}
+    instructions: Fetch the draft, make it clearer, and attach your version. Say what you changed and why.
+    needs: [draft]
+    assignee: "@anyone"
+    outputs: [note.md]
+    reviewer: "@other"          # anyone but the person who did this step

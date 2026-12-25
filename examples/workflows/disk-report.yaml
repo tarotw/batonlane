@@ -1,0 +1,13 @@
+# A script does the first step without any AI, and a person's agent goes on from its result.
+name: disk-report
+description: A script measures, a person decides
+steps:
+  - key: measure
+    title: Measure the free disk space
+    requires: [script]          # only a worker that offers `script` gets this from the queue
+    outputs: [disk.txt]
+  - key: judge
+    title: Decide whether the disks need attention
+    instructions: Read disk.txt and say in two sentences whether anything has to be done.
+    needs: [measure]
+    assignee: "@starter"
