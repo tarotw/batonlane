@@ -19,5 +19,10 @@ services:
       - ${BATONLANE_CATALOG_PATH:-./catalog}:/catalog:ro   # everyone's skills
       - ${BATONLANE_CERTS_PATH:-./certs}:/certs:ro         # a company CA, for BATONLANE_LDAP_CA_FILE and SSL_CERT_FILE
     ports: ["127.0.0.1:8080:8080"]
+    healthcheck:   # so that `up --wait` returns when the page really answers
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     depends_on: { db: { condition: service_healthy } }
 volumes: { db: {} }

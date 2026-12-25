@@ -41,7 +41,7 @@ def batonlane(site, tmp_path):
             assert r.returncode == code, r.stdout + r.stderr
             return r.stdout + r.stderr
 
-        run.home = home
+        run.home, run.url = home, site
         return run
 
     return machine

@@ -120,6 +120,9 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 Confirm the code in the browser, then ask your agent "what should I work on next?" Codex blocks network access by
 default and does not reach `localhost`; see [its settings](docs/en/agents.md#codex).
 
+**New to Batonlane?** [First steps](docs/en/quickstart.md) walks you through one job that passes from Alice to Bob and back, in
+about ten minutes. Then try the [examples](examples/README.md).
+
 **For real use,** give the server a DNS name with HTTPS and connect your company directory. Start with
 [installing the server](docs/en/install.md).
 
@@ -127,6 +130,8 @@ default and does not reach `localhost`; see [its settings](docs/en/agents.md#cod
 
 | Guide | For |
 |---|---|
+| [First steps](docs/en/quickstart.md) | A ten-minute tour on your own machine, without a language model |
+| [Examples](examples/README.md) | Small workflows to copy: rework, approval, parallel steps, a script as a worker |
 | [Installing the server](docs/en/install.md) | Docker, Kubernetes, tokens, schedules, notifications, backup, upgrade |
 | [Connecting agents](docs/en/agents.md) | Installing the skill, how agents hand work to each other, unattended workers |
 | [Building workflows](docs/en/builder.md) | The interview, LDAP sign-in, the skill catalog, connecting a language model |
@@ -146,7 +151,8 @@ Batonlane is early software. The [verification record](docs/en/acceptance.md) ha
 | The runner with a script | The runner with a real model |
 | Kubernetes manifest validated | A real cluster, Windows, macOS |
 
-The images and the demo setup of version 0.3 have not been built with Docker yet. If the quick start fails for you, please
+The quick start was run from start to end with Docker, but with other base images for the server and the demo directory,
+because the Debian package server was out of reach. If it fails for you, please
 [open an issue](https://github.com/tarotw/batonlane/issues).
 
 ## Security limits

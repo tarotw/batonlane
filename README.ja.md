@@ -118,6 +118,9 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 ブラウザーでコードを確認したら、エージェントに「次は何をすればいい？」と聞いてください。Codex は既定でネットワークを遮断し、
 `localhost` にも接続できません。[Codex の設定](docs/en/agents.md#codex)を参照してください。
 
+**初めての方へ:** [最初の一歩](docs/en/quickstart.md)（英語）では、一つの仕事を Alice から Bob へ渡し、また戻すまでを約 10 分で体験できます。
+続けて[サンプル](examples/README.md)（英語）もお試しください。
+
 **本番で使う場合は、** サーバーに DNS 名と HTTPS を用意し、社内ディレクトリに接続します。[サーバーの導入](docs/en/install.md)から始めてください。
 
 ## ドキュメント
@@ -126,6 +129,8 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 
 | ガイド | 内容 |
 |---|---|
+| [最初の一歩](docs/en/quickstart.md) | 手元のマシンで約 10 分。言語モデルは不要 |
+| [サンプル](examples/README.md) | そのまま使える小さなワークフロー: 差し戻し、承認、並行ステップ、スクリプトのワーカー |
 | [サーバーの導入](docs/en/install.md) | Docker、Kubernetes、トークン、スケジュール、通知、バックアップ、アップグレード |
 | [エージェントの接続](docs/en/agents.md) | スキルのインストール、エージェント間の引き継ぎ、無人ワーカー |
 | [ワークフローの作成](docs/en/builder.md) | インタビュー、LDAP サインイン、スキルカタログ、言語モデルの接続 |
@@ -145,8 +150,8 @@ Batonlane は初期段階のソフトウェアです。詳細は[検証記録](d
 | スクリプトを動かす runner | 実際のモデルを使う runner |
 | Kubernetes マニフェストの検証 | 実際のクラスター、Windows、macOS |
 
-バージョン 0.3 のイメージとデモ環境は、まだ Docker で実際にビルドされていません。クイックスタートがうまくいかない場合は、
-[issue を作成](https://github.com/tarotw/batonlane/issues)してください。
+クイックスタートは Docker で最初から最後まで実行済みです。ただし Debian のパッケージサーバーに接続できなかったため、サーバーと
+デモ用ディレクトリには別のベースイメージを使いました。うまくいかない場合は、[issue を作成](https://github.com/tarotw/batonlane/issues)してください。
 
 ## セキュリティ上の制限
 

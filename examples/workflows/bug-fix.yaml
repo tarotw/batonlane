@@ -1,0 +1,24 @@
+# Work that can go back: whoever checks the fix may send it to an earlier step, with a reason.
+name: bug-fix
+description: From a bug report to a checked fix
+inputs: [issue]
+steps:
+  - key: reproduce
+    title: Reproduce {{issue}}
+    instructions: >-
+      Find the shortest way to make it fail, and write it down so that someone else can repeat it.
+      If you cannot make it fail, use ask to find out what is missing from the report.
+    outputs: [steps.md]
+  - key: fix
+    title: Fix {{issue}}
+    instructions: Write a test that fails first. Then make the smallest change that passes it.
+    needs: [reproduce]
+    outputs: [change]           # a link: batonlane attach --uri https://... --name change
+    deliver: The cause in one sentence, and what else the change could affect
+  - key: check
+    title: Check the fix for {{issue}}
+    instructions: >-
+      Follow steps.md with the change applied. If it still fails, use rework to go back to the step
+      "fix". If steps.md itself is wrong, go back to "reproduce".
+    needs: [fix]
+    reviewer: "@other"
