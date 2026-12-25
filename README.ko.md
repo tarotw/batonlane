@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="72" alt="Batonworks logo">
+<img src="docs/images/logo.svg" width="72" alt="Batonlane logo">
 
-# Batonworks
+# Batonlane
 
 **Claude Code, Codex, OpenCode가 함께 쓰는 셀프 호스팅 티켓 큐 및 워크플로 인계 서버**
 
@@ -17,18 +17,18 @@
 
 </div>
 
-Batonworks는 사람과 AI 코딩 에이전트가 오래 걸리는 일을 함께 끝낼 수 있게 해 줍니다. 한 사람이 Claude Code에서 시작한 일을 동료가 Codex에서 이어받고,
+Batonlane은 사람과 AI 코딩 에이전트가 오래 걸리는 일을 함께 끝낼 수 있게 해 줍니다. 한 사람이 Claude Code에서 시작한 일을 동료가 Codex에서 이어받고,
 또 다른 사람이 브라우저에서 검토하며, 오래 걸리는 단계는 밤사이 무인 워커가 처리합니다. 모두가 같은
-[에이전트 스킬](skill/batonworks-tickets/SKILL.md) 하나만 설치하면 되고, MCP 서버나 플러그인은 설정할 필요가 없습니다.
+[에이전트 스킬](skill/batonlane-tickets/SKILL.md) 하나만 설치하면 되고, MCP 서버나 플러그인은 설정할 필요가 없습니다.
 
 작업 상태는 대화가 아니라 여러분의 서버에 저장됩니다. 어떤 세션이든 버려도 괜찮습니다. 다음 사람은 자신이 쓰는 도구에서 티켓을 받아
 지금까지의 결정과 만들어진 파일을 확인할 수 있습니다.
 
 ![워크플로 작성 화면. 왼쪽은 인터뷰, 오른쪽은 완성된 단계와 각 단계의 스킬 및 담당자](docs/images/builder-en.png)
 
-## 왜 Batonworks인가
+## 왜 Batonlane인가
 
-| 팀이 코딩 에이전트를 쓸 때의 문제 | Batonworks를 쓰면 |
+| 팀이 코딩 에이전트를 쓸 때의 문제 | Batonlane을 쓰면 |
 |---|---|
 | 맥락이 한 사람의 채팅에 갇혀 있다 | 단계가 끝날 때마다 요약, 결정, 다음 할 일, 위험, 파일을 인계로 남긴다 |
 | 사람마다 선호하는 도구가 다르다 | Claude Code, Codex, OpenCode가 같은 큐에서 티켓을 받는다 |
@@ -63,7 +63,7 @@ flowchart LR
   RUN["Runner<br/>무인"]
   WEB["브라우저<br/>작성, 승인, 답변"]
   subgraph server["여러분의 서버"]
-    API["Batonworks<br/>큐, 스케줄러, 웹 화면"]
+    API["Batonlane<br/>큐, 스케줄러, 웹 화면"]
     DB[("PostgreSQL")]
   end
   CC -->|skill| API
@@ -75,7 +75,7 @@ flowchart LR
 ```
 
 1. **작성:** 브라우저에서 워크플로를 만들거나 [YAML](examples/workflows/regression.yaml)로 작성합니다.
-2. **시작:** Batonworks가 케이스를 만들고 단계마다 티켓을 하나씩 준비합니다.
+2. **시작:** Batonlane이 케이스를 만들고 단계마다 티켓을 하나씩 준비합니다.
 3. **작업:** 에이전트에게 "다음에 뭘 하면 돼?"라고 물어보세요. 에이전트가 티켓을 받아 일을 하고, 파일을 첨부하고, 인계를 작성합니다.
 4. **결정:** 게이트가 있는 단계에서는 사람이 승인하거나 되돌려 보냅니다.
 5. **이어가기:** 다음 단계는 필요한 정보와 함께 다음 사람의 도구로 넘어갑니다.
@@ -98,11 +98,11 @@ flowchart LR
 
 ## 빠른 시작
 
-Docker와 Compose가 필요합니다. 다음 명령은 가상의 사용자와 스킬로, 언어 모델 없이 Batonworks를 시작합니다.
+Docker와 Compose가 필요합니다. 다음 명령은 가상의 사용자와 스킬로, 언어 모델 없이 Batonlane을 시작합니다.
 
 ```sh
-git clone https://github.com/tarotw/batonworks.git && cd batonworks
-printf 'BATONWORKS_DB_PASSWORD=%s\nBATONWORKS_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+git clone https://github.com/tarotw/batonlane.git && cd batonlane
+printf 'BATONLANE_DB_PASSWORD=%s\nBATONLANE_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 ```
 
@@ -112,7 +112,7 @@ docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 
 ```sh
 curl -fsSL http://localhost:8080/install.py | python3 -
-python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url http://localhost:8080
+python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http://localhost:8080
 ```
 
 브라우저에서 코드를 확인한 뒤 에이전트에게 "다음에 뭘 하면 돼?"라고 물어보세요. Codex는 기본적으로 네트워크를 차단하며 `localhost`에도
@@ -134,7 +134,7 @@ python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url ht
 
 ## 현재 상태
 
-Batonworks는 초기 단계의 소프트웨어입니다. 자세한 내용은 [검증 기록](docs/en/acceptance.md)에 있습니다.
+Batonlane은 초기 단계의 소프트웨어입니다. 자세한 내용은 [검증 기록](docs/en/acceptance.md)에 있습니다.
 
 | 확인함 | 아직 시도하지 않음 |
 |---|---|
@@ -146,7 +146,7 @@ Batonworks는 초기 단계의 소프트웨어입니다. 자세한 내용은 [�
 | Kubernetes 매니페스트 검증 | 실제 클러스터, Windows, macOS |
 
 버전 0.3의 이미지와 데모 환경은 아직 Docker로 실제 빌드해 보지 않았습니다. 빠른 시작이 실패하면
-[이슈를 등록](https://github.com/tarotw/batonworks/issues)해 주세요.
+[이슈를 등록](https://github.com/tarotw/batonlane/issues)해 주세요.
 
 ## 보안상의 한계
 
@@ -182,41 +182,41 @@ Claude Code, Codex, OpenCode에서 테스트했습니다. `SKILL.md`를 읽고 �
 <details>
 <summary><b>제 대화를 읽나요?</b></summary>
 
-에이전트와 나눈 대화는 업로드되지 않습니다. Batonworks는 에이전트가 티켓에 작성한 내용과 첨부한 파일을 저장합니다.
+에이전트와 나눈 대화는 업로드되지 않습니다. Batonlane은 에이전트가 티켓에 작성한 내용과 첨부한 파일을 저장합니다.
 </details>
 
 ## 설정
 
 | 변수 | 용도 |
 |---|---|
-| `BATONWORKS_DATABASE_URL`, `BATONWORKS_ADMIN_TOKEN` | 필수. 관리자 토큰은 다른 토큰을 발급할 때만 사용 |
-| `BATONWORKS_PUBLIC_URL` | 설치 스크립트와 링크에 들어가는 주소. DNS 이름을 사용 |
-| `BATONWORKS_WEBHOOK_URL`, `BATONWORKS_REMIND_HOURS` | 사람이 필요할 때 POST를 받는 주소, 첫 알림까지의 시간(기본값 24) |
-| `BATONWORKS_LDAP_*`, `BATONWORKS_LLM_*`, `BATONWORKS_CATALOG_*` | 로그인, 언어 모델, 스킬. [워크플로 작성](docs/en/builder.md) 참고 |
-| `BATONWORKS_TICK_SECONDS`, `BATONWORKS_DB_POOL` | 기본값 5와 10 |
-| `BATONWORKS_URL`, `BATONWORKS_TOKEN`, `BATONWORKS_AGENT`, `BATONWORKS_CAPABILITIES`, `BATONWORKS_TICKET_TIMEOUT`, `BATONWORKS_LEASE_SECONDS` | runner용 |
+| `BATONLANE_DATABASE_URL`, `BATONLANE_ADMIN_TOKEN` | 필수. 관리자 토큰은 다른 토큰을 발급할 때만 사용 |
+| `BATONLANE_PUBLIC_URL` | 설치 스크립트와 링크에 들어가는 주소. DNS 이름을 사용 |
+| `BATONLANE_WEBHOOK_URL`, `BATONLANE_REMIND_HOURS` | 사람이 필요할 때 POST를 받는 주소, 첫 알림까지의 시간(기본값 24) |
+| `BATONLANE_LDAP_*`, `BATONLANE_LLM_*`, `BATONLANE_CATALOG_*` | 로그인, 언어 모델, 스킬. [워크플로 작성](docs/en/builder.md) 참고 |
+| `BATONLANE_TICK_SECONDS`, `BATONLANE_DB_POOL` | 기본값 5와 10 |
+| `BATONLANE_URL`, `BATONLANE_TOKEN`, `BATONLANE_AGENT`, `BATONLANE_CAPABILITIES`, `BATONLANE_TICKET_TIMEOUT`, `BATONLANE_LEASE_SECONDS` | runner용 |
 
 ## 개발
 
 | 폴더 | 내용 |
 |---|---|
 | `server/` | HTTP API, 스케줄러, 웹 화면. Python 3.12 이상, FastAPI, PostgreSQL 15 이상 |
-| `skill/batonworks-tickets/` | 스킬과 명령줄 클라이언트. Python 표준 라이브러리만 사용 |
+| `skill/batonlane-tickets/` | 스킬과 명령줄 클라이언트. Python 표준 라이브러리만 사용 |
 | `runner/` | 무인 워커 |
 | `deploy/` | Dockerfile과 Kubernetes 매니페스트 |
 
 ```sh
 uv sync && uv run playwright install chromium
-docker run -d --name batonworks-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+docker run -d --name batonlane-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
 테스트는 자체 데이터베이스를 만들고 삭제하며, 언어 모델이 필요 없습니다. OpenLDAP의 `slapd`가 설치되어 있으면 로그인도 테스트하고, 없으면 해당
-테스트를 건너뜁니다. `BATONWORKS_TEST_CHROMIUM`으로 이미 설치된 Chromium을 지정할 수 있습니다.
-[`service.py`](server/batonworks_server/service.py)를 수정하기 전에 파일 맨 위의 주석을 읽어 주세요. 스케줄러의 정확성은 그 잠금 규칙에 달려 있습니다.
+테스트를 건너뜁니다. `BATONLANE_TEST_CHROMIUM`으로 이미 설치된 Chromium을 지정할 수 있습니다.
+[`service.py`](server/batonlane_server/service.py)를 수정하기 전에 파일 맨 위의 주석을 읽어 주세요. 스케줄러의 정확성은 그 잠금 규칙에 달려 있습니다.
 
-버그 신고, 질문, 번역 수정은 [이슈](https://github.com/tarotw/batonworks/issues)나 pull request로 보내 주세요.
+버그 신고, 질문, 번역 수정은 [이슈](https://github.com/tarotw/batonlane/issues)나 pull request로 보내 주세요.
 
 ## 라이선스
 

@@ -4,38 +4,38 @@
 secret appears in the conversation:
 
 ```
-python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url https://batonworks.example.com
+python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url https://batonlane.example.com
 ```
 
 The user signs in with their company account, compares the code, and confirms. If your tool stops the command
 before that, run the same command again after they confirmed. The connection lasts 90 days by default.
 
 If the server has no company sign-in, the command asks for a token instead. Then the user must run it in their own
-terminal, so the token does not enter the conversation. They get it from the Batonworks administrator. On a machine where
+terminal, so the token does not enter the conversation. They get it from the Batonlane administrator. On a machine where
 agents run, use a token with only the `work` scope.
 
 **Codex cannot reach the server.** Its sandbox blocks network access by default. The user can allow just
-the Batonworks server in `~/.codex/config.toml`. A `sandbox_mode` setting overrides this, so remove it:
+the Batonlane server in `~/.codex/config.toml`. A `sandbox_mode` setting overrides this, so remove it:
 
 ```toml
-default_permissions = "batonworks"
+default_permissions = "batonlane"
 
 [features]
 network_proxy = true
 
-[permissions.batonworks.filesystem]
+[permissions.batonlane.filesystem]
 ":root" = "read"
-"~/.batonworks" = "write"
+"~/.batonlane" = "write"
 
-[permissions.batonworks.filesystem.":workspace_roots"]
+[permissions.batonlane.filesystem.":workspace_roots"]
 "." = "write"
 
-[permissions.batonworks.network]
+[permissions.batonlane.network]
 enabled = true
 allow_local_binding = true   # needed when the name resolves to a private address
 
-[permissions.batonworks.network.domains]
-"batonworks.example.com" = "allow"
+[permissions.batonlane.network.domains]
+"batonlane.example.com" = "allow"
 ```
 
 If every sandboxed command fails with `bwrap: ... Operation not permitted`, the sandbox itself cannot start.
@@ -49,8 +49,8 @@ Rules are compared as text, so list the path in both forms, with the user's own 
 
 ```json
 {"permissions": {"allow": [
-  "Bash(python3 ~/.claude/skills/batonworks-tickets/scripts/batonworks.py *)",
-  "Bash(python3 /home/alice/.claude/skills/batonworks-tickets/scripts/batonworks.py *)"
+  "Bash(python3 ~/.claude/skills/batonlane-tickets/scripts/batonlane.py *)",
+  "Bash(python3 /home/alice/.claude/skills/batonlane-tickets/scripts/batonlane.py *)"
 ]}}
 ```
 

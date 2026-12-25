@@ -3,9 +3,9 @@
 import json
 
 import pytest
-from batonworks_server import catalog, config, grill, llm, llm_check
-from batonworks_server.errors import Invalid
-from batonworks_server.workflow import Draft, dump, parse
+from batonlane_server import catalog, config, grill, llm, llm_check
+from batonlane_server.errors import Invalid
+from batonlane_server.workflow import Draft, dump, parse
 
 SKILLS = [
     {
@@ -19,13 +19,13 @@ SKILLS = [
 
 
 def talk(answers, lang="en", skills=SKILLS):
-    """Answer the guided questions in order and return the workflow and the last thing Batonworks said."""
-    iv = grill.Interview(Draft(), skills, set(), [{"who": "batonworks", "text": "", "asked": "goal"}], lang)
+    """Answer the guided questions in order and return the workflow and the last thing Batonlane said."""
+    iv = grill.Interview(Draft(), skills, set(), [{"who": "batonlane", "text": "", "asked": "goal"}], lang)
     for a in answers:
         iv.messages.append({"who": "person", "text": a})
         turn = grill.guided(iv)
         iv.draft, iv.settled = grill.apply(iv.draft, iv.settled, turn.reply.changes, skills)
-        iv.messages.append({"who": "batonworks", "text": turn.reply.message, "asked": turn.asked})
+        iv.messages.append({"who": "batonlane", "text": turn.reply.message, "asked": turn.asked})
     return iv, turn
 
 
@@ -140,7 +140,7 @@ def test_the_prompt_holds_the_state_and_stays_small(monkeypatch):
     draft = Draft(steps=[{"key": "a", "title": "Report", "skill": "tool-7", "by": "agent"}])
     said = [
         {"who": "person", "text": "I run the suite on the lab bench"},
-        {"who": "batonworks", "text": "secret failure", "error": True},
+        {"who": "batonlane", "text": "secret failure", "error": True},
     ]
     system, user = grill.prompt(grill.Interview(draft, many, set(), said, "zh"))
     assert "Traditional Chinese" in system["content"]

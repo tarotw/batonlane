@@ -13,21 +13,21 @@ import psycopg
 import pytest
 import uvicorn
 
-ADMIN_DSN = os.environ.get("BATONWORKS_TEST_DSN", "postgresql://postgres@localhost:5433/postgres")
-DB = "batonworks_test_" + uuid.uuid4().hex[:8]
+ADMIN_DSN = os.environ.get("BATONLANE_TEST_DSN", "postgresql://postgres@localhost:5433/postgres")
+DB = "batonlane_test_" + uuid.uuid4().hex[:8]
 os.environ.update(
-    BATONWORKS_DATABASE_URL=ADMIN_DSN.rsplit("/", 1)[0] + "/" + DB,
-    BATONWORKS_ADMIN_TOKEN="admin-token",
-    BATONWORKS_WEBHOOK_URL="http://unused.invalid",
-    BATONWORKS_TICK_SECONDS="3600",
-    BATONWORKS_CATALOG_SECONDS="3600",
-    BATONWORKS_DB_POOL="20",
+    BATONLANE_DATABASE_URL=ADMIN_DSN.rsplit("/", 1)[0] + "/" + DB,
+    BATONLANE_ADMIN_TOKEN="admin-token",
+    BATONLANE_WEBHOOK_URL="http://unused.invalid",
+    BATONLANE_TICK_SECONDS="3600",
+    BATONLANE_CATALOG_SECONDS="3600",
+    BATONLANE_DB_POOL="20",
 )
 
 
 @pytest.fixture(scope="session")
 def api():
-    from batonworks_server.main import app
+    from batonlane_server.main import app
     from fastapi.testclient import TestClient
 
     with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
@@ -97,7 +97,7 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=os.environ.get("BATONWORKS_TEST_CHROMIUM"))
+        b = p.chromium.launch(executable_path=os.environ.get("BATONLANE_TEST_CHROMIUM"))
         yield b
         b.close()
 
@@ -142,8 +142,8 @@ def ldap_server(tmp_path_factory):
 
 @pytest.fixture
 def company(api, ldap_server, monkeypatch):
-    """Turns on signing in with the directory. Bob is a lead, Alice is not, Carol may not use Batonworks."""
-    from batonworks_server import config, db
+    """Turns on signing in with the directory. Bob is a lead, Alice is not, Carol may not use Batonlane."""
+    from batonlane_server import config, db
 
     for name, value in {
         "LDAP_URL": ldap_server[0],
@@ -151,8 +151,8 @@ def company(api, ldap_server, monkeypatch):
         "LDAP_BIND_PASSWORD": "lookup-demo",
         "LDAP_BASE_DN": "ou=people,dc=example,dc=com",
         "LDAP_ROLES": [
-            {"group": "batonworks-users", "scopes": ["work"], "projects": ["*"]},
-            {"group": "cn=batonworks-leads,ou=groups,dc=example,dc=com", "scopes": ["approve"]},
+            {"group": "batonlane-users", "scopes": ["work"], "projects": ["*"]},
+            {"group": "cn=batonlane-leads,ou=groups,dc=example,dc=com", "scopes": ["approve"]},
         ],
     }.items():
         monkeypatch.setattr(config, name, value)
@@ -167,7 +167,7 @@ def company(api, ldap_server, monkeypatch):
 @pytest.fixture
 def model(monkeypatch):
     """model.answers: each a dict (sent as JSON), a text, an HTTP status, or a function of the request body."""
-    from batonworks_server import config
+    from batonlane_server import config
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):

@@ -17,15 +17,15 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-URL, TOKEN = os.environ["BATONWORKS_URL"].rstrip("/"), os.environ["BATONWORKS_TOKEN"]
-KIND = os.environ.get("BATONWORKS_AGENT", "claude")
-CAN = [c for c in os.environ.get("BATONWORKS_CAPABILITIES", "").split(",") if c]
-WORK = Path(os.environ.get("BATONWORKS_WORKDIR", "/work"))
-TIMEOUT = int(os.environ.get("BATONWORKS_TICKET_TIMEOUT", "3600"))
-TTL = int(os.environ.get("BATONWORKS_LEASE_SECONDS", "120"))
+URL, TOKEN = os.environ["BATONLANE_URL"].rstrip("/"), os.environ["BATONLANE_TOKEN"]
+KIND = os.environ.get("BATONLANE_AGENT", "claude")
+CAN = [c for c in os.environ.get("BATONLANE_CAPABILITIES", "").split(",") if c]
+WORK = Path(os.environ.get("BATONLANE_WORKDIR", "/work"))
+TIMEOUT = int(os.environ.get("BATONLANE_TICKET_TIMEOUT", "3600"))
+TTL = int(os.environ.get("BATONLANE_LEASE_SECONDS", "120"))
 PLATFORM = {"claude": "claude-code"}.get(KIND, KIND) + "-runner"
 
-PROMPT = """Use the batonworks-tickets skill. You already hold ticket {id}. Run its `show` command to read it, do the work,
+PROMPT = """Use the batonlane-tickets skill. You already hold ticket {id}. Run its `show` command to read it, do the work,
 attach the results, and end the ticket with done, ask, release, rework or fail. Nobody is watching this
 session, so use `ask` when a person has to decide."""
 
@@ -40,7 +40,7 @@ AGENTS = {
         "{prompt}",
     ],
     "opencode": ["opencode", "run", "--auto", "{prompt}"],
-    "command": ["sh", "-c", os.environ.get("BATONWORKS_COMMAND", "exit 64")],
+    "command": ["sh", "-c", os.environ.get("BATONLANE_COMMAND", "exit 64")],
 }
 
 stopping = threading.Event()
@@ -49,7 +49,7 @@ stopping = threading.Event()
 def api(path, body):
     req = urllib.request.Request(
         URL + path, json.dumps(body).encode(),
-        {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json", "X-Batonworks-Platform": PLATFORM},
+        {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json", "X-Batonlane-Platform": PLATFORM},
     )  # fmt: skip
     with urllib.request.urlopen(req, timeout=40) as r:
         data = r.read()
@@ -73,8 +73,8 @@ def work(got):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     (folder / "ticket.json").write_text(json.dumps(got, ensure_ascii=False, default=str))
-    env = {**os.environ, "BATONWORKS_TICKET": tid, "BATONWORKS_LEASE": lease, "BATONWORKS_PLATFORM": PLATFORM,
-           "BATONWORKS_STATE_DIR": str(folder / ".batonworks")}  # fmt: skip
+    env = {**os.environ, "BATONLANE_TICKET": tid, "BATONLANE_LEASE": lease, "BATONLANE_PLATFORM": PLATFORM,
+           "BATONLANE_STATE_DIR": str(folder / ".batonlane")}  # fmt: skip
     argv = [a.replace("{prompt}", PROMPT.format(id=tid)) for a in AGENTS[KIND]]
     log(event="start", ticket=tid)
     p = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, start_new_session=True)

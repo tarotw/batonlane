@@ -1,4 +1,4 @@
-"""One call to a language model behind an OpenAI-compatible address. Nothing else in Batonworks knows about models."""
+"""One call to a language model behind an OpenAI-compatible address. Nothing else in Batonlane knows about models."""
 
 import json
 import urllib.error
@@ -23,7 +23,7 @@ def configured() -> bool:
 
 
 def chat(messages: list[dict], schema: dict | None = None) -> str:
-    """The model's answer as text. `schema` asks for JSON in the way BATONWORKS_LLM_FORMAT says the server can."""
+    """The model's answer as text. `schema` asks for JSON in the way BATONLANE_LLM_FORMAT says the server can."""
     body = {"model": config.LLM_MODEL, "messages": messages, "stream": False, **config.LLM_EXTRA}
     if schema and config.LLM_FORMAT == "json_schema":
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}

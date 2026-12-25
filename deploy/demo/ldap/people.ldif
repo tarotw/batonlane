@@ -25,7 +25,7 @@ uid: alice
 cn: Alice Chen
 sn: Chen
 userPassword: alice-demo
-memberOf: cn=batonworks-users,ou=groups,dc=example,dc=com
+memberOf: cn=batonlane-users,ou=groups,dc=example,dc=com
 
 dn: uid=bob,ou=people,dc=example,dc=com
 objectClass: inetOrgPerson
@@ -33,8 +33,8 @@ uid: bob
 cn: Bob Lin
 sn: Lin
 userPassword: bob-demo
-memberOf: cn=batonworks-users,ou=groups,dc=example,dc=com
-memberOf: cn=batonworks-leads,ou=groups,dc=example,dc=com
+memberOf: cn=batonlane-users,ou=groups,dc=example,dc=com
+memberOf: cn=batonlane-leads,ou=groups,dc=example,dc=com
 
 dn: uid=carol,ou=people,dc=example,dc=com
 objectClass: inetOrgPerson
@@ -43,13 +43,13 @@ cn: Carol Wu
 sn: Wu
 userPassword: carol-demo
 
-dn: cn=batonworks-users,ou=groups,dc=example,dc=com
+dn: cn=batonlane-users,ou=groups,dc=example,dc=com
 objectClass: groupOfNames
-cn: batonworks-users
+cn: batonlane-users
 member: uid=alice,ou=people,dc=example,dc=com
 member: uid=bob,ou=people,dc=example,dc=com
 
-dn: cn=batonworks-leads,ou=groups,dc=example,dc=com
+dn: cn=batonlane-leads,ou=groups,dc=example,dc=com
 objectClass: groupOfNames
-cn: batonworks-leads
+cn: batonlane-leads
 member: uid=bob,ou=people,dc=example,dc=com

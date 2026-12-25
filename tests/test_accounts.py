@@ -3,10 +3,10 @@
 import re
 
 import pytest
-from batonworks_server import accounts, directory
+from batonlane_server import accounts, directory
 from fastapi.testclient import TestClient
 
-WEB = {"X-Batonworks-Platform": "dashboard"}
+WEB = {"X-Batonlane-Platform": "dashboard"}
 
 
 @pytest.fixture
@@ -88,14 +88,14 @@ def test_groups_without_memberof(company, monkeypatch):
         "_groups",
         lambda conn, e: found(conn, {**e, "attributes": {**e["attributes"], "memberOf": []}}),
     )
-    assert "batonworks-leads" in directory.sign_in("bob", "bob-demo").groups
+    assert "batonlane-leads" in directory.sign_in("bob", "bob-demo").groups
 
 
 def test_signing_out_and_revoking(sign_in, admin):
     web = sign_in("alice")
-    secret = web.cookies["batonworks_session"]
+    secret = web.cookies["batonlane_session"]
     web.delete("/v1/auth/session")
-    web.cookies.set("batonworks_session", secret)
+    web.cookies.set("batonlane_session", secret)
     assert web.get("/v1/me").status_code == 401  # the copy is worthless too
     web = sign_in("alice")
     admin("DELETE", "/tokens/alice")
@@ -104,7 +104,7 @@ def test_signing_out_and_revoking(sign_in, admin):
 
 def test_another_website_cannot_use_the_cookie(sign_in):
     web = sign_in("bob")
-    del web.headers["X-Batonworks-Platform"]
+    del web.headers["X-Batonlane-Platform"]
     assert web.post("/v1/designs", json={}).status_code == 403
     r = web.post("/v1/auth/session", json={"username": "bob", "password": "bob-demo"})
     cookie = r.headers["set-cookie"].lower()

@@ -2,7 +2,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from batonworks_server import db, service
+from batonlane_server import db, service
 
 DONE = {"summary": "ok"}
 

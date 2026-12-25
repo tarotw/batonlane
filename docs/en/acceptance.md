@@ -25,14 +25,14 @@
 | T-2 | Bob, Codex 0.180.0 | Took the next step, read Alice's plan, saw that one case was missing, sent it back |
 | T-3 | Carol, OpenCode 1.19.6 | Got the copy of T-1 with the old plan and Bob's reason, added the case, finished |
 
-The history shows the right person and tool for every step. No one passed on anything outside Batonworks.
+The history shows the right person and tool for every step. No one passed on anything outside Batonlane.
 
 Limits:
 
 - One operator played all three people, on one machine, in non-interactive mode. Three colleagues have not tried it.
 - Bob was told by his user which case the plan had to contain.
 - On the test machine Codex's sandbox could not start (Ubuntu restricts user namespaces), so in the relay its commands ran
-  outside it. The sandbox settings were checked separately, in a container: Batonworks was reachable, another website and
+  outside it. The sandbox settings were checked separately, in a container: Batonlane was reachable, another website and
   writing outside the project were not.
 - The skill was installed per project. The installation in the home folder was tested for its files, not with Claude Code.
 

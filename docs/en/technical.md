@@ -25,12 +25,12 @@ flowchart TB
     CC["Claude Code"] --> SK
     CX["Codex"] --> SK
     OC["OpenCode"] --> SK
-    SK["batonworks-tickets skill<br/>SKILL.md + batonworks.py"]
+    SK["batonlane-tickets skill<br/>SKILL.md + batonlane.py"]
   end
   subgraph site["Docker or Kubernetes"]
-    API["batonworks-server, one or more<br/>API, scheduler, dashboard, skill download"]
+    API["batonlane-server, one or more<br/>API, scheduler, dashboard, skill download"]
     DB[("PostgreSQL")]
-    RUN["batonworks-runner<br/>unattended worker"]
+    RUN["batonlane-runner<br/>unattended worker"]
     API --> DB
     RUN -->|"claim, heartbeat"| API
   end
@@ -42,9 +42,9 @@ flowchart TB
 | Part | Does | Does not |
 |---|---|---|
 | **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run agents. It calls a model only to interview people |
-| **Skill** (`skill/batonworks-tickets/`) | Teaches the agent the process and gives it a client | Keep process state. Locally there is only the login and the leases |
+| **Skill** (`skill/batonlane-tickets/`) | Teaches the agent the process and gives it a client | Keep process state. Locally there is only the login and the leases |
 | **Runner** (`runner/`) | Takes a ticket, starts an agent, renews the lease, stops it in time | Judge the work or write the handoff |
-| **Dashboard** (`server/batonworks_server/web/`) | What people do: decide, answer, look back | Serve agents |
+| **Dashboard** (`server/batonlane_server/web/`) | What people do: decide, answer, look back | Serve agents |
 
 | Decision | Reason |
 |---|---|
@@ -142,8 +142,8 @@ Each server does this every 5 seconds. No leader is needed.
 - **Create scheduled cases.** The unique `external_ref` `schedule:<name>:<time>` makes one firing create one case, however
   many servers try. After downtime, one missed run is made up for.
 - **Remind people** of a step that waits for someone: to take it, approve it, review it, answer it, or retry it. The first
-  reminder comes after `BATONWORKS_REMIND_HOURS` (24, and 0 turns it off), the next after twice that time, then four times. Any
-  change starts a new wait. A step put off with `release --after` waits only from then on. Needs `BATONWORKS_WEBHOOK_URL`.
+  reminder comes after `BATONLANE_REMIND_HOURS` (24, and 0 turns it off), the next after twice that time, then four times. Any
+  change starts a new wait. A step put off with `release --after` waits only from then on. Needs `BATONLANE_WEBHOOK_URL`.
 - **Send notifications** from the outbox table. They may arrive twice, but are not lost.
 
 ## Workflow files
@@ -178,7 +178,7 @@ steps:
 - `{{name}}` is replaced by text. There are no expressions. A missing input is refused.
 - Duplicate keys, unknown `needs`, cycles and unknown fields are refused when the file is saved.
 - Saving always makes a new draft version. A case keeps the version it started with.
-- `*` in `outputs` stands for anything, and upper and lower case are the same. Files and links both count. Batonworks checks
+- `*` in `outputs` stands for anything, and upper and lower case are the same. Files and links both count. Batonlane checks
   that they are there, not what is in them.
 - A `reviewer` without a gate means a review afterwards. Skipping such a step is also theirs to decide. An administrator
   can stand in.
@@ -187,7 +187,7 @@ steps:
 
 ## HTTP API
 
-All paths start with `/v1` and need `Authorization: Bearer <token>`. `X-Batonworks-Platform` is optional and only recorded.
+All paths start with `/v1` and need `Authorization: Bearer <token>`. `X-Batonlane-Platform` is optional and only recorded.
 The server also publishes an interactive description at `/docs`.
 
 "lease" means the body must contain the `lease` from the claim.
@@ -247,16 +247,16 @@ Errors are `{"detail": "…"}`, written so that an agent knows what to do next.
 A worker without the skill needs only this:
 
 ```sh
-curl -sX POST $BATONWORKS/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sX POST $BATONLANE/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"capabilities": ["lab"], "ttl": 600, "wait": 20}'
 # {"lease": "…", "ticket": {"id": "T-12", …}, "context": {…}}
-curl -sX POST $BATONWORKS/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sX POST $BATONLANE/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"lease": "…", "handoff": {"summary": "38 of 40 cases pass"}}'
 ```
 
 ## Database
 
-The schema is in [`schema.sql`](../../server/batonworks_server/schema.sql) and is applied on every start.
+The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is applied on every start.
 
 | Table | Holds |
 |---|---|
@@ -279,10 +279,10 @@ seconds, but not while you are writing. English or Traditional Chinese follows t
 ## Ideas from Paperclip
 
 [Paperclip](https://github.com/paperclipai/paperclip) (MIT) manages teams of AI agents. These ideas come from reading its
-documentation. **No code was taken from it.** Batonworks keeps its own core, because it solves a smaller problem: people who hand
+documentation. **No code was taken from it.** Batonlane keeps its own core, because it solves a smaller problem: people who hand
 work to each other, each with their own agent.
 
-| Idea in Paperclip | In Batonworks |
+| Idea in Paperclip | In Batonlane |
 |---|---|
 | A task that promises a file is complete only when the file is really attached | `outputs` |
 | The reviewer is not the author | `reviewer`, with `@other` |
@@ -297,7 +297,7 @@ Left out on purpose:
 |---|---|
 | Starting and waking agents by itself | People run their own agent and pull the work. For unattended steps there is the runner |
 | Organisation chart, hiring agents, hierarchy of goals | The company directory and the case's goal are enough |
-| Budgets and token costs | The agents run outside Batonworks, so it cannot measure what they use |
+| Budgets and token costs | The agents run outside Batonlane, so it cannot measure what they use |
 | An agent that watches over stopped work | It needs a model at all times. A reminder to a person does the job |
 | Rules in an expression language | Workflows are written by people who do not program |
 
@@ -316,7 +316,7 @@ Left out on purpose:
 | A changed skill | It comes only from your own server, over HTTPS |
 | A runner can do too much | Its container is the boundary: not root, no capabilities, no service account, limited network |
 
-What Batonworks does **not** protect against:
+What Batonlane does **not** protect against:
 
 - **Gates control the process, not abilities.** A `work` token can create a case without gates. Protect dangerous actions
   in the system that carries them out.
@@ -331,7 +331,7 @@ What Batonworks does **not** protect against:
 
 ```sh
 uv sync && uv run playwright install chromium
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 ```
 
 | File | Covers |

@@ -1,7 +1,7 @@
 """The skills that can be used in a workflow.
 
-They come from two places: everyone's shared skills (a git repository in BATONWORKS_CATALOG_GIT or a folder in
-BATONWORKS_CATALOG_DIR, any depth, one SKILL.md per skill), and skills that people publish from their own
+They come from two places: everyone's shared skills (a git repository in BATONLANE_CATALOG_GIT or a folder in
+BATONLANE_CATALOG_DIR, any depth, one SKILL.md per skill), and skills that people publish from their own
 machine. When both have the same name, the shared one wins.
 """
 
@@ -27,7 +27,7 @@ from .service import SKILL_VERSION, Actor, _event
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 MAX_BODY, MAX_SKILLS, MAX_ARCHIVE = 200_000, 3000, 50 * 1024 * 1024
 LOCK_CATALOG = 710_003
-log = logging.getLogger("batonworks")
+log = logging.getLogger("batonlane")
 
 
 def parse(body: str) -> dict:
@@ -104,9 +104,9 @@ def _git(*args: str) -> None:
         env |= {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"credential.{url.scheme}://{url.netloc.rpartition('@')[2]}.helper",
-            "GIT_CONFIG_VALUE_0": '!f() { echo "username=$BATONWORKS_CATALOG_GIT_USER"; echo "password=$BATONWORKS_CATALOG_GIT_TOKEN"; }; f',
-            "BATONWORKS_CATALOG_GIT_USER": config.CATALOG_GIT_USER,
-            "BATONWORKS_CATALOG_GIT_TOKEN": config.CATALOG_GIT_TOKEN,
+            "GIT_CONFIG_VALUE_0": '!f() { echo "username=$BATONLANE_CATALOG_GIT_USER"; echo "password=$BATONLANE_CATALOG_GIT_TOKEN"; }; f',
+            "BATONLANE_CATALOG_GIT_USER": config.CATALOG_GIT_USER,
+            "BATONLANE_CATALOG_GIT_TOKEN": config.CATALOG_GIT_TOKEN,
         }
     try:
         subprocess.run(["git", *args], env=env, check=True, capture_output=True, text=True, timeout=120)
@@ -119,7 +119,7 @@ def _git(*args: str) -> None:
 
 def _pull() -> None:
     global _checkout
-    folder = _checkout or tempfile.TemporaryDirectory(prefix="batonworks-catalog-")
+    folder = _checkout or tempfile.TemporaryDirectory(prefix="batonlane-catalog-")
     if not _checkout:
         _git("init", "-q", folder.name)
     ref = config.CATALOG_GIT_REF or "HEAD"

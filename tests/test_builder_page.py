@@ -88,7 +88,7 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     expect(page.locator("h1")).to_contain_text("page-flow B42")
     expect(page.locator("main")).to_contain_text("Run B42 on the bench")
     page.get_by_role("link", name="待我處理").click()
-    expect(page.locator("[data-mine]")).to_contain_text(re.compile(r"用 Batonworks 接手 T-\d+"))
+    expect(page.locator("[data-mine]")).to_contain_text(re.compile(r"用 Batonlane 接手 T-\d+"))
 
 
 def test_the_model_answers_later(folder, page_as, model):  # noqa: F811

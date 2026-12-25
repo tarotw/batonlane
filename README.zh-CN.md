@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="72" alt="Batonworks logo">
+<img src="docs/images/logo.svg" width="72" alt="Batonlane logo">
 
-# Batonworks
+# Batonlane
 
 **供 Claude Code、Codex、OpenCode 共用的 ticket 队列与工作流交接服务器，可自行部署**
 
@@ -17,17 +17,17 @@
 
 </div>
 
-Batonworks 让人和 AI 编程 agent 一起完成耗时较长的工作。一个人在 Claude Code 里开始，同事用 Codex 接着做，第三个人在浏览器里审查，
-耗时的步骤夜里交给无人值守的 worker。每个人只需安装同一个 [agent skill](skill/batonworks-tickets/SKILL.md)，无需配置 MCP 服务器或插件。
+Batonlane 让人和 AI 编程 agent 一起完成耗时较长的工作。一个人在 Claude Code 里开始，同事用 Codex 接着做，第三个人在浏览器里审查，
+耗时的步骤夜里交给无人值守的 worker。每个人只需安装同一个 [agent skill](skill/batonlane-tickets/SKILL.md)，无需配置 MCP 服务器或插件。
 
 工作的状态保存在你的服务器上，而不是某一段对话里。任何会话都可以丢弃：下一个人用自己习惯的工具领取 ticket，
 就能看到之前做了哪些决定、产出了哪些文件。
 
 ![创建工作流的页面：左侧是访谈，右侧是成形的步骤，以及各步骤的 skill 和负责人](docs/images/builder-zh-TW.png)
 
-## 为什么需要 Batonworks
+## 为什么需要 Batonlane
 
-| 团队使用编程 agent 时的问题 | Batonworks 的做法 |
+| 团队使用编程 agent 时的问题 | Batonlane 的做法 |
 |---|---|
 | 上下文留在某个人的对话里 | 每一步结束时都留下交接：摘要、决定、下一步、风险和文件 |
 | 每个人习惯的工具不同 | Claude Code、Codex、OpenCode 从同一个队列领取 ticket |
@@ -62,7 +62,7 @@ flowchart LR
   RUN["Runner<br/>无人值守"]
   WEB["浏览器<br/>创建、批准、回答"]
   subgraph server["你的服务器"]
-    API["Batonworks<br/>队列、调度器、网页"]
+    API["Batonlane<br/>队列、调度器、网页"]
     DB[("PostgreSQL")]
   end
   CC -->|skill| API
@@ -74,7 +74,7 @@ flowchart LR
 ```
 
 1. **创建**工作流：在浏览器里完成，或直接写 [YAML](examples/workflows/regression.yaml)。
-2. **启动**：Batonworks 会创建一个 case，每个步骤各有一张 ticket。
+2. **启动**：Batonlane 会创建一个 case，每个步骤各有一张 ticket。
 3. **执行**：问你的 agent“接下来做什么？”。它会领取 ticket、完成工作、附上文件并写好交接。
 4. **决定**：有关卡的步骤，由人批准或退回。
 5. **接续**：下一步交到下一个人手上，用他自己的工具，需要知道的都在里面。
@@ -97,11 +97,11 @@ flowchart LR
 
 ## 快速开始
 
-需要 Docker 和 Compose。以下命令用虚构的人员和 skill 启动 Batonworks，不需要语言模型：
+需要 Docker 和 Compose。以下命令用虚构的人员和 skill 启动 Batonlane，不需要语言模型：
 
 ```sh
-git clone https://github.com/tarotw/batonworks.git && cd batonworks
-printf 'BATONWORKS_DB_PASSWORD=%s\nBATONWORKS_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+git clone https://github.com/tarotw/batonlane.git && cd batonlane
+printf 'BATONLANE_DB_PASSWORD=%s\nBATONLANE_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 ```
 
@@ -111,7 +111,7 @@ docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 
 ```sh
 curl -fsSL http://localhost:8080/install.py | python3 -
-python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url http://localhost:8080
+python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http://localhost:8080
 ```
 
 在浏览器里确认代码，然后问 agent“接下来做什么？”。Codex 默认禁止访问网络，也连不到 `localhost`，请看
@@ -133,7 +133,7 @@ python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url ht
 
 ## 当前状态
 
-Batonworks 还是早期版本，细节见[验证记录](docs/en/acceptance.md)。
+Batonlane 还是早期版本，细节见[验证记录](docs/en/acceptance.md)。
 
 | 已经验证 | 还没试过 |
 |---|---|
@@ -144,7 +144,7 @@ Batonworks 还是早期版本，细节见[验证记录](docs/en/acceptance.md)�
 | runner 执行脚本 | runner 搭配真正的模型 |
 | Kubernetes manifest 通过校验 | 真正的集群、Windows、macOS |
 
-0.3 版的镜像和试用环境还没有用 Docker 实际构建过。如果快速开始失败，请[提交 issue](https://github.com/tarotw/batonworks/issues)
+0.3 版的镜像和试用环境还没有用 Docker 实际构建过。如果快速开始失败，请[提交 issue](https://github.com/tarotw/batonlane/issues)
 告诉我们。
 
 ## 安全方面的限制
@@ -158,7 +158,7 @@ Batonworks 还是早期版本，细节见[验证记录](docs/en/acceptance.md)�
 ## 常见问题
 
 <details>
-<summary><b>哪些编程 agent 可以使用 Batonworks？</b></summary>
+<summary><b>哪些编程 agent 可以使用 Batonlane？</b></summary>
 
 已经测试过 Claude Code、Codex 和 OpenCode。其他能读取 `SKILL.md` 并能执行命令的工具应该也可以，除此之外都能直接使用
 [HTTP API](docs/en/technical.md#http-api)。
@@ -171,50 +171,50 @@ Batonworks 还是早期版本，细节见[验证记录](docs/en/acceptance.md)�
 </details>
 
 <details>
-<summary><b>Batonworks 需要语言模型或 API key 吗？</b></summary>
+<summary><b>Batonlane 需要语言模型或 API key 吗？</b></summary>
 
 不需要。大家用的是自己的 agent，创建工作流时也有内置的问题。接入模型后，访谈会更灵活。无人值守的 worker 如果要启动 agent，
 那个 agent 需要能访问模型。
 </details>
 
 <details>
-<summary><b>Batonworks 会读取我的对话吗？</b></summary>
+<summary><b>Batonlane 会读取我的对话吗？</b></summary>
 
-你和 agent 的对话不会上传。Batonworks 保存的是 agent 写进 ticket 的内容和附上的文件。
+你和 agent 的对话不会上传。Batonlane 保存的是 agent 写进 ticket 的内容和附上的文件。
 </details>
 
 ## 配置
 
 | 变量 | 用途 |
 |---|---|
-| `BATONWORKS_DATABASE_URL`、`BATONWORKS_ADMIN_TOKEN` | 必填。admin token 只用来签发其他 token |
-| `BATONWORKS_PUBLIC_URL` | 写进安装脚本和链接的网址，请使用域名 |
-| `BATONWORKS_WEBHOOK_URL`、`BATONWORKS_REMIND_HOURS` | 需要人处理时 POST 的地址；几小时后第一次提醒，默认 24 |
-| `BATONWORKS_LDAP_*`、`BATONWORKS_LLM_*`、`BATONWORKS_CATALOG_*` | 登录、语言模型和 skill，见[创建工作流](docs/en/builder.md) |
-| `BATONWORKS_TICK_SECONDS`、`BATONWORKS_DB_POOL` | 默认 5 和 10 |
-| `BATONWORKS_URL`、`BATONWORKS_TOKEN`、`BATONWORKS_AGENT`、`BATONWORKS_CAPABILITIES`、`BATONWORKS_TICKET_TIMEOUT`、`BATONWORKS_LEASE_SECONDS` | 供 runner 使用 |
+| `BATONLANE_DATABASE_URL`、`BATONLANE_ADMIN_TOKEN` | 必填。admin token 只用来签发其他 token |
+| `BATONLANE_PUBLIC_URL` | 写进安装脚本和链接的网址，请使用域名 |
+| `BATONLANE_WEBHOOK_URL`、`BATONLANE_REMIND_HOURS` | 需要人处理时 POST 的地址；几小时后第一次提醒，默认 24 |
+| `BATONLANE_LDAP_*`、`BATONLANE_LLM_*`、`BATONLANE_CATALOG_*` | 登录、语言模型和 skill，见[创建工作流](docs/en/builder.md) |
+| `BATONLANE_TICK_SECONDS`、`BATONLANE_DB_POOL` | 默认 5 和 10 |
+| `BATONLANE_URL`、`BATONLANE_TOKEN`、`BATONLANE_AGENT`、`BATONLANE_CAPABILITIES`、`BATONLANE_TICKET_TIMEOUT`、`BATONLANE_LEASE_SECONDS` | 供 runner 使用 |
 
 ## 开发
 
 | 文件夹 | 内容 |
 |---|---|
 | `server/` | HTTP API、调度器、网页。Python 3.12 以上、FastAPI、PostgreSQL 15 以上 |
-| `skill/batonworks-tickets/` | skill 和它的命令行客户端，只用 Python 标准库 |
+| `skill/batonlane-tickets/` | skill 和它的命令行客户端，只用 Python 标准库 |
 | `runner/` | 无人值守的 worker |
 | `deploy/` | Dockerfile 和 Kubernetes manifest |
 
 ```sh
 uv sync && uv run playwright install chromium
-docker run -d --name batonworks-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+docker run -d --name batonlane-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
 测试会自己创建并删除数据库，不需要语言模型。装了 OpenLDAP 的 `slapd` 会一并测试登录，没装就跳过。
-`BATONWORKS_TEST_CHROMIUM` 可以指定已有的 Chromium。修改 [`service.py`](server/batonworks_server/service.py) 之前，请先阅读文件开头的说明，
+`BATONLANE_TEST_CHROMIUM` 可以指定已有的 Chromium。修改 [`service.py`](server/batonlane_server/service.py) 之前，请先阅读文件开头的说明，
 调度器是否正确取决于那些锁定规则。
 
-欢迎通过 [issue](https://github.com/tarotw/batonworks/issues) 或 pull request 报告问题、提问或修正翻译。
+欢迎通过 [issue](https://github.com/tarotw/batonlane/issues) 或 pull request 报告问题、提问或修正翻译。
 
 ## 许可证
 

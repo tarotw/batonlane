@@ -6,13 +6,13 @@ import re
 import uuid
 
 import pytest
-from batonworks_server import config, db, service, workflow
-from batonworks_server.errors import Invalid
+from batonlane_server import config, db, service, workflow
+from batonlane_server.errors import Invalid
 from playwright.sync_api import expect
 
 from .test_builder import folder, skill_md  # noqa: F401
 from .test_builder_page import page_as  # noqa: F401
-from .test_cli import batonworks  # noqa: F401
+from .test_cli import batonlane  # noqa: F401
 from .test_dashboard import open_as  # noqa: F401
 
 
@@ -196,9 +196,9 @@ def test_a_reminder_goes_to_the_reviewer_and_not_too_early(case, quiet, monkeypa
 # --- the client: questions with options, skill versions ---
 
 
-def test_a_question_with_options(case, user, batonworks, open_as):  # noqa: F811
+def test_a_question_with_options(case, user, batonlane, open_as):  # noqa: F811
     w, c, ids = case([step("a")])
-    me = batonworks(w)
+    me = batonlane(w)
     me("next")
     me("ask", "Which bench?", "--option", "Bench 1", "--option", "Bench 2")
     page = open_as(user(scopes=["approve"], projects=[c["project"]]))
@@ -207,9 +207,9 @@ def test_a_question_with_options(case, user, batonworks, open_as):  # noqa: F811
     assert "A: Bench 2" in me("next")
 
 
-def test_a_skill_that_differs_from_the_teams(folder, case, batonworks):  # noqa: F811
+def test_a_skill_that_differs_from_the_teams(folder, case, batonlane):  # noqa: F811
     w, c, _ = case([step("a", skill="test-planner"), step("b", "a", skill="test-planner")])
-    me = batonworks(w)
+    me = batonlane(w)
     assert "do not have test-planner yet" in me("skills", "--update", "test-planner", code=1)
     me("skills", "--install", "test-planner")
     assert "[x] test-planner" in me("skills")
@@ -220,14 +220,14 @@ def test_a_skill_that_differs_from_the_teams(folder, case, batonworks):  # noqa:
     mine = root / ".agents/skills/test-planner/SKILL.md"
     mine.write_text(skill_md("test-planner", "My own changes"))
     assert "[!] test-planner" in me("skills")
-    assert "batonworks skills --update test-planner" in me("next")
+    assert "batonlane skills --update test-planner" in me("next")
     me("done", "--summary", "ok")
     a, b = (t["skill_version"] for t in w("GET", f"/cases/{c['id']}")["tickets"])
     assert re.fullmatch(r"[0-9a-f]{12}", a) and a != b  # the history says which text each step followed
 
     assert "Kept your old copy" in me("skills", "--update", "test-planner")
     assert "[x] test-planner" in me("skills")
-    [old] = (root / ".batonworks/replaced").iterdir()
+    [old] = (root / ".batonlane/replaced").iterdir()
     assert "My own changes" in (old / "SKILL.md").read_text()
     assert (root / ".claude/skills/test-planner/SKILL.md").read_text() == mine.read_text()
 
@@ -235,18 +235,18 @@ def test_a_skill_that_differs_from_the_teams(folder, case, batonworks):  # noqa:
 # --- suggestions ---
 
 
-def test_a_suggestion_reaches_whoever_changes_the_workflow(company, page_as, user, batonworks):  # noqa: F811
+def test_a_suggestion_reaches_whoever_changes_the_workflow(company, page_as, user, batonlane):  # noqa: F811
     page = page_as("alice", "workflows")
     name = "wf-" + uuid.uuid4().hex[:6]
     source = f"name: {name}\ndescription: d\nsteps: [{{key: a, title: Measure}}]"
     page.evaluate(
         """async ([source, name]) => {
-          const go = (path, body) => fetch("/v1" + path, {method: "POST", headers: {"X-Batonworks-Platform": "test"}, body});
+          const go = (path, body) => fetch("/v1" + path, {method: "POST", headers: {"X-Batonlane-Platform": "test"}, body});
           await go("/workflows", source); await go(`/workflows/${name}/1/activate`); }""",
         [source, name],
     )
     w = user()
-    me = batonworks(w)
+    me = batonlane(w)
     me("start", name)
     me("suggest", "Say which <b>bench</b> to use")
     tid = re.search(r"T-\d+", me("show"))[0]

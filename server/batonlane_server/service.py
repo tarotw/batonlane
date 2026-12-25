@@ -1,4 +1,4 @@
-"""Every state change in Batonworks happens here.
+"""Every state change in Batonlane happens here.
 
 Locking rules, which the correctness of the scheduler depends on:
 
@@ -51,7 +51,7 @@ class Actor:
         return "*" in self.projects or project in self.projects
 
 
-SYSTEM = Actor("batonworks-scheduler", {"admin"})
+SYSTEM = Actor("batonlane-scheduler", {"admin"})
 
 
 # Which text of a skill this is. The client works out the same value for the copy on its own machine.
@@ -84,7 +84,7 @@ def create_token(actor: Actor, principal: str, scopes: list[str], projects: list
     actor.need("admin")
     if not scopes or not set(scopes) <= SCOPES:
         raise Invalid(f"scopes must be some of: {', '.join(sorted(SCOPES))}")
-    token = "batonworks_" + secrets.token_urlsafe(32)
+    token = "batonlane_" + secrets.token_urlsafe(32)
     with db.tx() as c:
         c.execute(
             "INSERT INTO tokens(token_hash, principal, label, scopes, projects) VALUES (%s,%s,%s,%s,%s)",
@@ -1038,9 +1038,9 @@ def metrics() -> str:
             """SELECT coalesce(extract(epoch FROM now()-min(greatest(updated_at, not_before))),0)::float AS s
                FROM tickets WHERE state='ready' AND not_before <= now()"""
         ).fetchone()["s"]
-    lines = ["# TYPE batonworks_tickets gauge"] + [
-        f'batonworks_tickets{{state="{r["state"]}"}} {r["n"]}' for r in rows
+    lines = ["# TYPE batonlane_tickets gauge"] + [
+        f'batonlane_tickets{{state="{r["state"]}"}} {r["n"]}' for r in rows
     ]
     return "\n".join(
-        lines + ["# TYPE batonworks_oldest_ready_seconds gauge", f"batonworks_oldest_ready_seconds {age}", ""]
+        lines + ["# TYPE batonlane_oldest_ready_seconds gauge", f"batonlane_oldest_ready_seconds {age}", ""]
     )

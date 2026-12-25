@@ -19,13 +19,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import accounts, catalog, config, db, designs, directory, service, workflow
-from .errors import BatonworksError
+from .errors import BatonlaneError
 from .service import Actor
 from .workflow import SLUG, Step, Steps
 
-log = logging.getLogger("batonworks")
+log = logging.getLogger("batonlane")
 SKILL_DIR = (
-    Path(config.SKILL_DIR) if config.SKILL_DIR else Path(__file__).parents[2] / "skill" / "batonworks-tickets"
+    Path(config.SKILL_DIR) if config.SKILL_DIR else Path(__file__).parents[2] / "skill" / "batonlane-tickets"
 )
 
 
@@ -65,7 +65,7 @@ def _tick_forever(stop: threading.Event) -> None:
 async def lifespan(_: FastAPI):
     await run_in_threadpool(db.open_pool)
     if config.LDAP_URL.startswith("ldap://") and not config.LDAP_STARTTLS:
-        log.warning("BATONWORKS_LDAP_URL is not encrypted: passwords cross the network in the clear")
+        log.warning("BATONLANE_LDAP_URL is not encrypted: passwords cross the network in the clear")
     stop = threading.Event()
     threads = [
         threading.Thread(target=t, args=(stop,), daemon=True) for t in (_tick_forever, _catalog_forever)
@@ -80,21 +80,21 @@ async def lifespan(_: FastAPI):
     db.close_pool()
 
 
-app = FastAPI(title="Batonworks", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="Batonlane", version="0.3.0", lifespan=lifespan)
 
 
-@app.exception_handler(BatonworksError)
-def _batonworks_error(_: Request, e: BatonworksError):
+@app.exception_handler(BatonlaneError)
+def _batonlane_error(_: Request, e: BatonlaneError):
     return JSONResponse({"detail": str(e)}, e.status)
 
 
-COOKIE = "batonworks_session"
+COOKIE = "batonlane_session"
 
 
 def actor(request: Request) -> Actor:
     header, platform = (
         request.headers.get("authorization", ""),
-        request.headers.get("x-batonworks-platform", "")[:40],
+        request.headers.get("x-batonlane-platform", "")[:40],
     )
     if header:
         kind, _, token = header.partition(" ")
@@ -103,7 +103,7 @@ def actor(request: Request) -> Actor:
         token = request.cookies.get(COOKIE, "")
         # Another website can make a browser send the cookie, but not this header.
         if token and request.method not in ("GET", "HEAD") and not platform:
-            raise HTTPException(403, "the X-Batonworks-Platform header is missing")
+            raise HTTPException(403, "the X-Batonlane-Platform header is missing")
     found = token and service.authenticate(token.strip(), platform or None)
     if not found:
         raise HTTPException(401, "missing or unknown token")
@@ -274,7 +274,7 @@ def _web_file(name: str, kind: str) -> None:
 
 
 _web_file("builder.js", "text/javascript")
-_web_file("batonworks.css", "text/css")
+_web_file("batonlane.css", "text/css")
 _web_file("icon.svg", "image/svg+xml")
 
 
@@ -282,14 +282,14 @@ _web_file("icon.svg", "image/svg+xml")
 def skill_archive():
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        tar.add(SKILL_DIR, "batonworks-tickets", filter=lambda i: None if "__pycache__" in i.name else i)
+        tar.add(SKILL_DIR, "batonlane-tickets", filter=lambda i: None if "__pycache__" in i.name else i)
     return Response(buf.getvalue(), media_type="application/gzip")
 
 
 @app.get("/install.py", response_class=PlainTextResponse)
 def installer(request: Request):
     url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
-    return (SKILL_DIR / "scripts" / "install.py").read_text().replace('"@BATONWORKS_URL@"', json.dumps(url))
+    return (SKILL_DIR / "scripts" / "install.py").read_text().replace('"@BATONLANE_URL@"', json.dumps(url))
 
 
 # --- signing in ---

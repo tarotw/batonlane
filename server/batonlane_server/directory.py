@@ -1,7 +1,7 @@
-"""The company directory (LDAP or Active Directory). Nothing else in Batonworks speaks LDAP.
+"""The company directory (LDAP or Active Directory). Nothing else in Batonlane speaks LDAP.
 
 Signing in is search then bind: a service account finds the person, and then their own password is
-tried on the entry that was found. Batonworks never stores the password.
+tried on the entry that was found. Batonlane never stores the password.
 """
 
 import logging
@@ -14,7 +14,7 @@ from ldap3.utils.conv import escape_filter_chars
 from . import config
 from .errors import Unavailable
 
-log = logging.getLogger("batonworks")
+log = logging.getLogger("batonlane")
 
 
 @dataclass

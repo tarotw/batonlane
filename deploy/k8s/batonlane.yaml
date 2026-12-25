@@ -1,0 +1,72 @@
+# Needs a Secret "batonlane" with DATABASE_URL, ADMIN_TOKEN and RUNNER_TOKEN, and a PostgreSQL 15+ database.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: batonlane-server, labels: { app: batonlane-server } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: batonlane-server } }
+  template:
+    metadata: { labels: { app: batonlane-server } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: server
+          image: batonlane-server:0.3.0
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: BATONLANE_DATABASE_URL, valueFrom: { secretKeyRef: { name: batonlane, key: DATABASE_URL } } }
+            - { name: BATONLANE_ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: batonlane, key: ADMIN_TOKEN } } }
+            - { name: BATONLANE_PUBLIC_URL, value: "https://batonlane.example.com" }
+            # - { name: BATONLANE_CATALOG_GIT, value: "https://git.example.com/ai/skills.git" }   # the token goes into batonlane-settings
+          envFrom: [{ secretRef: { name: batonlane-settings, optional: true } }]   # BATONLANE_LDAP_* and BATONLANE_LLM_*
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 } }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: batonlane-server }
+spec:
+  selector: { app: batonlane-server }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: batonlane-server }
+spec:
+  tls: [{ hosts: [batonlane.example.com], secretName: batonlane-tls }]
+  rules:
+    - host: batonlane.example.com
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: batonlane-server, port: { number: 80 } } } }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: batonlane-runner, labels: { app: batonlane-runner } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: batonlane-runner } }
+  template:
+    metadata: { labels: { app: batonlane-runner } }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext: { runAsNonRoot: true, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: runner
+          image: batonlane-runner-codex:0.3.0
+          env:
+            - { name: BATONLANE_URL, value: "http://batonlane-server" }
+            - { name: BATONLANE_TOKEN, valueFrom: { secretKeyRef: { name: batonlane, key: RUNNER_TOKEN } } }
+            - { name: BATONLANE_AGENT, value: codex }
+            - { name: BATONLANE_CAPABILITIES, value: "docs,python" }
+          envFrom: [{ secretRef: { name: batonlane-model-credentials } }]
+          resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 4Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: work, mountPath: /work }]
+      volumes: [{ name: work, emptyDir: { sizeLimit: 10Gi } }]

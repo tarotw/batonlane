@@ -1,6 +1,6 @@
 # Commands
 
-`batonworks` stands for `python3 <skill directory>/scripts/batonworks.py`. Put `--json` before the command for the raw answer.
+`batonlane` stands for `python3 <skill directory>/scripts/batonlane.py`. Put `--json` before the command for the raw answer.
 Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it with `-t T-12`.
 
 | Command | What it does |
@@ -26,7 +26,7 @@ Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it
 | `workflows [--show NAME] [--save FILE]` | List, print or save workflows |
 | `skills` | The team's skills. `[x]` is installed here, `[!]` is installed but differs from the team's |
 | `skills --install NAME` | Install one from the shared folder. An existing skill is never replaced |
-| `skills --update NAME` | Replace your copy with the team's. The old one is kept in `~/.batonworks/replaced` |
+| `skills --update NAME` | Replace your copy with the team's. The old one is kept in `~/.batonlane/replaced` |
 | `skills --publish NAME[,NAME]` | Share the `SKILL.md` of a skill on this machine. Everyone can read it |
 | `login [--url URL] [--can a,b] [--wait 100]` | Connect. The user confirms a code in the browser |
 | `login --url URL --ask-token` | Connect with a token from the administrator |

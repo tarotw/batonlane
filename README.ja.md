@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="72" alt="Batonworks logo">
+<img src="docs/images/logo.svg" width="72" alt="Batonlane logo">
 
-# Batonworks
+# Batonlane
 
 **Claude Code、Codex、OpenCode で共有する、セルフホスト型のチケットキューとワークフロー引き継ぎサーバー**
 
@@ -17,18 +17,18 @@
 
 </div>
 
-Batonworks は、人と AI コーディングエージェントが時間のかかる仕事を一緒に終わらせるためのサーバーです。ある人が Claude Code で始めた作業を、
+Batonlane は、人と AI コーディングエージェントが時間のかかる仕事を一緒に終わらせるためのサーバーです。ある人が Claude Code で始めた作業を、
 同僚が Codex で引き継ぎ、別の人がブラウザーでレビューし、時間のかかる手順は夜間に無人のワーカーが進めます。全員が同じ
-[エージェントスキル](skill/batonworks-tickets/SKILL.md)を入れるだけで、MCP サーバーやプラグインの設定は不要です。
+[エージェントスキル](skill/batonlane-tickets/SKILL.md)を入れるだけで、MCP サーバーやプラグインの設定は不要です。
 
 作業の状態は会話の中ではなく、あなたのサーバーに保存されます。どのセッションも捨ててかまいません。次の人は使い慣れたツールでチケットを受け取り、
 それまでの決定と作成されたファイルを確認できます。
 
 ![ワークフロー作成画面。左がインタビュー、右ができあがった手順とそのスキル、担当者](docs/images/builder-en.png)
 
-## なぜ Batonworks か
+## なぜ Batonlane か
 
-| チームでコーディングエージェントを使うときの問題 | Batonworks の場合 |
+| チームでコーディングエージェントを使うときの問題 | Batonlane の場合 |
 |---|---|
 | 経緯が誰か一人のチャットに閉じ込められる | 手順が終わるたびに、要約、決定事項、次の作業、リスク、ファイルを引き継ぎとして残す |
 | 人によって使うツールが違う | Claude Code、Codex、OpenCode が同じキューからチケットを受け取る |
@@ -63,7 +63,7 @@ flowchart LR
   RUN["Runner<br/>無人"]
   WEB["ブラウザー<br/>作成、承認、回答"]
   subgraph server["あなたのサーバー"]
-    API["Batonworks<br/>キュー、スケジューラー、画面"]
+    API["Batonlane<br/>キュー、スケジューラー、画面"]
     DB[("PostgreSQL")]
   end
   CC -->|skill| API
@@ -75,7 +75,7 @@ flowchart LR
 ```
 
 1. **作成:** ブラウザーでワークフローを作るか、[YAML](examples/workflows/regression.yaml) で書きます。
-2. **開始:** Batonworks がケースを作り、手順ごとにチケットを一枚用意します。
+2. **開始:** Batonlane がケースを作り、手順ごとにチケットを一枚用意します。
 3. **作業:** エージェントに「次は何をすればいい？」と聞きます。エージェントがチケットを受け取り、作業し、ファイルを添付して、引き継ぎを書きます。
 4. **判断:** ゲートのある手順では、人が承認するか差し戻します。
 5. **継続:** 次の手順は、必要な情報とともに次の人のツールに渡ります。
@@ -98,11 +98,11 @@ flowchart LR
 
 ## クイックスタート
 
-Docker と Compose が必要です。次のコマンドは、架空の利用者とスキルを使い、言語モデルなしで Batonworks を起動します。
+Docker と Compose が必要です。次のコマンドは、架空の利用者とスキルを使い、言語モデルなしで Batonlane を起動します。
 
 ```sh
-git clone https://github.com/tarotw/batonworks.git && cd batonworks
-printf 'BATONWORKS_DB_PASSWORD=%s\nBATONWORKS_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+git clone https://github.com/tarotw/batonlane.git && cd batonlane
+printf 'BATONLANE_DB_PASSWORD=%s\nBATONLANE_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 ```
 
@@ -112,7 +112,7 @@ docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 
 ```sh
 curl -fsSL http://localhost:8080/install.py | python3 -
-python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url http://localhost:8080
+python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http://localhost:8080
 ```
 
 ブラウザーでコードを確認したら、エージェントに「次は何をすればいい？」と聞いてください。Codex は既定でネットワークを遮断し、
@@ -134,7 +134,7 @@ python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url ht
 
 ## 現在の状況
 
-Batonworks は初期段階のソフトウェアです。詳細は[検証記録](docs/en/acceptance.md)にあります。
+Batonlane は初期段階のソフトウェアです。詳細は[検証記録](docs/en/acceptance.md)にあります。
 
 | 確認済み | 未確認 |
 |---|---|
@@ -146,7 +146,7 @@ Batonworks は初期段階のソフトウェアです。詳細は[検証記録](
 | Kubernetes マニフェストの検証 | 実際のクラスター、Windows、macOS |
 
 バージョン 0.3 のイメージとデモ環境は、まだ Docker で実際にビルドされていません。クイックスタートがうまくいかない場合は、
-[issue を作成](https://github.com/tarotw/batonworks/issues)してください。
+[issue を作成](https://github.com/tarotw/batonlane/issues)してください。
 
 ## セキュリティ上の制限
 
@@ -182,41 +182,41 @@ Claude Code、Codex、OpenCode で確認しています。`SKILL.md` を読め�
 <details>
 <summary><b>会話の内容は読まれますか？</b></summary>
 
-エージェントとの会話がアップロードされることはありません。Batonworks が保存するのは、エージェントがチケットに書いた内容と添付したファイルです。
+エージェントとの会話がアップロードされることはありません。Batonlane が保存するのは、エージェントがチケットに書いた内容と添付したファイルです。
 </details>
 
 ## 設定
 
 | 変数 | 用途 |
 |---|---|
-| `BATONWORKS_DATABASE_URL`、`BATONWORKS_ADMIN_TOKEN` | 必須。管理者トークンは他のトークンの発行にだけ使う |
-| `BATONWORKS_PUBLIC_URL` | インストーラーとリンクに書き込まれるアドレス。DNS 名を使う |
-| `BATONWORKS_WEBHOOK_URL`、`BATONWORKS_REMIND_HOURS` | 人の対応が必要なときの POST 先。最初のリマインダーまでの時間(既定は 24) |
-| `BATONWORKS_LDAP_*`、`BATONWORKS_LLM_*`、`BATONWORKS_CATALOG_*` | サインイン、言語モデル、スキル。[ワークフローの作成](docs/en/builder.md)を参照 |
-| `BATONWORKS_TICK_SECONDS`、`BATONWORKS_DB_POOL` | 既定は 5 と 10 |
-| `BATONWORKS_URL`、`BATONWORKS_TOKEN`、`BATONWORKS_AGENT`、`BATONWORKS_CAPABILITIES`、`BATONWORKS_TICKET_TIMEOUT`、`BATONWORKS_LEASE_SECONDS` | runner 用 |
+| `BATONLANE_DATABASE_URL`、`BATONLANE_ADMIN_TOKEN` | 必須。管理者トークンは他のトークンの発行にだけ使う |
+| `BATONLANE_PUBLIC_URL` | インストーラーとリンクに書き込まれるアドレス。DNS 名を使う |
+| `BATONLANE_WEBHOOK_URL`、`BATONLANE_REMIND_HOURS` | 人の対応が必要なときの POST 先。最初のリマインダーまでの時間(既定は 24) |
+| `BATONLANE_LDAP_*`、`BATONLANE_LLM_*`、`BATONLANE_CATALOG_*` | サインイン、言語モデル、スキル。[ワークフローの作成](docs/en/builder.md)を参照 |
+| `BATONLANE_TICK_SECONDS`、`BATONLANE_DB_POOL` | 既定は 5 と 10 |
+| `BATONLANE_URL`、`BATONLANE_TOKEN`、`BATONLANE_AGENT`、`BATONLANE_CAPABILITIES`、`BATONLANE_TICKET_TIMEOUT`、`BATONLANE_LEASE_SECONDS` | runner 用 |
 
 ## 開発
 
 | フォルダー | 内容 |
 |---|---|
 | `server/` | HTTP API、スケジューラー、画面。Python 3.12 以降、FastAPI、PostgreSQL 15 以降 |
-| `skill/batonworks-tickets/` | スキルとコマンドラインクライアント。Python 標準ライブラリのみ |
+| `skill/batonlane-tickets/` | スキルとコマンドラインクライアント。Python 標準ライブラリのみ |
 | `runner/` | 無人ワーカー |
 | `deploy/` | Dockerfile と Kubernetes マニフェスト |
 
 ```sh
 uv sync && uv run playwright install chromium
-docker run -d --name batonworks-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+docker run -d --name batonlane-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
 テストは専用のデータベースを作成し、終わると削除します。言語モデルは不要です。OpenLDAP の `slapd` があればサインインもテストし、
-なければその分をスキップします。`BATONWORKS_TEST_CHROMIUM` で手元の Chromium を指定できます。
-[`service.py`](server/batonworks_server/service.py) を変更する前に、冒頭のコメントを読んでください。スケジューラーの正しさは、そこに書かれたロックの規則に依存しています。
+なければその分をスキップします。`BATONLANE_TEST_CHROMIUM` で手元の Chromium を指定できます。
+[`service.py`](server/batonlane_server/service.py) を変更する前に、冒頭のコメントを読んでください。スケジューラーの正しさは、そこに書かれたロックの規則に依存しています。
 
-不具合の報告、質問、翻訳の修正は、[issue](https://github.com/tarotw/batonworks/issues) または pull request でお寄せください。
+不具合の報告、質問、翻訳の修正は、[issue](https://github.com/tarotw/batonlane/issues) または pull request でお寄せください。
 
 ## ライセンス
 

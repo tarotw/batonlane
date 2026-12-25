@@ -1,6 +1,6 @@
 """Is this model good enough to interview people? Run it once the model's address is set:
 
-    docker compose exec server python -m batonworks_server.llm_check
+    docker compose exec server python -m batonlane_server.llm_check
 
 It checks the connection, and then interviews made-up employees. The same model plays the employee, who
 knows their work from llm_check.yaml and only answers what is asked. At the end, plain code compares the
@@ -33,13 +33,13 @@ def interview(scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat) -
     lang = scenario.get("lang", "en")
     draft, settled = Draft(), set()
     messages = [
-        {"who": "batonworks", "text": grill.SAY[lang]["goal"]},
+        {"who": "batonlane", "text": grill.SAY[lang]["goal"]},
         {"who": "person", "text": scenario["opening"]},
     ]
     persona = PERSON.format(
         facts=scenario["facts"], language="Traditional Chinese" if lang == "zh" else "English"
     )
-    show("Batonworks", messages[0]["text"])
+    show("Batonlane", messages[0]["text"])
     show("PERSON", messages[1]["text"])
     numbers = {"turns": 0, "repairs": 0, "slowest": 0.0, "finished": False}
     while numbers["turns"] < limit:
@@ -49,14 +49,14 @@ def interview(scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat) -
         numbers["turns"] += 1
         numbers["repairs"] += turn.repairs
         draft, settled = grill.apply(draft, settled, turn.reply.changes, scenario["skills"])
-        messages.append({"who": "batonworks", "text": turn.reply.message})
-        show("Batonworks", turn.reply.message)
+        messages.append({"who": "batonlane", "text": turn.reply.message})
+        show("Batonlane", turn.reply.message)
         if not grill.open_points(draft, settled):
             numbers["finished"] = True
             break
         talk = [{"role": "system", "content": persona}]
         talk += [
-            {"role": "user" if m["who"] == "batonworks" else "assistant", "content": m["text"]}
+            {"role": "user" if m["who"] == "batonlane" else "assistant", "content": m["text"]}
             for m in messages
         ]
         answer = chat(talk).rpartition("</think>")[2].strip()[:2000]
@@ -90,7 +90,7 @@ def judge(draft: Draft, expect: dict) -> list[tuple[str, bool]]:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(prog="python -m batonworks_server.llm_check", description=__doc__)
+    p = argparse.ArgumentParser(prog="python -m batonlane_server.llm_check", description=__doc__)
     p.add_argument("--runs", type=int, default=1, help="how often to do each interview (default 1)")
     p.add_argument("--turns", type=int, default=25, help="give up after this many questions (default 25)")
     p.add_argument("--file", help="your own scenarios, in the format of llm_check.yaml")
@@ -98,7 +98,7 @@ def main() -> int:
     p.add_argument("--need", type=float, default=0.8, help="share of checks that must pass (default 0.8)")
     args = p.parse_args()
     if not llm.configured():
-        print("Set BATONWORKS_LLM_URL and BATONWORKS_LLM_MODEL first.")
+        print("Set BATONLANE_LLM_URL and BATONLANE_LLM_MODEL first.")
         return 2
     print(f"{config.LLM_MODEL} at {config.LLM_URL}, answers as {config.LLM_FORMAT}")
     try:

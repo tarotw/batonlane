@@ -2,11 +2,11 @@
 
 Three things keep it predictable, whichever model is behind it:
 
-* Batonworks, not the model, works out what is still open (`open_points`). The model only decides how to ask.
+* Batonlane, not the model, works out what is still open (`open_points`). The model only decides how to ask.
 * The model never writes the workflow. It proposes small changes, and `apply` checks each one against
   the real skills and the graph. An answer that does not fit goes back to the model once, with the reason.
 * Everything here is a plain function of its arguments: no database and no clock. So a test, or
-  `python -m batonworks_server.llm_check`, can run a whole interview without a server.
+  `python -m batonlane_server.llm_check`, can run a whole interview without a server.
 
 Without a model, `guided` asks a fixed list of questions about the same open points.
 """
@@ -34,7 +34,7 @@ class Interview:
     settled: set[str] = field(default_factory=set)
     messages: list[dict] = field(
         default_factory=list
-    )  # {"who": "person"|"batonworks", "text", "options", "asked"}
+    )  # {"who": "person"|"batonlane", "text", "options", "asked"}
     lang: str = "en"
 
 
@@ -216,7 +216,7 @@ def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: li
 
 # --- the interview with a model -------------------------------------------------------------------
 
-RULES = """You are Batonworks's interviewer. You help an employee turn how they really work into a workflow that they and
+RULES = """You are Batonlane's interviewer. You help an employee turn how they really work into a workflow that they and
 their colleagues run across different coding agents (Claude Code, Codex, OpenCode). A workflow is a set of steps.
 Each step names the skill that does it, who takes it, and what they must leave behind for the next person.
 
@@ -428,11 +428,7 @@ SAY = {
 def guided(iv: Interview) -> Turn:
     """Read the last answer, then ask about the next open point. Never fails and never leaves the machine."""
     asked = next(
-        (
-            m.get("asked", "")
-            for m in reversed(iv.messages)
-            if m["who"] == "batonworks" and not m.get("error")
-        ),
+        (m.get("asked", "") for m in reversed(iv.messages) if m["who"] == "batonlane" and not m.get("error")),
         "",
     )
     text = iv.messages[-1]["text"].strip() if iv.messages and iv.messages[-1]["who"] == "person" else ""
@@ -556,7 +552,7 @@ def _found(draft: Draft, skills: list[dict]) -> dict[str, dict]:
 def _question(iv: Interview, draft: Draft, settled: set[str], say: dict, asked: str) -> Turn:
     points = open_points(draft, settled)
     if not points:
-        last = iv.messages[-1] if iv.messages else {"who": "batonworks"}
+        last = iv.messages[-1] if iv.messages else {"who": "batonlane"}
         return Turn(Reply(message=say["edit" if last["who"] == "person" and not asked else "done"]))
     kind, key = points[0]["kind"], points[0]["step"]
     n, step = next(((i, s) for i, s in enumerate(draft.steps, 1) if s.key == key), (0, None))

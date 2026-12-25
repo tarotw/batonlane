@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from batonworks_server import catalog, config, designs
+from batonlane_server import catalog, config, designs
 
 
 def skill_md(name, description="Does things", extra=""):
@@ -195,7 +195,7 @@ def test_an_interview_with_a_model(folder, user, model, monkeypatch):
     monkeypatch.setattr(config, "LLM_EXTRA", {"temperature": 0})
     w = user()
     d = w("POST", "/designs", {"lang": "en"}, 201)
-    assert d["mode"] == "llm" and d["messages"][0]["who"] == "batonworks"
+    assert d["mode"] == "llm" and d["messages"][0]["who"] == "batonlane"
     model.answers = [PLAN]
     assert w("POST", f"/designs/{d['id']}/say", {"text": "I test builds"})["thinking"]
     d = finished(w, d["id"])
@@ -263,7 +263,7 @@ def test_a_turn_that_was_cut_off_can_be_repeated(folder, user, model, monkeypatc
     did = w("POST", "/designs", {}, 201)["id"]
     monkeypatch.setattr(designs.pool, "submit", lambda *_: None)  # the server stops right here
     w("POST", f"/designs/{did}/say", {"text": "hi"})
-    from batonworks_server import db
+    from batonlane_server import db
 
     with db.tx() as c:
         c.execute("UPDATE designs SET busy_until=now() WHERE id=%s", (did,))
@@ -302,9 +302,9 @@ def test_publishing_and_what_the_next_person_sees(api, user, admin):
     assert plan["skill"] == "test-planner" and plan["deliver"] == "The plan for B7" and call["by"] == "person"
     got = bob("POST", "/claim", {"case": c["id"]})
     bob("POST", f"/tickets/{plan['id']}/done", {"lease": got["lease"], "handoff": {"summary": "ok"}})
-    bob.headers["X-Batonworks-Platform"] = "codex-runner"
+    bob.headers["X-Batonlane-Platform"] = "codex-runner"
     assert bob("POST", "/claim", {"case": c["id"]}, 204) is None  # nobody is there to do it by hand
-    bob.headers["X-Batonworks-Platform"] = "codex"
+    bob.headers["X-Batonlane-Platform"] = "codex"
     got = bob("POST", "/claim", {"case": c["id"]})
     r = bob(
         "POST",
@@ -327,7 +327,7 @@ def test_publishing_and_what_the_next_person_sees(api, user, admin):
 def test_people_activate_their_own_workflow_and_no_other(api, company, user):
     from fastapi.testclient import TestClient
 
-    web = TestClient(api.app, headers={"X-Batonworks-Platform": "dashboard"})
+    web = TestClient(api.app, headers={"X-Batonlane-Platform": "dashboard"})
     web.post("/v1/auth/session", json={"username": "alice", "password": "alice-demo"})  # may not approve
     d = web.post("/v1/designs", json={}).json()
     d = web.put(

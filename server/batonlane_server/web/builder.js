@@ -9,11 +9,11 @@ const BUILDER_ZH = {
   "All skills": "全部 skill", "Uses skills": "使用的 skill", "Owners": "負責人", "Owner": "擁有者", "Version": "版本", "Handed on": "交付內容", "Handoff": "交付內容", "Approval": "核准點", "Rework": "退回規則",
   "What the departments have shared. The builder picks from these.": "各部門貢獻的 skill，建立工作流時會從這裡挑選。", "Last read {when}": "最近同步 {when}", "Departments": "部門", "Used in workflows": "已用於工作流", "Missing": "缺少",
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
-  "Describe how you work. Batonworks asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonworks 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
+  "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
   "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
-  "No language model is connected, so Batonworks asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonworks 會依固定的問題來問。頁面上的內容都可以直接修改。",
+  "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "The last answer was interrupted.": "上一次回答中斷了。",
   "Short name": "英文短名", "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
   "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
@@ -27,22 +27,22 @@ const BUILDER_ZH = {
   "Not in the catalog any more": "目錄裡已經沒有", "Who does it": "負責人", "A colleague": "指定同事", "Account name": "帳號", "What the next person must find": "要留給下一個人的東西", "Instructions": "做法說明",
   "Someone approves before it starts": "開始前要有人核准", "Someone reviews the result": "結果要有人審查", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
   "Start it": "開始這條工作流", "Title": "標題", "Start here": "在這裡開始", "Or say this to your agent": "或直接跟你的 agent 說", "Copy": "複製", "Copied": "已複製",
-  "Use Batonworks to start the workflow {name}": "用 Batonworks 開始工作流 {name}", "Use Batonworks to take {id}": "用 Batonworks 接手 {id}", "{id} has started. Say this to your agent: {say}": "{id} 已開始。跟你的 agent 說：{say}",
+  "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}", "{id} has started. Say this to your agent: {say}": "{id} 已開始。跟你的 agent 說：{say}",
   "Versions": "版本", "Fill in {name}.": "請填寫 {name}。",
   "Your steps": "輪到你的步驟", "Say this to your agent to go on:": "跟你的 agent 說這句話就能繼續：", "How to begin": "開始使用",
   "Connect your agent, once per machine.": "連接你的 agent，每台電腦做一次。", "Build a workflow out of how you already work.": "把你平常的做法建成一條工作流。", "Start it, and go on in your own agent.": "開始它，然後在你自己的 agent 裡繼續。",
-  "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonworks at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonworks 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
+  "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonlane 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
   "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "Skills people are missing": "大家還缺的 skill", "Written down while building a workflow. Whoever can write one of these helps the most.": "這些是建立工作流時記下的缺口，最值得先補。",
   "Used in a workflow, but not in the catalog: {list}": "工作流有用到、但目錄裡沒有：{list}", "{n} folders could not be read": "有 {n} 個資料夾讀不進來", "Publish a skill": "發布一個 skill",
   "Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.": "貼上整份 SKILL.md。所有人都看得到。其他檔案不會上傳，所以有腳本的 skill 請放到共用的 repo。",
   "{id} is in the catalog.": "{id} 已加入目錄。", "Remove": "移除", "{id} is removed.": "{id} 已移除。", "Remove {id} from the catalog?": "要把 {id} 從目錄移除嗎？",
   "Connect an agent": "連接 agent", "1. Install the skill. It works for Claude Code, Codex and OpenCode.": "1. 安裝 skill，Claude Code、Codex、OpenCode 都能用。", "2. Connect. The command shows a link and a code, and you confirm here.": "2. 連線。指令會顯示連結和代碼，回到這裡確認。",
-  "Connected": "已連接的", "Nothing is connected yet.": "還沒有連接任何 agent。", "until {when}": "有效到 {when}", "Disconnect": "中斷連接", "Disconnect {id}? Agents there can no longer use Batonworks under your name.": "要中斷 {id} 嗎？那裡的 agent 就不能再用你的名義使用 Batonworks。", "{id} is disconnected.": "{id} 已中斷。",
+  "Connected": "已連接的", "Nothing is connected yet.": "還沒有連接任何 agent。", "until {when}": "有效到 {when}", "Disconnect": "中斷連接", "Disconnect {id}? Agents there can no longer use Batonlane under your name.": "要中斷 {id} 嗎？那裡的 agent 就不能再用你的名義使用 Batonlane。", "{id} is disconnected.": "{id} 已中斷。",
   "Connect this agent?": "要連接這個 agent 嗎？", "Only confirm if you just started this yourself, and the code is the same as on your screen.": "只有在這是你自己剛剛發起、而且代碼和你畫面上的相同時才確認。", "It can take steps and finish them under your name. It cannot approve anything.": "它可以用你的名義接步驟、完成步驟，但不能核准任何事。",
   "Yes, connect it": "確認連接", "It is connected. Go back to your agent.": "連接完成，回到你的 agent 就可以了。", "This agent is already connected.": "這個 agent 已經連接了。",
   "Files or links that must be attached": "必須附上的檔案或連結", "One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.": "一行一個名稱，沒附上就不能完成這一步。* 代表任意文字，例如 log-*.txt。",
   "Who decides": "誰來決定", "anyone who may approve": "任何有核准權限的人", "someone other than its author": "非執行者本人", "Must be attached": "必須附上",
-  "Suggestions from people who ran it": "執行過的人提出的建議", "Handled": "已處理", "Press Change to work these in. Batonworks then starts the conversation with them.": "按「修改」就能把這些納入，Batonworks 會從這些建議開始對話。", "{n} suggestions": "{n} 則建議",
+  "Suggestions from people who ran it": "執行過的人提出的建議", "Handled": "已處理", "Press Change to work these in. Batonlane then starts the conversation with them.": "按「修改」就能把這些納入，Batonlane 會從這些建議開始對話。", "{n} suggestions": "{n} 則建議",
   "Sign in with your company account to do this.": "請用公司帳號登入後再操作。",
 };
 const BUILDER_EN = {
@@ -223,11 +223,11 @@ function drawChat() {
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } });
   const again = (label, mode) => h("button", { type: "button", onclick: () => send("/again", { mode }) }, t(label));
   const log = h("div", { class: "talk", role: "log" },
-    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonworks"), text(m.text))),
+    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text))),
     d.thinking && h("p", { class: "soft thinking" }, t("Thinking…")));
   document.getElementById("chat").replaceChildren(
     h("div", { class: "bar-top" }, t("Interview")),
-    d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonworks asks its fixed questions. You can change everything on the page.")) || "",
+    d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.")) || "",
     log,
     idle && last && last.options && last.options.length > 0 ? h("div", { class: "options" }, last.options.map((o) =>
       h("button", { type: "button", onclick: () => send("/say", { text: o.label }) }, o.label, o.note && h("span", { class: "soft small" }, o.note)))) : "",
@@ -377,7 +377,7 @@ function workflows({ list, drafts, ideas }) {
   const names = [...new Set(list.map((w) => w.name))], told = (name) => ideas.filter((x) => x.workflow === name).length;
   return [
     title(t("Workflows"), t("Who does what with which skill, and when it is handed on."), h("button", { class: "go", onclick: () => design(null) }, icon("plus", true), t("New workflow"))),
-    !names.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonworks asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.")),
+    !names.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.")),
     drafts.length > 0 && [h("h2", {}, t("Not finished yet")), h("ul", { class: "panel table plain list" }, drafts.map((d) => {
       const title = d.name || (d.description || "").slice(0, 60) || t("Untitled");
       return h("li", { class: "row" }, h("a", { href: "#/build/" + d.id }, title), h("span", { class: "small soft" }, t("{n} steps", { n: d.steps }) + " · " + when(d.updated_at)),
@@ -396,7 +396,7 @@ function workflows({ list, drafts, ideas }) {
 }
 /* What people who ran the workflow would change about it. */
 function heard(ideas, mayClose) {
-  return ideas.length > 0 && [h("h2", {}, t("Suggestions from people who ran it")), mayClose && h("p", { class: "soft" }, t("Press Change to work these in. Batonworks then starts the conversation with them.")),
+  return ideas.length > 0 && [h("h2", {}, t("Suggestions from people who ran it")), mayClose && h("p", { class: "soft" }, t("Press Change to work these in. Batonlane then starts the conversation with them.")),
     h("section", { class: "panel" }, ideas.map((x) => {
       const area = h("div", { class: "step", "data-idea": x.id });
       area.append(h("div", { class: "row" }, h("b", {}, x.step_title), h("a", { class: "small soft", href: "#/cases/" + x.case_id }, x.ticket_id), h("span", { class: "small soft" }, t("by {who}", { who: x.created_by }) + " · " + t("Version {n}", { n: x.version }) + " · " + when(x.created_at))),
@@ -443,13 +443,13 @@ function starter(w) {
       const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [w.name, ...Object.values(values)].join(" ").slice(0, 200) })).json();
       const first = c.tickets.find((x) => x.state === "ready") || c.tickets[0];
       inputs.concat(name).forEach((x) => (x.value = ""));
-      flash = t("{id} has started. Say this to your agent: {say}", { id: c.id, say: t("Use Batonworks to take {id}", { id: first.id }) });
+      flash = t("{id} has started. Say this to your agent: {say}", { id: c.id, say: t("Use Batonlane to take {id}", { id: first.id }) });
       location.hash = "#/cases/" + c.id;
     });
     go.disabled = false;
   } },
     h("h3", {}, t("Start it")), h("div", { class: "fields" }, inputs.map((x, i) => field(w.about.inputs[i], x)), field(t("Title"), name), field(t("Project"), project)),
-    h("div", { class: "actions" }, go), h("p", { class: "key or" }, t("Or say this to your agent")), say(t("Use Batonworks to start the workflow {name}", { name: w.name })));
+    h("div", { class: "actions" }, go), h("p", { class: "key or" }, t("Or say this to your agent")), say(t("Use Batonlane to start the workflow {name}", { name: w.name })));
   return form;
 }
 
@@ -478,7 +478,7 @@ function skills(c) {
   return [
     title(t("Skills"), t("What the departments have shared. The builder picks from these.")),
     c.skills.length > 0 && figures([["All skills", c.skills.length], ["Departments", new Set(c.skills.map((s) => s.owner).filter(Boolean)).size], ["Used in workflows", c.skills.filter((s) => s.used_by.length).length], ["Missing", c.gaps.length]]),
-    c.skills.length ? h("div", { class: "find" }, icon("find"), search, c.folder && c.synced_at && h("span", { class: "small soft" }, t("Last read {when}", { when: when(c.synced_at) }))) : empty("skills", t("The catalog is empty."), t("An administrator points Batonworks at the repository or folder with everyone's skills. People can also publish their own.")),
+    c.skills.length ? h("div", { class: "find" }, icon("find"), search, c.folder && c.synced_at && h("span", { class: "small soft" }, t("Last read {when}", { when: when(c.synced_at) }))) : empty("skills", t("The catalog is empty."), t("An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.")),
     c.missing.length > 0 && h("p", { class: "message plain" }, t("Used in a workflow, but not in the catalog: {list}", { list: c.missing.join(", ") })),
     c.gaps.length > 0 && [h("h2", {}, t("Skills people are missing")), h("div", { class: "panel" }, h("p", { class: "soft small" }, t("Written down while building a workflow. Whoever can write one of these helps the most.")),
       h("ul", {}, c.gaps.map((g) => h("li", { class: "text" }, g.gap, h("span", { class: "small soft" }, " · " + g.workflow + ": " + g.step)))))],
@@ -504,9 +504,9 @@ function agents({ code, list, ask }) {
       h("div", { class: "actions" }, h("button", { class: "go", onclick: () => guard(async () => { await api("POST", "/device/" + encodeURIComponent(ask.code) + "/confirm"); flash = t("It is connected. Go back to your agent."); history.replaceState(null, "", "#/agents"); await show(true); }) }, t("Yes, connect it")))),
     h("h2", {}, t("Connected")),
     list.length ? h("ul", { class: "panel table plain list" }, list.map((a) => { const id = a.label || "#" + a.id; return h("li", { class: "row" }, icon("agent"), h("b", {}, id), h("span", { class: "small soft" }, t("until {when}", { when: when(a.expires_at) })),
-      me.human && h("button", { class: "link quiet small push", "aria-label": t("Disconnect") + " " + id, onclick: () => confirm(t("Disconnect {id}? Agents there can no longer use Batonworks under your name.", { id })) && guard(async () => { await api("DELETE", "/agents/" + a.id); flash = t("{id} is disconnected.", { id }); await show(true); }) }, t("Disconnect"))); })) : h("p", { class: "panel soft" }, t("Nothing is connected yet.")),
+      me.human && h("button", { class: "link quiet small push", "aria-label": t("Disconnect") + " " + id, onclick: () => confirm(t("Disconnect {id}? Agents there can no longer use Batonlane under your name.", { id })) && guard(async () => { await api("DELETE", "/agents/" + a.id); flash = t("{id} is disconnected.", { id }); await show(true); }) }, t("Disconnect"))); })) : h("p", { class: "panel soft" }, t("Nothing is connected yet.")),
     h("h2", {}, t("Connect an agent")),
     h("div", { class: "panel" }, h("p", {}, t("1. Install the skill. It works for Claude Code, Codex and OpenCode.")), say("curl -fsSL " + origin + "/install.py | python3 -", true),
-      h("p", {}, t("2. Connect. The command shows a link and a code, and you confirm here.")), say("python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url " + origin, true)),
+      h("p", {}, t("2. Connect. The command shows a link and a code, and you confirm here.")), say("python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url " + origin, true)),
   ];
 }

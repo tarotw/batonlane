@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Batonworks command line client. Python standard library only, so installing the skill is enough."""
+"""Batonlane command line client. Python standard library only, so installing the skill is enough."""
 
 import argparse
 import hashlib
@@ -35,10 +35,10 @@ class Download(bytes):
 
 
 def state_dirs():
-    if os.environ.get("BATONWORKS_STATE_DIR"):
-        return [Path(os.environ["BATONWORKS_STATE_DIR"])]
+    if os.environ.get("BATONLANE_STATE_DIR"):
+        return [Path(os.environ["BATONLANE_STATE_DIR"])]
     # Some sandboxes only let commands write inside the workspace, so that is the fallback.
-    return [Path.home() / ".batonworks", Path.cwd() / ".batonworks"]
+    return [Path.home() / ".batonlane", Path.cwd() / ".batonlane"]
 
 
 def load(name):
@@ -75,13 +75,13 @@ def save(name, data):
             return
         except OSError:
             continue
-    raise Fail("cannot write Batonworks state. Set BATONWORKS_STATE_DIR to a folder you can write to.")
+    raise Fail("cannot write Batonlane state. Set BATONLANE_STATE_DIR to a folder you can write to.")
 
 
 def held(ticket=None):
-    """The ticket and lease to act on: the one named, else BATONWORKS_TICKET, else the only one held."""
-    if os.environ.get("BATONWORKS_LEASE") and ticket in (None, os.environ.get("BATONWORKS_TICKET")):
-        return os.environ["BATONWORKS_TICKET"], os.environ["BATONWORKS_LEASE"]
+    """The ticket and lease to act on: the one named, else BATONLANE_TICKET, else the only one held."""
+    if os.environ.get("BATONLANE_LEASE") and ticket in (None, os.environ.get("BATONLANE_TICKET")):
+        return os.environ["BATONLANE_TICKET"], os.environ["BATONLANE_LEASE"]
     leases = leases_held()
     if ticket is None and len(leases) == 1:
         ticket = next(iter(leases))
@@ -90,7 +90,7 @@ def held(ticket=None):
             f"say which ticket with -t. You hold: {', '.join(leases)}" if leases else "you hold no ticket"
         )
     if ticket not in leases:
-        raise Fail(f"you do not hold {ticket}. Take it first: batonworks take {ticket}")
+        raise Fail(f"you do not hold {ticket}. Take it first: batonlane take {ticket}")
     return ticket, leases[ticket]
 
 
@@ -109,8 +109,8 @@ def forget(ticket):
 
 
 def platform():
-    if os.environ.get("BATONWORKS_PLATFORM"):
-        return os.environ["BATONWORKS_PLATFORM"]
+    if os.environ.get("BATONLANE_PLATFORM"):
+        return os.environ["BATONLANE_PLATFORM"]
     if os.environ.get("CLAUDECODE"):
         return "claude-code"
     if any(k.startswith("CODEX_") for k in os.environ):
@@ -123,15 +123,15 @@ def platform():
 def call(method, path, body=None, raw=None, ticket=None, timeout=40, login_at=None):
     """`login_at` is the server's address while there is no token yet."""
     cfg = load("config.json")
-    url = login_at or os.environ.get("BATONWORKS_URL") or cfg.get("url")
-    token = "" if login_at else os.environ.get("BATONWORKS_TOKEN") or cfg.get("token")
+    url = login_at or os.environ.get("BATONLANE_URL") or cfg.get("url")
+    token = "" if login_at else os.environ.get("BATONLANE_TOKEN") or cfg.get("token")
     if not url or not (token or login_at):
         raise Fail(
-            "not logged in. The user can run: batonworks.py login --url <server>  (see references/setup.md)"
+            "not logged in. The user can run: batonlane.py login --url <server>  (see references/setup.md)"
         )
     data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
     kind = "application/octet-stream" if raw is not None else "application/json"
-    headers = {"X-Batonworks-Platform": platform(), "Content-Type": kind}
+    headers = {"X-Batonlane-Platform": platform(), "Content-Type": kind}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url.rstrip("/") + path, data, headers, method=method)
@@ -154,7 +154,7 @@ def call(method, path, body=None, raw=None, ticket=None, timeout=40, login_at=No
         if e.code == 409 and ticket and "no longer hold" in str(detail):
             forget(ticket)
         if e.code == 401:
-            detail = "your login is no longer valid. Connect again: batonworks login"
+            detail = "your login is no longer valid. Connect again: batonlane login"
         raise Fail(f"{detail} (HTTP {e.code})") from None
     except (urllib.error.URLError, OSError) as e:
         why = getattr(e, "reason", e)
@@ -246,13 +246,13 @@ def ticket_text(t):
         )
     if t.get("skill"):
         lines.append(
-            f"\nSKILL TO USE\n{t['skill']}  (if you do not have it: batonworks skills --install {t['skill']})"
+            f"\nSKILL TO USE\n{t['skill']}  (if you do not have it: batonlane skills --install {t['skill']})"
         )
         mine = skill_version(t["skill"])
         if mine and t.get("skill_latest") and mine != t["skill_latest"]:
             lines.append(
                 f"Your copy ({mine}) differs from the team's ({t['skill_latest']}). Ask the user whether to get the "
-                f"team's: batonworks skills --update {t['skill']}"
+                f"team's: batonlane skills --update {t['skill']}"
             )
     lines.append(f"\nINSTRUCTIONS\n{t['instructions'] or '(none beyond the title)'}")
     if t.get("deliver"):
@@ -275,7 +275,7 @@ def reviewer(t):
 def got(args, r):
     t = r["ticket"]
     save("leases.json", {**leases_held(), t["id"]: r["lease"]})
-    ends = "When you finish: batonworks done -f handoff.json" + (
+    ends = "When you finish: batonlane done -f handoff.json" + (
         f" ({reviewer(t)} then reviews it)" if t["gate_after"] else ""
     )
     out(
@@ -291,16 +291,16 @@ def got(args, r):
 def login(args):
     import getpass
 
-    url = (args.url or os.environ.get("BATONWORKS_URL") or load("config.json").get("url") or "").rstrip("/")
+    url = (args.url or os.environ.get("BATONLANE_URL") or load("config.json").get("url") or "").rstrip("/")
     if not url:
-        raise Fail("say which server: batonworks login --url https://batonworks.example.com")
-    token = args.token or os.environ.get("BATONWORKS_TOKEN")
+        raise Fail("say which server: batonlane login --url https://batonlane.example.com")
+    token = args.token or os.environ.get("BATONLANE_TOKEN")
     if not token and not args.ask_token and call("GET", "/v1/auth", login_at=url)["directory"]:
         token = connect(args, url)
         if not token:
             return
-    token = token or getpass.getpass("Batonworks token: ")
-    os.environ.update(BATONWORKS_URL=url, BATONWORKS_TOKEN=token.strip())
+    token = token or getpass.getpass("Batonlane token: ")
+    os.environ.update(BATONLANE_URL=url, BATONLANE_TOKEN=token.strip())
     who = call("GET", "/v1/me")
     can = [x for x in (args.can or "").split(",") if x] or load("config.json").get("capabilities", [])
     save("config.json", {"url": url, "token": token.strip(), "capabilities": can})
@@ -350,10 +350,10 @@ def claim_body(args):
 
 
 def next_(args):
-    if os.environ.get("BATONWORKS_TICKET") and os.environ.get(
-        "BATONWORKS_LEASE"
+    if os.environ.get("BATONLANE_TICKET") and os.environ.get(
+        "BATONLANE_LEASE"
     ):  # a runner already took one for us
-        args.id, args.full = os.environ["BATONWORKS_TICKET"], False
+        args.id, args.full = os.environ["BATONLANE_TICKET"], False
         return show(args)
     r = call("POST", "/v1/claim", {**claim_body(args), "case": args.case, "wait": args.wait})
     if r:
@@ -527,7 +527,7 @@ def start(args):
     missing = [i for i in w["about"]["inputs"] if i not in inputs]
     if missing:
         raise Fail(
-            f"ask the user for: {', '.join(missing)}. Then: batonworks start {args.workflow} {missing[0]}=..."
+            f"ask the user for: {', '.join(missing)}. Then: batonlane start {args.workflow} {missing[0]}=..."
         )
     title = args.title or " ".join([args.workflow, *inputs.values()])[:200]
     c = call("POST", "/v1/cases", {"title": title, "goal": w["about"]["description"][:4000],
@@ -592,10 +592,10 @@ def install(name, update=False):
     have = local_skills().get(name)
     if have and not update:
         return print(
-            f"You already have it: {have}. To replace it with the team's: batonworks skills --update {name}"
+            f"You already have it: {have}. To replace it with the team's: batonlane skills --update {name}"
         )
     if update and not have:
-        raise Fail(f"you do not have {name} yet. Get it with: batonworks skills --install {name}")
+        raise Fail(f"you do not have {name} yet. Get it with: batonlane skills --install {name}")
     data = call("GET", f"/v1/skills/{urllib.parse.quote(name)}/files", timeout=120)
     main, claude = (Path.home() / d / "skills" / name for d in (".agents", ".claude"))
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
@@ -611,8 +611,8 @@ def install(name, update=False):
                 or have.parent not in mine
                 or any(d.is_symlink() and d.resolve() != main.resolve() for d in mine)
             ):
-                raise Fail(f"{have.parent} was not installed by Batonworks, so update it where it came from")
-            old = Path.home() / ".batonworks" / "replaced" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+                raise Fail(f"{have.parent} was not installed by Batonlane, so update it where it came from")
+            old = Path.home() / ".batonlane" / "replaced" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
             for i, d in enumerate(mine):
                 if d.is_symlink():
                     d.unlink()
@@ -683,7 +683,7 @@ def seconds(text):
 def main():
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    p = argparse.ArgumentParser(prog="batonworks", description="Work from the Batonworks ticket queue.")
+    p = argparse.ArgumentParser(prog="batonlane", description="Work from the Batonlane ticket queue.")
     p.add_argument("--json", action="store_true", help="print the raw answer of the server")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
 
@@ -794,7 +794,7 @@ def main():
     try:
         args.fn(args)
     except (Fail, OSError, ValueError) as e:
-        print(f"batonworks: {e}", file=sys.stderr)
+        print(f"batonlane: {e}", file=sys.stderr)
         return 1
     return 0
 

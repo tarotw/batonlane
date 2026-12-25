@@ -1,6 +1,6 @@
 """The dashboard in a real browser: someone who never types a command can do every human step.
 
-Needs `uv run playwright install chromium` once, or BATONWORKS_TEST_CHROMIUM with the path of a Chromium you have.
+Needs `uv run playwright install chromium` once, or BATONLANE_TEST_CHROMIUM with the path of a Chromium you have.
 """
 
 import pytest
@@ -150,7 +150,7 @@ def test_hostile_text_and_links_stay_text(case, boss, open_as):
 
 def test_history_shows_who_and_which_tool(case, boss, open_as):
     w, c, ids = case([step("plan"), step("run", "plan")])
-    w.headers["X-Batonworks-Platform"] = "codex"
+    w.headers["X-Batonlane-Platform"] = "codex"
     tid, lease = claim(w)
     w("POST", f"/tickets/{tid}/done", {"lease": lease, "handoff": {"summary": "planned"}})
     tid, lease = claim(w)

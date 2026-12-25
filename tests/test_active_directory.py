@@ -1,7 +1,7 @@
 """Signing in with a real Active Directory domain, served by Samba.
 
 Skipped unless this is root on a machine with Samba (Debian and Ubuntu: apt install samba samba-ad-dc) where
-nothing uses the LDAP ports. BATONWORKS_TEST_SAMBA_TOOL can hold another command for samba-tool.
+nothing uses the LDAP ports. BATONLANE_TEST_SAMBA_TOOL can hold another command for samba-tool.
 """
 
 import os
@@ -13,9 +13,9 @@ import subprocess
 import time
 
 import pytest
-from batonworks_server import accounts, directory
+from batonlane_server import accounts, directory
 
-TOOL = shlex.split(os.environ.get("BATONWORKS_TEST_SAMBA_TOOL", "samba-tool"))
+TOOL = shlex.split(os.environ.get("BATONLANE_TEST_SAMBA_TOOL", "samba-tool"))
 
 
 @pytest.fixture(scope="module")
@@ -44,16 +44,16 @@ def domain(tmp_path_factory):
     conf.write_text(re.sub(r"server services = .*\n", ours, conf.read_text()))
     here = ("-s", str(conf))
     tool("ou", "create", "OU=Staff", *here)
-    tool("user", "create", "svc-batonworks", "Lookup-pass-1!", *here)
+    tool("user", "create", "svc-batonlane", "Lookup-pass-1!", *here)
     for name, first, last in (("alice", "小華", "陳"), ("bob", "Bob", "Lin"), ("gone", "No", "Longer")):
         names = (f"--given-name={first}", f"--surname={last}")
         tool("user", "create", name, f"{name.title()}-pass-1!", "--userou=OU=Staff", *names, *here)
     tool("user", "disable", "gone", *here)
-    # Bob is not in batonworks-leads himself. He is in lab-managers, and that group is.
+    # Bob is not in batonlane-leads himself. He is in lab-managers, and that group is.
     for group, members in (
         ("lab-managers", "bob"),
-        ("batonworks-leads", "lab-managers"),
-        ("batonworks-users", "alice,gone"),
+        ("batonlane-leads", "lab-managers"),
+        ("batonlane-users", "alice,gone"),
     ):
         tool("group", "add", group, *here)
         tool("group", "addmembers", group, members, *here)
@@ -72,21 +72,21 @@ def domain(tmp_path_factory):
 
 @pytest.fixture
 def corp(api, domain, monkeypatch):
-    from batonworks_server import config, db
+    from batonlane_server import config, db
 
     for name, value in {
         "LDAP_AD": True,
         "LDAP_URL": "ldaps://localhost",
         "LDAP_CA_FILE": str(domain),
-        "LDAP_BIND_DN": "svc-batonworks@corp.example.com",
+        "LDAP_BIND_DN": "svc-batonlane@corp.example.com",
         "LDAP_BIND_PASSWORD": "Lookup-pass-1!",
         "LDAP_BASE_DN": "OU=Staff,DC=corp,DC=example,DC=com",
         "LDAP_USER_ATTR": "sAMAccountName",
         "LDAP_NAME_ATTR": "displayName",
         "LDAP_USER_FILTER": config.AD_USERS,
         "LDAP_ROLES": [
-            {"group": "batonworks-users", "scopes": ["work"]},
-            {"group": "Batonworks-Leads", "scopes": ["approve"]},
+            {"group": "batonlane-users", "scopes": ["work"]},
+            {"group": "Batonlane-Leads", "scopes": ["approve"]},
         ],
     }.items():
         monkeypatch.setattr(config, name, value)
@@ -97,7 +97,7 @@ def corp(api, domain, monkeypatch):
 
 def test_people_and_groups(corp):
     alice = directory.sign_in("alice", "Alice-pass-1!")
-    assert (alice.username, alice.name) == ("alice", "小華 陳") and "batonworks-leads" not in alice.groups
+    assert (alice.username, alice.name) == ("alice", "小華 陳") and "batonlane-leads" not in alice.groups
     assert accounts.role(directory.sign_in("bob", "Bob-pass-1!").groups)[0] == [
         "approve"
     ]  # a group in a group

@@ -2,7 +2,7 @@
 
 ## A one-off case
 
-Write the steps to a file and run `batonworks new "title" --goal "..." --steps steps.json`:
+Write the steps to a file and run `batonlane new "title" --goal "..." --steps steps.json`:
 
 ```json
 [
@@ -31,7 +31,7 @@ Interview the user. Ask one question at a time, and look things up instead of as
 
 1. What starts this work, and what do you have in hand at that moment?
 2. What do you do first, and what does it produce? Repeat for each step until the work is finished.
-3. For each step: who does it, and with which skill? `batonworks skills` lists the team's skills. Put its exact name in
+3. For each step: who does it, and with which skill? `batonlane skills` lists the team's skills. Put its exact name in
    `skill`. If there is none, set `by: person` and describe the missing skill in `gap`.
    When someone else goes on, write what they must find in `deliver`.
 4. Where do you stop and look before going on? Those are gates.
@@ -40,7 +40,7 @@ Interview the user. Ask one question at a time, and look things up instead of as
 6. How do you know the whole thing is finished?
 
 Then write the file, read it back to the user in plain words, and save it with
-`batonworks workflows --save file.yaml`. It is stored as a draft. A person activates it on the dashboard.
+`batonlane workflows --save file.yaml`. It is stored as a draft. A person activates it on the dashboard.
 
 ```yaml
 name: regression
@@ -50,7 +50,7 @@ steps:
   - key: plan
     title: Plan the regression for {{build}}
     instructions: Compare {{build}} with the last tested build. List what changed.
-    skill: test-planner          # from `batonworks skills`
+    skill: test-planner          # from `batonlane skills`
     assignee: "@starter"         # whoever starts it. Or "@anyone", or an account name
     deliver: The plan as a file, and the number of test cases
     outputs: [test-plan.md]      # `done` is refused until this is attached

@@ -4,11 +4,11 @@ ARG AGENT_PACKAGE
 RUN apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && if [ -n "$AGENT_PACKAGE" ]; then npm install -g "$AGENT_PACKAGE"; fi \
- && useradd -u 10001 -m batonworks && mkdir /work && chown batonworks /work
-COPY runner/batonworks_runner.py /opt/batonworks/batonworks_runner.py
-COPY skill/batonworks-tickets /home/batonworks/.agents/skills/batonworks-tickets
-RUN mkdir -p /home/batonworks/.claude/skills \
- && ln -s /home/batonworks/.agents/skills/batonworks-tickets /home/batonworks/.claude/skills/batonworks-tickets && chown -R batonworks /home/batonworks
+ && useradd -u 10001 -m batonlane && mkdir /work && chown batonlane /work
+COPY runner/batonlane_runner.py /opt/batonlane/batonlane_runner.py
+COPY skill/batonlane-tickets /home/batonlane/.agents/skills/batonlane-tickets
+RUN mkdir -p /home/batonlane/.claude/skills \
+ && ln -s /home/batonlane/.agents/skills/batonlane-tickets /home/batonlane/.claude/skills/batonlane-tickets && chown -R batonlane /home/batonlane
 USER 10001
-ENV HOME=/home/batonworks BATONWORKS_WORKDIR=/work
-CMD ["python3", "/opt/batonworks/batonworks_runner.py"]
+ENV HOME=/home/batonlane BATONLANE_WORKDIR=/work
+CMD ["python3", "/opt/batonlane/batonlane_runner.py"]

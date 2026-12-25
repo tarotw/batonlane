@@ -15,7 +15,7 @@ from .errors import Conflict, Invalid, NotFound
 from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
-log = logging.getLogger("batonworks")
+log = logging.getLogger("batonlane")
 pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="grill")
 MAX_MESSAGES = 400
 
@@ -77,7 +77,7 @@ def create(actor: Actor, lang: str, base: str | None) -> dict:
         if heard:
             lines = [f"• {s['step_title']}: {s['text'][:500]} ({s['created_by']})" for s in heard]
             text = "\n".join([grill.SAY[lang]["heard"], *lines, "", text])
-        first = [{"who": "batonworks", "text": text, "options": [], "asked": "" if base else kind}]
+        first = [{"who": "batonlane", "text": text, "options": [], "asked": "" if base else kind}]
         row = c.execute(
             """INSERT INTO designs(owner, lang, mode, base, draft, settled, messages) VALUES (%s,%s,%s,%s,%s,%s,%s)
                RETURNING *, false AS thinking""",
@@ -124,7 +124,7 @@ def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None)
     with db.tx() as c:
         row = _row(c, actor, design_id, lock=True)
         if row["thinking"]:
-            raise Conflict("Batonworks is still working on your last answer")
+            raise Conflict("Batonlane is still working on your last answer")
         mode = mode or row["mode"]
         if mode == "llm" and not llm.configured():
             mode = "guided"
@@ -160,17 +160,17 @@ def _think(row: dict) -> None:
     try:
         turn = grill.ask_model(iv) if row["mode"] == "llm" else grill.guided(iv)
         said = {
-            "who": "batonworks",
+            "who": "batonlane",
             "text": turn.reply.message,
             "options": [o.model_dump() for o in turn.reply.options],
             "asked": turn.asked,
         }
     except llm.ModelError as e:
         log.warning("interview %s: %s", row["id"], e)
-        said = {"who": "batonworks", "text": str(e), "options": [], "error": True}
+        said = {"who": "batonlane", "text": str(e), "options": [], "error": True}
     except Exception:
         log.exception("interview %s failed", row["id"])
-        said = {"who": "batonworks", "text": "Something went wrong inside Batonworks. The server's log has the details.", "options": [], "error": True}  # fmt: skip
+        said = {"who": "batonlane", "text": "Something went wrong inside Batonlane. The server's log has the details.", "options": [], "error": True}  # fmt: skip
     with db.tx() as c:
         now = c.execute(
             "SELECT * FROM designs WHERE id=%s AND turn=%s FOR UPDATE", (row["id"], row["turn"])
@@ -182,7 +182,7 @@ def _think(row: dict) -> None:
             try:
                 draft, settled = grill.apply(draft, settled, turn.reply.changes, skills)
             except Invalid as e:  # the person edited the page meanwhile, and the changes no longer fit
-                said = {"who": "batonworks", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
+                said = {"who": "batonlane", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
         c.execute(
             """UPDATE designs SET draft=%s, settled=%s, messages=%s, rev=rev+1, busy_until=NULL, updated_at=now()
                WHERE id=%s""",
@@ -196,7 +196,7 @@ def publish(actor: Actor, design_id: str) -> dict:
     with db.tx() as c:
         row = _row(c, actor, design_id)
         if row["thinking"]:
-            raise Conflict("Batonworks is still working on your last answer")
+            raise Conflict("Batonlane is still working on your last answer")
         draft = Draft.model_validate(row["draft"])
         if not draft.name or not draft.steps:
             raise Invalid("a workflow needs a name and at least one step")

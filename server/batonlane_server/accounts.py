@@ -12,17 +12,17 @@ from .errors import Forbidden, Invalid, NotFound, TooMany
 from .service import SCOPES, Actor, _event, _hash
 from .workflow import SLUG
 
-RESERVED = {"admin", "batonworks-scheduler"}  # names Batonworks uses itself in the history
+RESERVED = {"admin", "batonlane-scheduler"}  # names Batonlane uses itself in the history
 TRIES, WINDOW = 5, "5 minutes"
 CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"  # no vowels, so no words, and nothing that looks like a digit
 
 
 def role(groups: set[str]) -> tuple[list[str], list[str]]:
-    """Scopes and projects from BATONWORKS_LDAP_ROLES. Every rule that fits adds to the result."""
+    """Scopes and projects from BATONLANE_LDAP_ROLES. Every rule that fits adds to the result."""
     fits = [r for r in config.LDAP_ROLES if r["group"] == "*" or r["group"].lower() in groups]
     scopes = {s for r in fits for s in r.get("scopes", ["work"])}
     if not scopes <= SCOPES:
-        raise Invalid(f"BATONWORKS_LDAP_ROLES has unknown scopes: {', '.join(sorted(scopes - SCOPES))}")
+        raise Invalid(f"BATONLANE_LDAP_ROLES has unknown scopes: {', '.join(sorted(scopes - SCOPES))}")
     return sorted(scopes), sorted({p for r in fits for p in r.get("projects", ["*"])})
 
 
@@ -45,11 +45,11 @@ def sign_in(username: str, password: str) -> str:
             c.execute("INSERT INTO login_failures(username) VALUES (%s)", (username,))
         raise Forbidden("The account or the password is wrong.")
     if not re.fullmatch(SLUG, person.username) or person.username in RESERVED:
-        raise Forbidden(f"Batonworks cannot use the account name '{person.username}'.")
+        raise Forbidden(f"Batonlane cannot use the account name '{person.username}'.")
     scopes, projects = role(person.groups)
     if not scopes:
-        raise Forbidden("Your account is fine, but you are not in a group that may use Batonworks.")
-    secret = "batonworks_s_" + secrets.token_urlsafe(32)
+        raise Forbidden("Your account is fine, but you are not in a group that may use Batonlane.")
+    secret = "batonlane_s_" + secrets.token_urlsafe(32)
     with db.tx() as c:
         c.execute("DELETE FROM login_failures WHERE username=%s", (username,))
         c.execute("DELETE FROM tokens WHERE kind='session' AND expires_at < now()")
@@ -122,7 +122,7 @@ def device_finish(device: str) -> str | None:
         if not row["principal"]:
             return None
         c.execute("DELETE FROM device_logins WHERE device_hash=%s", (row["device_hash"],))
-        token = "batonworks_" + secrets.token_urlsafe(32)
+        token = "batonlane_" + secrets.token_urlsafe(32)
         c.execute(
             """INSERT INTO tokens(token_hash, principal, label, scopes, projects, kind, expires_at)
                VALUES (%s,%s,%s,'{work}',%s,'agent', now() + make_interval(secs => %s))""",

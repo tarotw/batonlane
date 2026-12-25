@@ -6,9 +6,9 @@ services:
     build: deploy/demo/ldap
   server:
     environment:
-      BATONWORKS_LDAP_URL: ldap://ldap:389
-      BATONWORKS_LDAP_BIND_DN: cn=lookup,dc=example,dc=com
-      BATONWORKS_LDAP_BIND_PASSWORD: lookup-demo
-      BATONWORKS_LDAP_BASE_DN: ou=people,dc=example,dc=com
+      BATONLANE_LDAP_URL: ldap://ldap:389
+      BATONLANE_LDAP_BIND_DN: cn=lookup,dc=example,dc=com
+      BATONLANE_LDAP_BIND_PASSWORD: lookup-demo
+      BATONLANE_LDAP_BASE_DN: ou=people,dc=example,dc=com
     volumes: ["./examples/skills:/catalog:ro"]
     depends_on: { ldap: { condition: service_started } }

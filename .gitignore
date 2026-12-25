@@ -2,7 +2,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
-.batonworks/
+.batonlane/
 .env
 dist/
 deploy/k8s/secret.env

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="72" alt="Batonworks logo">
+<img src="docs/images/logo.svg" width="72" alt="Batonlane logo">
 
-# Batonworks
+# Batonlane
 
 **A self-hosted ticket queue and workflow handoff server for Claude Code, Codex and OpenCode**
 
@@ -17,18 +17,18 @@
 
 </div>
 
-Batonworks lets people and AI coding agents finish long pieces of work together. One person starts a job in Claude Code, a
+Batonlane lets people and AI coding agents finish long pieces of work together. One person starts a job in Claude Code, a
 colleague continues it in Codex, a third reviews it in the browser, and an unattended worker takes the slow step at
-night. Everyone installs the same [agent skill](skill/batonworks-tickets/SKILL.md). There is no MCP server or plugin to set up.
+night. Everyone installs the same [agent skill](skill/batonlane-tickets/SKILL.md). There is no MCP server or plugin to set up.
 
 The state of the work lives on your server, not in a conversation. Any session can be thrown away: the next person takes
 the ticket, in whatever tool they use, and sees what was decided and which files were made.
 
 ![The workflow builder: an interview on the left, the finished steps with their skills and owners on the right](docs/images/builder-en.png)
 
-## Why Batonworks
+## Why Batonlane
 
-| When a team works with coding agents | With Batonworks |
+| When a team works with coding agents | With Batonlane |
 |---|---|
 | The context is stuck in one person's chat | Every step ends with a handoff: summary, decisions, next steps, risks and files |
 | Everyone prefers a different tool | Claude Code, Codex and OpenCode take tickets from the same queue |
@@ -64,7 +64,7 @@ flowchart LR
   RUN["Runner<br/>unattended"]
   WEB["Browser<br/>build, approve, answer"]
   subgraph server["Your server"]
-    API["Batonworks<br/>queue, scheduler, web page"]
+    API["Batonlane<br/>queue, scheduler, web page"]
     DB[("PostgreSQL")]
   end
   CC -->|skill| API
@@ -76,7 +76,7 @@ flowchart LR
 ```
 
 1. **Build** a workflow in the browser, or write it as [YAML](examples/workflows/regression.yaml).
-2. **Start** it. Batonworks creates a case with one ticket for each step.
+2. **Start** it. Batonlane creates a case with one ticket for each step.
 3. **Work.** Ask your agent "what should I work on next?" It takes a ticket, does it, attaches the files and writes the
    handoff.
 4. **Decide.** Where a step has a gate, a person approves it or sends it back.
@@ -100,11 +100,11 @@ Finished tickets are never reopened. `rework` copies the steps that must be redo
 
 ## Quick start
 
-You need Docker with Compose. This starts Batonworks with made-up people and skills, and without a language model:
+You need Docker with Compose. This starts Batonlane with made-up people and skills, and without a language model:
 
 ```sh
-git clone https://github.com/tarotw/batonworks.git && cd batonworks
-printf 'BATONWORKS_DB_PASSWORD=%s\nBATONWORKS_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+git clone https://github.com/tarotw/batonlane.git && cd batonlane
+printf 'BATONLANE_DB_PASSWORD=%s\nBATONLANE_ADMIN_TOKEN=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
 docker compose -f compose.yaml -f compose.demo.yaml up -d --build --wait
 ```
 
@@ -114,7 +114,7 @@ Open `http://localhost:8080`, sign in as `alice` / `alice-demo`, and choose *Wor
 
 ```sh
 curl -fsSL http://localhost:8080/install.py | python3 -
-python3 ~/.agents/skills/batonworks-tickets/scripts/batonworks.py login --url http://localhost:8080
+python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http://localhost:8080
 ```
 
 Confirm the code in the browser, then ask your agent "what should I work on next?" Codex blocks network access by
@@ -135,7 +135,7 @@ default and does not reach `localhost`; see [its settings](docs/en/agents.md#cod
 
 ## Status
 
-Batonworks is early software. The [verification record](docs/en/acceptance.md) has the details.
+Batonlane is early software. The [verification record](docs/en/acceptance.md) has the details.
 
 | Checked | Not tried yet |
 |---|---|
@@ -147,7 +147,7 @@ Batonworks is early software. The [verification record](docs/en/acceptance.md) h
 | Kubernetes manifest validated | A real cluster, Windows, macOS |
 
 The images and the demo setup of version 0.3 have not been built with Docker yet. If the quick start fails for you, please
-[open an issue](https://github.com/tarotw/batonworks/issues).
+[open an issue](https://github.com/tarotw/batonlane/issues).
 
 ## Security limits
 
@@ -162,7 +162,7 @@ The images and the demo setup of version 0.3 have not been built with Docker yet
 ## Questions
 
 <details>
-<summary><b>Which coding agents work with Batonworks?</b></summary>
+<summary><b>Which coding agents work with Batonlane?</b></summary>
 
 Claude Code, Codex and OpenCode have been tested. Other tools that read `SKILL.md` and can run a command should work too,
 and anything else can use the [HTTP API](docs/en/technical.md#http-api).
@@ -175,7 +175,7 @@ No. The skill is a set of instructions and one Python script without dependencie
 </details>
 
 <details>
-<summary><b>Does Batonworks need a language model or an API key?</b></summary>
+<summary><b>Does Batonlane need a language model or an API key?</b></summary>
 
 No. People use their own agents, and the workflow builder has built-in questions. A model makes the interview more
 flexible. Unattended workers that start an agent need access to a model for that agent.
@@ -184,43 +184,43 @@ flexible. Unattended workers that start an agent need access to a model for that
 <details>
 <summary><b>Does it read my conversations?</b></summary>
 
-Conversations with your agent are never uploaded. Batonworks stores what the agent writes in tickets and what it attaches.
+Conversations with your agent are never uploaded. Batonlane stores what the agent writes in tickets and what it attaches.
 </details>
 
 ## Configuration
 
 | Variable | Use |
 |---|---|
-| `BATONWORKS_DATABASE_URL`, `BATONWORKS_ADMIN_TOKEN` | Required. The admin token is only for issuing other tokens |
-| `BATONWORKS_PUBLIC_URL` | Address written into the installer and into links. Use a DNS name |
-| `BATONWORKS_WEBHOOK_URL`, `BATONWORKS_REMIND_HOURS` | Gets a POST when a person is needed; hours until the first reminder, default 24 |
-| `BATONWORKS_LDAP_*`, `BATONWORKS_LLM_*`, `BATONWORKS_CATALOG_*` | Sign-in, language model and skills: see [building workflows](docs/en/builder.md) |
-| `BATONWORKS_TICK_SECONDS`, `BATONWORKS_DB_POOL` | Default 5 and 10 |
-| `BATONWORKS_URL`, `BATONWORKS_TOKEN`, `BATONWORKS_AGENT`, `BATONWORKS_CAPABILITIES`, `BATONWORKS_TICKET_TIMEOUT`, `BATONWORKS_LEASE_SECONDS` | Runner |
+| `BATONLANE_DATABASE_URL`, `BATONLANE_ADMIN_TOKEN` | Required. The admin token is only for issuing other tokens |
+| `BATONLANE_PUBLIC_URL` | Address written into the installer and into links. Use a DNS name |
+| `BATONLANE_WEBHOOK_URL`, `BATONLANE_REMIND_HOURS` | Gets a POST when a person is needed; hours until the first reminder, default 24 |
+| `BATONLANE_LDAP_*`, `BATONLANE_LLM_*`, `BATONLANE_CATALOG_*` | Sign-in, language model and skills: see [building workflows](docs/en/builder.md) |
+| `BATONLANE_TICK_SECONDS`, `BATONLANE_DB_POOL` | Default 5 and 10 |
+| `BATONLANE_URL`, `BATONLANE_TOKEN`, `BATONLANE_AGENT`, `BATONLANE_CAPABILITIES`, `BATONLANE_TICKET_TIMEOUT`, `BATONLANE_LEASE_SECONDS` | Runner |
 
 ## Development
 
 | Folder | What it is |
 |---|---|
 | `server/` | HTTP API, scheduler and web pages. Python 3.12+, FastAPI, PostgreSQL 15+ |
-| `skill/batonworks-tickets/` | The skill and its command line client. Python standard library only |
+| `skill/batonlane-tickets/` | The skill and its command line client. Python standard library only |
 | `runner/` | Unattended worker |
 | `deploy/` | Dockerfiles and a Kubernetes manifest |
 
 ```sh
 uv sync && uv run playwright install chromium
-docker run -d --name batonworks-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+docker run -d --name batonlane-test-db -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 postgres:17
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
 The tests create and drop their own database. They need no language model. With OpenLDAP's `slapd` installed they also
-test signing in; without it those tests are skipped. `BATONWORKS_TEST_CHROMIUM` names a Chromium you already have. Read the
-comment at the top of [`service.py`](server/batonworks_server/service.py) before changing it: the scheduler depends on those
+test signing in; without it those tests are skipped. `BATONLANE_TEST_CHROMIUM` names a Chromium you already have. Read the
+comment at the top of [`service.py`](server/batonlane_server/service.py) before changing it: the scheduler depends on those
 locking rules.
 
 Bug reports, questions and corrections to the translations are welcome as
-[issues](https://github.com/tarotw/batonworks/issues) or pull requests.
+[issues](https://github.com/tarotw/batonlane/issues) or pull requests.
 
 ## License
 

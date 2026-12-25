@@ -25,12 +25,12 @@ flowchart TB
     CC["Claude Code"] --> SK
     CX["Codex"] --> SK
     OC["OpenCode"] --> SK
-    SK["batonworks-tickets skill<br/>SKILL.md + batonworks.py"]
+    SK["batonlane-tickets skill<br/>SKILL.md + batonlane.py"]
   end
   subgraph site["Docker 或 Kubernetes"]
-    API["batonworks-server，一份以上<br/>API、排程、dashboard、發送 skill"]
+    API["batonlane-server，一份以上<br/>API、排程、dashboard、發送 skill"]
     DB[("PostgreSQL")]
-    RUN["batonworks-runner<br/>無人值守 worker"]
+    RUN["batonlane-runner<br/>無人值守 worker"]
     API --> DB
     RUN -->|"claim、heartbeat"| API
   end
@@ -42,9 +42,9 @@ flowchart TB
 | 元件 | 負責 | 不負責 |
 |---|---|---|
 | **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行 agent。只有訪談使用者時才會呼叫模型 |
-| **skill**（`skill/batonworks-tickets/`） | 教 agent 流程，並提供指令 | 保存流程狀態。本機只有登入資料和租約 |
+| **skill**（`skill/batonlane-tickets/`） | 教 agent 流程，並提供指令 | 保存流程狀態。本機只有登入資料和租約 |
 | **runner**（`runner/`） | 領 ticket、啟動 agent、續租、按時停止 | 判斷工作內容、代寫交接 |
-| **dashboard**（`server/batonworks_server/web/`） | 人的操作：做決定、回答、查歷史 | 給 agent 使用 |
+| **dashboard**（`server/batonlane_server/web/`） | 人的操作：做決定、回答、查歷史 | 給 agent 使用 |
 
 | 設計決策 | 理由 |
 |---|---|
@@ -133,9 +133,9 @@ worker 具備全部的 `requires`、用到的每個設備都有空位。
 - **收回過期的租約**：鎖住 ticket 後再確認一次才收回。
 - **依排程建立 case**：`external_ref` 是 `schedule:<名稱>:<時間>`，不能重複，所以不管幾份 server 同時嘗試，一次觸發只會建立一個 case。
   停機期間錯過的只補一次。
-- **提醒停滯的步驟**：有步驟在等人接手、核准、審查、回答或重試時，過了 `BATONWORKS_REMIND_HOURS`（預設 24 小時，設 0 關閉）
+- **提醒停滯的步驟**：有步驟在等人接手、核准、審查、回答或重試時，過了 `BATONLANE_REMIND_HOURS`（預設 24 小時，設 0 關閉）
   提醒一次，之後在等待時間達到兩倍、四倍時再提醒。狀態一有變動就重新計時。用 `release --after` 延後的步驟，從可以開始的時間起算。
-  需要設定 `BATONWORKS_WEBHOOK_URL`。
+  需要設定 `BATONLANE_WEBHOOK_URL`。
 - **送出通知**：從 outbox 表取出。可能重複，但不會遺失。
 
 ## workflow 檔案
@@ -170,13 +170,13 @@ steps:
 - `{{name}}` 只做文字代換，沒有運算式。缺少輸入會被拒絕。
 - 重複的 key、不存在的 `needs`、循環相依、不認得的欄位，存檔時就會被拒絕。
 - 每次存檔都是新的草稿版本。case 會一直使用開始時的那一版。
-- `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonworks 只檢查有沒有附上，不檢查內容。
+- `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonlane 只檢查有沒有附上，不檢查內容。
 - 只寫 `reviewer` 沒寫關卡時，視為完成後要審查。跳過這種步驟也要由審核人決定。管理員可以代為處理。
 - 沒有 `if`。在 instructions 寫「遇到 X 就用 rework 退回 Y」，由 agent 判斷，歷史會留下紀錄。
 
 ## HTTP API
 
-路徑都以 `/v1` 開頭，需要 `Authorization: Bearer <token>`。`X-Batonworks-Platform` 選填，只供記錄。
+路徑都以 `/v1` 開頭，需要 `Authorization: Bearer <token>`。`X-Batonlane-Platform` 選填，只供記錄。
 server 的 `/docs` 另有可以互動的說明。
 
 標「lease」的，body 要帶認領時拿到的 `lease`。
@@ -236,16 +236,16 @@ server 的 `/docs` 另有可以互動的說明。
 不用 skill 的 worker，只需要這兩個呼叫：
 
 ```sh
-curl -sX POST $BATONWORKS/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sX POST $BATONLANE/v1/claim -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"capabilities": ["lab"], "ttl": 600, "wait": 20}'
 # {"lease": "…", "ticket": {"id": "T-12", …}, "context": {…}}
-curl -sX POST $BATONWORKS/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sX POST $BATONLANE/v1/tickets/T-12/done -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"lease": "…", "handoff": {"summary": "40 個案例通過 38 個"}}'
 ```
 
 ## 資料庫
 
-schema 在 [`schema.sql`](../../server/batonworks_server/schema.sql)，每次啟動都會套用。
+schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟動都會套用。
 
 | 資料表 | 內容 |
 |---|---|
@@ -268,9 +268,9 @@ schema 在 [`schema.sql`](../../server/batonworks_server/schema.sql)，每次啟
 ## 參考 Paperclip 的觀念
 
 [Paperclip](https://github.com/paperclipai/paperclip)（MIT 授權）是管理 AI agent 團隊的平台。以下觀念來自它的文件，**沒有使用它的程式碼**。
-Batonworks 保留自己的核心，因為要解決的問題比較小：人與人之間交棒，每個人用自己的 agent。
+Batonlane 保留自己的核心，因為要解決的問題比較小：人與人之間交棒，每個人用自己的 agent。
 
-| Paperclip 的觀念 | Batonworks 的做法 |
+| Paperclip 的觀念 | Batonlane 的做法 |
 |---|---|
 | 答應要交的檔案真的附上了，任務才算完成 | `outputs` |
 | 審查的人不能是作者本人 | `reviewer`，可用 `@other` |
@@ -285,7 +285,7 @@ Batonworks 保留自己的核心，因為要解決的問題比較小：人與人
 |---|---|
 | 平台自動啟動、喚醒 agent | 大家用自己的 agent 來領工作。無人值守的步驟已經有 runner |
 | agent 組織圖、聘用 agent、目標階層 | 公司的目錄服務和案件的目標就夠用 |
-| 預算與 token 成本 | agent 在 Batonworks 外面執行，Batonworks 量不到用量 |
+| 預算與 token 成本 | agent 在 Batonlane 外面執行，Batonlane 量不到用量 |
 | 專門監看停滯工作的 agent | 需要一直有模型在跑。提醒人就能解決 |
 | 用運算式語言寫規則 | 寫工作流的人不一定會寫程式 |
 
@@ -304,7 +304,7 @@ Batonworks 保留自己的核心，因為要解決的問題比較小：人與人
 | skill 被竄改 | 只從自己的 server 用 HTTPS 發送 |
 | runner 權限過大 | 以容器為邊界：非 root、沒有 capability、不掛 service account、限制網路 |
 
-Batonworks **不能**保護的部分：
+Batonlane **不能**保護的部分：
 
 - **關卡約束的是流程，不是能力。** 持有 `work` token 的人可以建立沒有關卡的 case。真正危險的動作，要在執行它的系統上控管。
 - **runner 啟動的 agent 讀得到 runner 的 token。**
@@ -316,7 +316,7 @@ Batonworks **不能**保護的部分：
 
 ```sh
 uv sync && uv run playwright install chromium
-BATONWORKS_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
+BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -q
 ```
 
 | 檔案 | 涵蓋範圍 |
