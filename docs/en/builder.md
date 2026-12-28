@@ -9,6 +9,7 @@ anyone can start and hand over in their own agent.
 - [Signing in with LDAP](#signing-in-with-ldap)
 - [The skill catalog](#the-skill-catalog)
 - [The language model](#the-language-model)
+- [Teaching the interviewer](#teaching-the-interviewer)
 - [Trying and testing it without a model](#trying-and-testing-it-without-a-model)
 - [How the interview works](#how-the-interview-works)
 
@@ -130,13 +131,20 @@ BATONLANE_LLM_API_KEY='...'
 | `BATONLANE_LLM_FORMAT` | How to ask for JSON: `json_object` (default), `json_schema`, or `none` if the server refuses both |
 | `BATONLANE_LLM_HEADERS` | More headers as JSON, for a gateway with its own: `{"X-Api-Key": "..."}` |
 | `BATONLANE_LLM_EXTRA` | Added to every request, for example `{"temperature": 0.2}` |
-| `BATONLANE_LLM_TIMEOUT` | Seconds for one answer, default 120 |
-| `BATONLANE_LLM_CONCURRENCY` | Answers at the same time per server, default 4 |
+| `BATONLANE_LLM_TOOLS` | `auto` (default): look things up before asking, if the model can call tools. `off`: never |
+| `BATONLANE_LLM_MAX_CALLS` | Calls to the model for one question, default 8 |
+| `BATONLANE_LLM_TIMEOUT` | Seconds for one call, default 120. A whole question may take five times as long |
+| `BATONLANE_LLM_CONCURRENCY` | People whose question is worked on at the same time, per server, default 16. More wait their turn |
 | `BATONLANE_LLM_MAX_SKILLS` | Skills described in one prompt, default 80. With more, the most related are chosen |
 | `SSL_CERT_FILE` | A company CA: `/certs/company-ca.pem` |
 
-The model is sent the conversation, the draft, and the names and descriptions of skills. It is not sent tickets, files or
-the text of skills. Only the owner of a draft can read its conversation, and it is deleted when the workflow is published.
+**The model should be able to call tools.** Then it reads the skills and the existing workflows before it asks. An
+OpenAI-compatible address alone does not promise that. vLLM, for example, needs `--enable-auto-tool-choice` and
+`--tool-call-parser`. If tools do not work, Batonlane notices, asks without them, and tries again after ten minutes.
+
+The model is sent the conversation, the draft, and the names and descriptions of skills. With tools, it can also read the
+`SKILL.md` of any skill in the catalog and every active workflow. Interviews send no tickets. [Help for workstations](agents.md#batonlanes-own-agent)
+does: the ticket, its case, and attached text files the agent opens. Only the owner of a draft can read its conversation, and it is deleted when the workflow is published.
 
 **Check the model before people use it:**
 
@@ -144,11 +152,32 @@ the text of skills. Only the owner of a draft can read its conversation, and it 
 docker compose exec server python -m batonlane_server.llm_check --show
 ```
 
-It interviews two made-up employees, played by the same model, and compares the workflows with what these employees really
+First it says whether the model can call tools. Then it interviews two made-up employees, played by the same model, and compares the workflows with what these employees really
 do: the right skills in the right order, hand-overs, approvals, and a missing skill. It ends with "Good enough" or not, and
 an exit code. Use it to compare models and after every change of the prompt. `--runs 5` shows how steady a model is, and
 `--file` takes your own employees in the format of
 [`llm_check.yaml`](../../server/batonlane_server/llm_check.yaml).
+
+## Teaching the interviewer
+
+How to ask is written down in guides: folders with a `SKILL.md`, like any other skill. The model sees their names and
+descriptions, and opens one when it needs it. Built in are `vague-steps`, `hand-over`, `gates-and-rework` and
+`change-a-workflow`, in [`guides/`](../../server/batonlane_server/guides/interview).
+
+Add your own without changing the code. Compose mounts `./guides`, or the folder in `BATONLANE_GUIDES_PATH`. Elsewhere,
+mount a folder and set `BATONLANE_GUIDES_DIR` to it.
+
+```text
+interview/                    # for the interviews on the page
+  lab-booking/SKILL.md        # new: what to ask when a step needs the lab
+  hand-over/SKILL.md          # has the name of a built-in guide, so it replaces that one
+workstation/                  # for questions from agents, see agents.md
+  bench-errors/SKILL.md       # new: what the bench's error codes mean
+```
+
+Changes count from the next question on. Guides are instructions to the interviewer, so only administrators should be able
+to write there. The skills that departments contribute belong in the [catalog](#the-skill-catalog); to the interviewer, those are
+information, not instructions. Scripts in a guide are not run.
 
 ## Trying and testing it without a model
 
@@ -182,6 +211,10 @@ sequenceDiagram
   P->>A: answer
   A->>A: work out what is still open
   A->>M: rules, skills, draft, open points, conversation
+  loop as long as it needs to know something
+    M->>A: read a skill, search skills, read workflows, open a guide
+    A-->>M: the text
+  end
   M-->>A: a question, options, and small changes
   A->>A: check every change against the catalog and the graph
   alt a change does not fit
@@ -192,11 +225,16 @@ sequenceDiagram
 
 - **Batonlane decides what is still open, not the model.** So a weak model can ask clumsily, but it cannot forget to ask who
   takes a step, or declare a half-finished workflow complete.
+- **The agent can only read.** It has no shell, no files and no network, and never runs a skill. People run the skills in
+  their own agent. The page shows what it looked at for each question.
 - **The model never writes the workflow.** It proposes changes. One that names a skill that does not exist, or makes a
   circle, is refused.
 - **Every turn sends the whole state.** Nothing depends on the model's memory, so any server and any model can continue.
 - **An answer runs in the background.** Closing the page or a slow model loses nothing, and edits made meanwhile are kept.
 
 The code is in [`grill.py`](../../server/batonlane_server/grill.py) (questions, prompt and checks),
-[`llm.py`](../../server/batonlane_server/llm.py) (the one HTTP call) and
+[`interviewer.py`](../../server/batonlane_server/interviewer.py) (the interviewer's tools),
+[`agent.py`](../../server/batonlane_server/agent.py) (the agent itself, with
+[Pydantic AI](https://github.com/pydantic/pydantic-ai)), [`llm.py`](../../server/batonlane_server/llm.py) (the call without
+tools) and
 [`directory.py`](../../server/batonlane_server/directory.py) (LDAP).

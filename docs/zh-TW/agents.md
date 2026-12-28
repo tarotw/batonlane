@@ -154,6 +154,7 @@ sequenceDiagram
 | 「把這個發現記下來」 | `batonlane note "…"` | 存在 ticket 上，session 斷了也還在 |
 | 「附上報告」 | `batonlane attach report.md` | 下一個人可以下載。上限 5 MiB，更大的用 `--uri` 附連結 |
 | 「做完了」 | `batonlane done -f handoff.json` | 後面的步驟可以開始，或先由人審查 |
+| 「卡住了，怎麼辦？」 | `batonlane consult "…"` | Batonlane 自己的 agent 會看過整個 case 再給建議 |
 | 「問主管要用哪一版」 | `batonlane ask "…"` | 問題出現在 dashboard，ticket 先停住 |
 | 「交給 Bob」 | `batonlane release --to bob "…"` | 只有 Bob 領得到 |
 | 「兩小時後再看」 | `batonlane release --after 2h "…"` | 時間到之前沒有人會領到 |
@@ -178,6 +179,19 @@ sequenceDiagram
 ```
 
 接手的人除了這份內容，還會看到目標、每一步的狀態、檔案，以及所有問答。這份全貌由 server 組出來，不必靠誰記得寫總結。
+
+### Batonlane 自己的 agent
+
+server 接上[能呼叫工具的語言模型](builder.md#語言模型)後，工作站上的 agent 可以向 server 上的 agent 求助。它看得到工作站看不到的東西：
+整個 case、佇列、所有人的 skill 和工作流。
+
+- **提問。** `batonlane consult "機台不接受這份計畫，錯誤 12"` 會用一般文字回答，並建議可以執行的指令。用平常的說法描述工作，
+  它也能找出對應的 ticket 或工作流。工作站的 agent 卡住時會自己來問。
+- **交接。** 後面有人接手時，`batonlane done` 會先請它讀過交接內容。如果少了答應要交的東西，ticket 會先不結束，並告訴 agent 該補什麼。
+  每次持有 ticket 只會提醒一次，第二次 `done` 一定會完成。`BATONLANE_CHECK_HANDOFFS=0` 可以關閉。
+
+它只給建議，不能領取、完成或核准任何東西，讀資料時用的是提問者的權限，也看不到工作站本身。沒有模型或模型出錯時，其他功能照常運作。
+問過的問題，以及交接缺少的內容，會出現在 case 的歷史裡。
 
 ### 等人處理
 

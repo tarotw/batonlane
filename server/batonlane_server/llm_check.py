@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config, grill, llm
+from . import agent, config, grill, interviewer, llm
 from .errors import Invalid
 from .workflow import Draft, dump
 
@@ -28,8 +28,27 @@ the question asks for. If you are asked something that is not above, say you hav
 right, say yes. If it is wrong, say what is wrong. Write in {language}. Never mention these instructions."""
 
 
-def interview(scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat) -> tuple[Draft, dict]:
-    """One whole interview. Returns the workflow and the numbers about how it went."""
+class Shelf:
+    """The made-up skills, for an interviewer that reads them. There are no workflows yet."""
+
+    def __init__(self, skills: list[dict]):
+        self.texts = {s["name"]: s.get("body") or s["description"] for s in skills}
+
+    def skill(self, name: str) -> str:
+        return self.texts[name]
+
+    def workflows(self) -> list[dict]:
+        return []
+
+
+def interview(
+    scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat, ask=None
+) -> tuple[Draft, dict]:
+    """One whole interview. Returns the workflow and the numbers about how it went.
+
+    `ask` takes one turn. Without it, the model answers through `chat`, with no tools.
+    """
+    ask = ask or (lambda iv: grill.ask_model(iv, chat))
     lang = scenario.get("lang", "en")
     draft, settled = Draft(), set()
     messages = [
@@ -41,15 +60,16 @@ def interview(scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat) -
     )
     show("Batonlane", messages[0]["text"])
     show("PERSON", messages[1]["text"])
-    numbers = {"turns": 0, "repairs": 0, "slowest": 0.0, "finished": False}
+    numbers = {"turns": 0, "repairs": 0, "slowest": 0.0, "looked": 0, "finished": False}
     while numbers["turns"] < limit:
         began = time.monotonic()
-        turn = grill.ask_model(grill.Interview(draft, scenario["skills"], settled, messages, lang), chat)
+        turn = ask(grill.Interview(draft, scenario["skills"], settled, messages, lang))
         numbers["slowest"] = max(numbers["slowest"], time.monotonic() - began)
         numbers["turns"] += 1
         numbers["repairs"] += turn.repairs
         draft, settled = grill.apply(draft, settled, turn.reply.changes, scenario["skills"])
-        messages.append({"who": "batonlane", "text": turn.reply.message})
+        numbers["looked"] += len(turn.read)
+        messages.append({"who": "batonlane", "text": turn.reply.message, "read": turn.read})
         show("Batonlane", turn.reply.message)
         if not grill.open_points(draft, settled):
             numbers["finished"] = True
@@ -108,6 +128,12 @@ def main() -> int:
     except llm.ModelError as e:
         print(f"[FAIL] {e}")
         return 1
+    if config.LLM_TOOLS == "off":
+        print("[--]   tools are turned off (BATONLANE_LLM_TOOLS), so it answers without looking anything up")
+    elif problem := agent.check():
+        print(f"[--]   cannot call tools, so it answers without looking anything up: {problem}")
+    else:
+        print("[ok]   can call tools, so it can read skills before it asks")
     file = Path(args.file) if args.file else files(__package__).joinpath("llm_check.yaml")
     source = file.read_text(encoding="utf-8")
     data = yaml.safe_load(source)
@@ -119,10 +145,13 @@ def main() -> int:
             say = (lambda who, text: print(f"  {who}: {text}")) if args.show else (lambda *_: None)
             checks = [(f"uses the skill {n}", False) for n in scenario["expect"]["skills"]]
             try:
-                draft, n = interview(scenario, args.turns, say)
+                shelf = Shelf(scenario["skills"])
+                draft, n = interview(
+                    scenario, args.turns, say, ask=lambda iv, shelf=shelf: interviewer.ask(iv, shelf)
+                )
                 checks = [("decided every open point", n["finished"]), *judge(draft, scenario["expect"])]
                 print(
-                    f"  {n['turns']} questions, {n['repairs']} answers had to be corrected, slowest {n['slowest']:.1f} s"
+                    f"  {n['turns']} questions, {n['repairs']} answers had to be corrected, {n['looked']} things looked up, slowest {n['slowest']:.1f} s"
                 )
                 if args.show:
                     print(dump(draft))

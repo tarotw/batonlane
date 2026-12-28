@@ -8,6 +8,7 @@
 - [用 LDAP 登入](#用-ldap-登入)
 - [Skill 目錄](#skill-目錄)
 - [語言模型](#語言模型)
+- [教訪談者怎麼問](#教訪談者怎麼問)
 - [沒有模型時怎麼試用和測試](#沒有模型時怎麼試用和測試)
 - [訪談的運作方式](#訪談的運作方式)
 
@@ -126,12 +127,20 @@ BATONLANE_LLM_API_KEY='...'
 | `BATONLANE_LLM_FORMAT` | 要求 JSON 的方式：`json_object`（預設）、`json_schema`，兩者都不支援時用 `none` |
 | `BATONLANE_LLM_HEADERS` | 額外的 header，JSON 格式，給有自訂驗證的 gateway：`{"X-Api-Key": "..."}` |
 | `BATONLANE_LLM_EXTRA` | 加到每個請求裡，例如 `{"temperature": 0.2}` |
-| `BATONLANE_LLM_TIMEOUT` | 單次回答的秒數上限，預設 120 |
-| `BATONLANE_LLM_CONCURRENCY` | 每台 server 同時處理的回答數，預設 4 |
+| `BATONLANE_LLM_TOOLS` | `auto`（預設）：模型能呼叫工具時，先查資料再發問。`off`：不使用工具 |
+| `BATONLANE_LLM_MAX_CALLS` | 每個問題最多呼叫模型幾次，預設 8 |
+| `BATONLANE_LLM_TIMEOUT` | 單次呼叫的秒數上限，預設 120。一整個問題最多可能花五倍時間 |
+| `BATONLANE_LLM_CONCURRENCY` | 每台 server 同時處理幾個人的問題，預設 16，超過的會排隊 |
 | `BATONLANE_LLM_MAX_SKILLS` | 一次 prompt 介紹幾個 skill，預設 80。超過時挑最相關的 |
 | `SSL_CERT_FILE` | 公司 CA：`/certs/company-ca.pem` |
 
-送給模型的有：對話、草稿，以及 skill 的名稱和描述。不會送出 ticket、檔案或 skill 的內文。草稿的對話只有本人看得到，
+**模型最好支援 tool calling。** 這樣它會先讀 skill 和現有的工作流，再決定要問什麼。只有 OpenAI 相容的網址不代表支援，
+例如 vLLM 要開 `--enable-auto-tool-choice` 和 `--tool-call-parser`。工具不能用時，Batonlane 會自己發現，改成不用工具發問，
+十分鐘後再試一次。
+
+送給模型的有：對話、草稿，以及 skill 的名稱和描述。能用工具時，它還可以讀目錄裡任何 skill 的 `SKILL.md`，以及所有啟用中的
+工作流。訪談不會送出 ticket。[協助工作站](agents.md#batonlane-自己的-agent)時則會送出那張
+ticket、它的 case，以及 agent 打開的文字附件。草稿的對話只有本人看得到，
 發布後就會刪除。
 
 **開放給大家用之前，先檢查模型：**
@@ -140,10 +149,30 @@ BATONLANE_LLM_API_KEY='...'
 docker compose exec server python -m batonlane_server.llm_check --show
 ```
 
-它會訪談兩位虛構的員工（由同一個模型扮演），再把得到的工作流和員工實際的做法比對：skill 是否正確、順序、交棒、核准，
+它會先說明模型能不能呼叫工具，再訪談兩位虛構的員工（由同一個模型扮演），再把得到的工作流和員工實際的做法比對：skill 是否正確、順序、交棒、核准，
 以及缺少的 skill。最後顯示是否合格（Good enough），並以 exit code 表示。適合用來比較不同模型，或在每次修改 prompt 後執行。
 `--runs 5` 可以看出模型穩不穩定，`--file` 可以換成你自己的員工情境，格式見
 [`llm_check.yaml`](../../server/batonlane_server/llm_check.yaml)。
+
+## 教訪談者怎麼問
+
+提問的方法寫在訪談指南裡，格式和一般 skill 一樣，是含有 `SKILL.md` 的資料夾。模型平常只看到名稱和描述，需要時才打開全文。
+內建的有 `vague-steps`、`hand-over`、`gates-and-rework` 和 `change-a-workflow`，放在
+[`guides/`](../../server/batonlane_server/guides/interview)。
+
+不用改程式就能擴充。Compose 會掛載 `./guides`，或 `BATONLANE_GUIDES_PATH` 指定的資料夾；其他環境請自行掛載，
+再把 `BATONLANE_GUIDES_DIR` 指向它。
+
+```text
+interview/                    # 網頁上的訪談用
+  lab-booking/SKILL.md        # 新增：步驟需要實驗室時該問什麼
+  hand-over/SKILL.md          # 和內建的同名，所以會取代內建的
+workstation/                  # 回答工作站的提問用，見 agents.md
+  bench-errors/SKILL.md       # 新增：機台錯誤碼的意思
+```
+
+修改後從下一個問題開始生效。指南是給訪談者的指示，所以只應該讓管理者寫入。各部門貢獻的 skill 請放在
+[Skill 目錄](#skill-目錄)，對訪談者來說那些是參考資料，不是指示。指南裡的腳本不會執行。
 
 ## 沒有模型時怎麼試用和測試
 
@@ -177,6 +206,10 @@ sequenceDiagram
   P->>A: 回答
   A->>A: 算出還有哪些事沒決定
   A->>M: 規則、skill、草稿、未決定的事、對話
+  loop 還有事情需要查
+    M->>A: 讀 skill、搜尋 skill、讀工作流、打開指南
+    A-->>M: 內容
+  end
   M-->>A: 一個問題、選項，以及小幅修改
   A->>A: 逐項比對目錄和步驟關係
   alt 有修改不合理
@@ -186,10 +219,13 @@ sequenceDiagram
 ```
 
 - **還缺什麼由 Batonlane 判斷，不是模型。** 所以比較弱的模型頂多問得生硬，不會漏問某一步由誰做，也不能把半成品說成完成。
+- **agent 只能讀。** 沒有 shell、檔案和網路，也不會執行 skill。skill 由使用者在自己的 agent 裡執行。頁面會列出每個問題查閱了什麼。
 - **模型不會直接寫工作流。** 它只能提出修改。用了不存在的 skill，或讓步驟形成循環，都會被拒絕。
 - **每一輪都送出完整狀態。** 不依賴模型的記憶，所以換 server 或換模型都能接著問。
 - **回答在背景執行。** 關掉頁面或模型很慢都不會遺失，期間的手動修改也會保留。
 
 程式碼在 [`grill.py`](../../server/batonlane_server/grill.py)（問題、prompt 與檢查）、
-[`llm.py`](../../server/batonlane_server/llm.py)（唯一的一次 HTTP 呼叫）和
+[`interviewer.py`](../../server/batonlane_server/interviewer.py)（訪談者的工具）、
+[`agent.py`](../../server/batonlane_server/agent.py)（agent 本身，使用
+[Pydantic AI](https://github.com/pydantic/pydantic-ai)）、[`llm.py`](../../server/batonlane_server/llm.py)（不用工具時的呼叫）和
 [`directory.py`](../../server/batonlane_server/directory.py)（LDAP）。

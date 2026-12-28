@@ -166,7 +166,11 @@ def company(api, ldap_server, monkeypatch):
 
 @pytest.fixture
 def model(monkeypatch):
-    """model.answers: each a dict (sent as JSON), a text, an HTTP status, or a function of the request body."""
+    """model.answers: each a dict (sent as JSON), a text, an HTTP status, or a function of the request body.
+
+    A list is a turn in which the model calls tools: [("read_skill", {"name": "x"}), ...]. This model is not
+    offered any; `tool_model` is.
+    """
     from batonlane_server import config
 
     class Handler(BaseHTTPRequestHandler):
@@ -175,13 +179,29 @@ def model(monkeypatch):
             self.server.asked.append((self.path, dict(self.headers), body))
             answer = self.server.answers.pop(0)
             answer = answer(body) if callable(answer) else answer
-            status = answer if isinstance(answer, int) else 200
-            text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
-            data = json.dumps(
-                {"choices": [{"message": {"content": text}}]} if status == 200 else {"error": "busy"}
-            )
+            status, error = answer if isinstance(answer, tuple) else (answer, "busy")
+            status = status if isinstance(status, int) else 200
+            if isinstance(answer, list):
+                calls = [
+                    {"id": uuid.uuid4().hex, "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
+                    for n, a in answer
+                ]  # fmt: skip
+                message = {"role": "assistant", "content": None, "tool_calls": calls}
+            else:
+                text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+                message = {"role": "assistant", "content": text}
+            choice = {"index": 0, "message": message, "finish_reason": "stop"}
+            good = {
+                "id": "x",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "fake",
+                "choices": [choice],
+            }
+            data = json.dumps(good if status == 200 else {"error": error})
             try:
                 self.send_response(status)
+                self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(data.encode())
             except OSError:
@@ -195,5 +215,16 @@ def model(monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(config, "LLM_URL", f"http://127.0.0.1:{server.server_port}/v1")
     monkeypatch.setattr(config, "LLM_MODEL", "fake")
+    monkeypatch.setattr(config, "LLM_TOOLS", "off")
     yield server
     server.shutdown()
+
+
+@pytest.fixture
+def tool_model(model, monkeypatch):
+    """The same model, offered tools."""
+    from batonlane_server import agent, config
+
+    monkeypatch.setattr(config, "LLM_TOOLS", "auto")
+    monkeypatch.setattr(agent, "_no_tools_until", 0.0)
+    return model

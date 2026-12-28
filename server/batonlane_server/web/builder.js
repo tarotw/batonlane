@@ -11,7 +11,7 @@ const BUILDER_ZH = {
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
   "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
-  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
+  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "The last answer was interrupted.": "上一次回答中斷了。",
@@ -223,7 +223,8 @@ function drawChat() {
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } });
   const again = (label, mode) => h("button", { type: "button", onclick: () => send("/again", { mode }) }, t(label));
   const log = h("div", { class: "talk", role: "log" },
-    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text))),
+    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text),
+      m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
     d.thinking && h("p", { class: "soft thinking" }, t("Thinking…")));
   document.getElementById("chat").replaceChildren(
     h("div", { class: "bar-top" }, t("Interview")),
