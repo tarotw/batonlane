@@ -139,9 +139,9 @@ def test_other_failures_are_shown_and_not_mistaken_for_missing_tools(tool_model,
 
 def test_a_company_adds_and_replaces_guides(tool_model, monkeypatch, tmp_path):
     for name, text in {"hand-over": "OUR WAY", "lab-rules": "Ask for the slot"}.items():
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "SKILL.md").write_text(skill_md(name, f"About {name}") + text)
-    monkeypatch.setattr(config, "INTERVIEW_DIR", str(tmp_path))
+        (tmp_path / "interview" / name).mkdir(parents=True)
+        (tmp_path / "interview" / name / "SKILL.md").write_text(skill_md(name, f"About {name}") + text)
+    monkeypatch.setattr(config, "GUIDES_DIR", str(tmp_path))
     tool_model.answers = [
         [("load_capability", {"id": "hand-over"}), ("load_capability", {"id": "lab-rules"})],
         reply(),
@@ -155,7 +155,7 @@ def test_a_company_adds_and_replaces_guides(tool_model, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("folder_is_there", [True, False])
 def test_no_guides_of_your_own_is_fine(tool_model, monkeypatch, tmp_path, folder_is_there):
-    monkeypatch.setattr(config, "INTERVIEW_DIR", str(tmp_path if folder_is_there else tmp_path / "none"))
+    monkeypatch.setattr(config, "GUIDES_DIR", str(tmp_path if folder_is_there else tmp_path / "none"))
     tool_model.answers = [reply()]
     interviewer.ask(interview(), Shelf())
     assert "hand-over" in json.dumps(tool_model.asked[0][2]["messages"])

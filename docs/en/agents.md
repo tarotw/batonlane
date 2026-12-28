@@ -160,6 +160,7 @@ You talk to your agent as usual. It runs the commands. (`batonlane` stands for `
 | "Save that finding" | `batonlane note "…"` | Kept on the ticket, even if this session is lost |
 | "Attach the report" | `batonlane attach report.md` | The next worker can fetch it. Up to 5 MiB; use `--uri` for more |
 | "It's finished" | `batonlane done -f handoff.json` | Later steps are released, or a person reviews it first |
+| "I am stuck, what now?" | `batonlane consult "…"` | Batonlane's own agent looks at the whole case and gives advice |
 | "Ask the lead which build" | `batonlane ask "…"` | The question appears on the dashboard. The ticket waits |
 | "Hand it to Bob" | `batonlane release --to bob "…"` | Only Bob can take it |
 | "Check again in two hours" | `batonlane release --after 2h "…"` | Nobody gets it before then |
@@ -185,6 +186,21 @@ A good handoff lets someone continue without asking you. The agent writes it, an
 
 The next worker gets this together with the goal, the state of every step, the files, and all questions with their
 answers. The server builds that overview, so it does not depend on anyone remembering to write it.
+
+### Batonlane's own agent
+
+If the server has a [language model that can call tools](builder.md#the-language-model), agents on workstations get help from an
+agent on the server. It sees what they cannot: the whole case, the queue, everyone's skills and workflows.
+
+- **Questions.** `batonlane consult "the bench refuses the plan, error 12"` answers in plain words and proposes commands. It
+  also finds the right ticket or workflow for work described in everyday words. An agent asks by itself when it is stuck.
+- **Handoffs.** When someone continues after a step, `batonlane done` first has the handoff read. If the next person would miss
+  something that was promised, the ticket stays open and the agent hears what to add. This happens once per ticket and holder; the
+  second `done` always finishes. `BATONLANE_CHECK_HANDOFFS=0` turns it off.
+
+It only advises. It cannot take, finish or approve anything, and it reads with the rights of whoever asks. It cannot see the
+workstation. Without a model, or when the model fails, everything else works as before. Questions, and what was missing in a
+handoff, appear in the history of the case.
 
 ### Waiting for a person
 

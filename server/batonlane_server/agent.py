@@ -1,7 +1,7 @@
 """Batonlane's own agent: a model that may look things up with tools before it answers.
 
 This part knows nothing about interviews. It takes instructions, tools, guides (SKILL.md files that the model
-opens when it needs them) and the form of the answer. `interviewer` is its first use.
+opens when it needs them) and the form of the answer. `interviewer` and `helper` are its uses.
 
 Nothing is kept between two runs, so any server can take the next one, for any person.
 """
@@ -12,6 +12,7 @@ import os
 import ssl
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,8 @@ from .errors import Invalid
 
 log = logging.getLogger("batonlane")
 FORGET_SECONDS = 600
+MAX_TEXT = 12_000  # characters of one text that a tool gives to the model
+pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="model")  # everyone's turns share it
 # What any OpenAI-compatible server understands. Chat templates of open models often refuse a system message that
 # is not the one at the start, and some servers refuse `strict`.
 PLAIN = OpenAIModelProfile(
@@ -64,6 +67,16 @@ class Result:
 
 def usable() -> bool:
     return llm.configured() and config.LLM_TOOLS != "off" and time.monotonic() >= _no_tools_until
+
+
+def guides(kind: str) -> list[Path]:
+    """The folders with guides of one kind. What a company adds comes first, so it may replace a built-in one."""
+    own = [Path(config.GUIDES_DIR) / kind] if config.GUIDES_DIR else []
+    return [*own, Path(__file__).parent / "guides" / kind]
+
+
+def clip(text: str) -> str:
+    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n(the rest is left out)"
 
 
 def seconds() -> float:

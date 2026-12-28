@@ -143,7 +143,8 @@ OpenAI-compatible address alone does not promise that. vLLM, for example, needs 
 `--tool-call-parser`. If tools do not work, Batonlane notices, asks without them, and tries again after ten minutes.
 
 The model is sent the conversation, the draft, and the names and descriptions of skills. With tools, it can also read the
-`SKILL.md` of any skill in the catalog and every active workflow. It is not sent tickets, or a skill's other files. Only the owner of a draft can read its conversation, and it is deleted when the workflow is published.
+`SKILL.md` of any skill in the catalog and every active workflow. Interviews send no tickets. [Help for workstations](agents.md#batonlanes-own-agent)
+does: the ticket, its case, and attached text files the agent opens. Only the owner of a draft can read its conversation, and it is deleted when the workflow is published.
 
 **Check the model before people use it:**
 
@@ -161,15 +162,17 @@ an exit code. Use it to compare models and after every change of the prompt. `--
 
 How to ask is written down in guides: folders with a `SKILL.md`, like any other skill. The model sees their names and
 descriptions, and opens one when it needs it. Built in are `vague-steps`, `hand-over`, `gates-and-rework` and
-`change-a-workflow`, in [`guides/`](../../server/batonlane_server/guides).
+`change-a-workflow`, in [`guides/`](../../server/batonlane_server/guides/interview).
 
-Add your own without changing the code. Compose mounts `./interview`, or the folder in `BATONLANE_INTERVIEW_PATH`. Elsewhere,
-mount a folder and set `BATONLANE_INTERVIEW_DIR` to it.
+Add your own without changing the code. Compose mounts `./guides`, or the folder in `BATONLANE_GUIDES_PATH`. Elsewhere,
+mount a folder and set `BATONLANE_GUIDES_DIR` to it.
 
 ```text
-interview/
-  lab-booking/SKILL.md      # new: what to ask when a step needs the lab
-  hand-over/SKILL.md        # has the name of a built-in guide, so it replaces that one
+interview/                    # for the interviews on the page
+  lab-booking/SKILL.md        # new: what to ask when a step needs the lab
+  hand-over/SKILL.md          # has the name of a built-in guide, so it replaces that one
+workstation/                  # for questions from agents, see agents.md
+  bench-errors/SKILL.md       # new: what the bench's error codes mean
 ```
 
 Changes count from the next question on. Guides are instructions to the interviewer, so only administrators should be able

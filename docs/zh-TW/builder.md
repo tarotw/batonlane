@@ -139,7 +139,8 @@ BATONLANE_LLM_API_KEY='...'
 十分鐘後再試一次。
 
 送給模型的有：對話、草稿，以及 skill 的名稱和描述。能用工具時，它還可以讀目錄裡任何 skill 的 `SKILL.md`，以及所有啟用中的
-工作流。不會送出 ticket，也不會送出 skill 的其他檔案。草稿的對話只有本人看得到，
+工作流。訪談不會送出 ticket。[協助工作站](agents.md#batonlane-自己的-agent)時則會送出那張
+ticket、它的 case，以及 agent 打開的文字附件。草稿的對話只有本人看得到，
 發布後就會刪除。
 
 **開放給大家用之前，先檢查模型：**
@@ -157,15 +158,17 @@ docker compose exec server python -m batonlane_server.llm_check --show
 
 提問的方法寫在訪談指南裡，格式和一般 skill 一樣，是含有 `SKILL.md` 的資料夾。模型平常只看到名稱和描述，需要時才打開全文。
 內建的有 `vague-steps`、`hand-over`、`gates-and-rework` 和 `change-a-workflow`，放在
-[`guides/`](../../server/batonlane_server/guides)。
+[`guides/`](../../server/batonlane_server/guides/interview)。
 
-不用改程式就能擴充。Compose 會掛載 `./interview`，或 `BATONLANE_INTERVIEW_PATH` 指定的資料夾；其他環境請自行掛載，
-再把 `BATONLANE_INTERVIEW_DIR` 指向它。
+不用改程式就能擴充。Compose 會掛載 `./guides`，或 `BATONLANE_GUIDES_PATH` 指定的資料夾；其他環境請自行掛載，
+再把 `BATONLANE_GUIDES_DIR` 指向它。
 
 ```text
-interview/
-  lab-booking/SKILL.md      # 新增：步驟需要實驗室時該問什麼
-  hand-over/SKILL.md        # 和內建的同名，所以會取代內建的
+interview/                    # 網頁上的訪談用
+  lab-booking/SKILL.md        # 新增：步驟需要實驗室時該問什麼
+  hand-over/SKILL.md          # 和內建的同名，所以會取代內建的
+workstation/                  # 回答工作站的提問用，見 agents.md
+  bench-errors/SKILL.md       # 新增：機台錯誤碼的意思
 ```
 
 修改後從下一個問題開始生效。指南是給訪談者的指示，所以只應該讓管理者寫入。各部門貢獻的 skill 請放在

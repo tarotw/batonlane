@@ -42,7 +42,7 @@ flowchart TB
 
 | 元件 | 負責 | 不負責 |
 |---|---|---|
-| **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行使用者的 agent 或 skill。server 自己的 agent 只能讀，而且只用來訪談 |
+| **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行使用者的 agent 或 skill。server 自己的 agent 只能讀，而且只給建議 |
 | **skill**（`skill/batonlane-tickets/`） | 教 agent 流程，並提供指令 | 保存流程狀態。本機只有登入資料和租約 |
 | **runner**（`runner/`） | 領 ticket、啟動 agent、續租、按時停止 | 判斷工作內容、代寫交接 |
 | **dashboard**（`server/batonlane_server/web/`） | 人的操作：做決定、回答、查歷史 | 給 agent 使用 |
@@ -220,6 +220,8 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /skills`、`GET /skills/{name}`、`GET /skills/{name}/files` | 任何 | 目錄（含缺口與問題）；單一 skill；整個資料夾的 tar.gz |
 | `POST /skills`、`DELETE /skills/{name}` | work | `body`：一份 SKILL.md |
 | `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409 |
+| `POST /consults`、`GET /consults/{id}?wait=` | work，限本人 | `text`、`ticket`：向 server 的 agent 提問；取得答案，最多等 25 秒 |
+| `POST /tickets/{id}/check` | 持有者 | `lease`、`handoff`：在 `done` 之前先讀過。結果從 `/consults/{id}` 取得，沒有 `id` 代表不用等 |
 | `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布 |
 
 不需登入：`/healthz`、`/readyz`、`/metrics`、`/`（dashboard）、`/install.py`、`/skill.tar.gz`、`/docs`。
@@ -259,6 +261,7 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | `suggestions` | 執行過工作流的人提出的改善建議 |
 | `designs` | 未完成的工作流和對話，發布後刪除 |
 | `device_logins`、`login_failures` | 等待確認的 agent；最近一天的密碼錯誤紀錄 |
+| `consults` | 向 server 的 agent 提出的問題和答案，保留 30 天 |
 | `outbox` | 還沒送出的通知 |
 
 ## dashboard
@@ -269,12 +272,18 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 ## server 自己的 agent
 
 `agent.py` 負責讓模型搭配工具、指南（需要時才打開的 `SKILL.md`）工作，並檢查它的回答。它不知道什麼是訪談，兩次執行之間也不保留任何東西：
-狀態都在 PostgreSQL，所以能同時服務很多人，server 也可以有好幾台。`interviewer.py` 是第一個用途。
+狀態都在 PostgreSQL，所以能同時服務很多人，server 也可以有好幾台。目前有兩個用途：
 
-**還沒做：協助工作站上的 agent。** 目前 ticket 指令只依固定規則處理。之後可以用同一個 `agent.run` 判斷規則判斷不了的事，例如：
-交接內容是否真的包含下一步需要的東西、agent 卡住時可以試什麼、用一般說法描述的需求對應到哪一張 ticket。做法是在
-`interviewer.py` 旁邊加一個檔案，有自己的唯讀工具和回答格式。有一條界線應該保留：agent 只提供建議，認領、租約、關卡和狀態仍由上面的規則決定。
-這樣模型變慢、答錯或連不上時，交棒都不會中斷。
+| 檔案 | 做什麼 | 能改什麼 |
+|---|---|---|
+| `interviewer.py` | 訪談使用者怎麼做事 | 草稿，而且要先通過 `grill.apply` 的檢查 |
+| `helper.py` | 回答 `consult`，並在 `done` 之前讀過交接內容 | 都不能改 |
+
+**agent 給建議，上面的規則做決定。** 認領、租約、關卡和狀態不會等模型，也不會聽模型的。檢查交接時，client 最多等 60 秒，之後就直接完成步驟。
+指令也不是模型寫的：它只選動作和對象，server 依目前的狀態檢查過，才組出指令。
+
+答案保留 30 天，只有提問的人看得到。case 的歷史只顯示問題，不顯示答案，因為答案可能引用了其他人看不到的 project。
+交接檢查只會讀該 case 所屬的 project。
 
 ## 參考 Paperclip 的觀念
 
@@ -312,6 +321,7 @@ Batonlane 保留自己的核心，因為要解決的問題比較小：人與人�
 | 登入狀態被盜用 | cookie 設為 HttpOnly 和 SameSite=Strict，修改資料還需要其他網站送不出來的 header |
 | agent 冒用使用者登入 | 只有輸入密碼才能登入。agent 只拿到 `work` token，不能確認其他 agent，也不能發布 |
 | 訪談內容或 skill 藏了惡意文字 | 訪談者的工具只能讀，讀的也是登入者本來就看得到的內容。除此之外只能對草稿提出修改，由人看過才發布 |
+| 協助工作站的 agent 讀到惡意文字 | 它沒有任何能修改東西的工具，讀資料時用提問者的權限。建議的指令都經過檢查和跳脫。建議仍可能有錯，所以 skill 要求工作站的 agent 自行核對 |
 | skill 被竄改 | 只從自己的 server 用 HTTPS 發送 |
 | runner 權限過大 | 以容器為邊界：非 root、沒有 capability、不掛 service account、限制網路 |
 
@@ -337,6 +347,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | 用真的 OpenLDAP 登入、TLS、群組、連接 agent |
 | `tests/test_grill.py` | 訪談、prompt 與檢查，不需要 server 和資料庫 |
 | `tests/test_interviewer.py` | agent 的工具、指南、上限、沒有工具時的退路、30 人同時訪談 |
+| `tests/test_helper.py` | 協助工作站：權限、建議的檢查、交接、沒有模型時照常運作 |
 | `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
 | `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |

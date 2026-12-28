@@ -42,7 +42,7 @@ flowchart TB
 
 | Part | Does | Does not |
 |---|---|---|
-| **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run people's agents or skills. Its own agent only reads, and only interviews people |
+| **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run people's agents or skills. Its own agent only reads, and gives advice |
 | **Skill** (`skill/batonlane-tickets/`) | Teaches the agent the process and gives it a client | Keep process state. Locally there is only the login and the leases |
 | **Runner** (`runner/`) | Takes a ticket, starts an agent, renews the lease, stops it in time | Judge the work or write the handoff |
 | **Dashboard** (`server/batonlane_server/web/`) | What people do: decide, answer, look back | Serve agents |
@@ -231,6 +231,8 @@ The server also publishes an interactive description at `/docs`.
 | `GET /skills`, `GET /skills/{name}`, `GET /skills/{name}/files` | any | The catalog with gaps and problems; one skill; its folder as tar.gz |
 | `POST /skills`, `DELETE /skills/{name}` | work | `body`: a SKILL.md |
 | `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old |
+| `POST /consults`, `GET /consults/{id}?wait=` | work, own | `text`, `ticket`: a question to the server's agent; the answer, waiting up to 25 seconds |
+| `POST /tickets/{id}/check` | holder | `lease`, `handoff`: have it read before `done`. The answer comes from `/consults/{id}`; no `id` means nothing to wait for |
 | `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish |
 
 Without a login: `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
@@ -270,6 +272,7 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `suggestions` | What people who ran a workflow would change about it |
 | `designs` | Unfinished workflows with their conversation. Deleted when published |
 | `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
+| `consults` | Questions to the server's agent and its answers, for 30 days |
 | `outbox` | Notifications that have not been delivered |
 
 ## Dashboard
@@ -281,13 +284,19 @@ seconds, but not while you are writing. English or Traditional Chinese follows t
 
 `agent.py` runs a model with tools, guides (`SKILL.md` files opened on demand) and a checked answer. It knows nothing about
 interviews, and keeps nothing between two runs: the state is in PostgreSQL, so many people can be served by any number of
-servers. `interviewer.py` is its first use.
+servers. It has two uses:
 
-**Not built yet: helping agents on workstations.** Today the ticket commands follow fixed rules only. The same `agent.run`
-can later judge what rules cannot: whether a handoff really contains what the next step needs, what to try when an agent is
-stuck, or which waiting ticket fits a request in plain words. It takes a new file next to `interviewer.py`, with its own
-read-only tools and its own form of answer. One boundary should stay: the agent advises, and the rules above still decide
-about claims, leases, gates and states. So a slow, wrong or missing model never stops the relay.
+| File | Does | May change |
+|---|---|---|
+| `interviewer.py` | Interviews people about their work | A draft, after `grill.apply` checked the change |
+| `helper.py` | Answers `consult`, and reads a handoff before `done` | Nothing |
+
+**The helper advises, and the rules above decide.** Claims, leases, gates and states never wait for a model or listen to one.
+The client gives a handoff check 60 seconds and then finishes the step. The model does not write commands either: it picks an
+action and a target, the server checks both against the current state, and only then builds the command.
+
+Answers are kept for 30 days for the person who asked. The history of the case shows the question, but not the answer, because
+it may rest on projects that other readers of the case cannot see. A handoff check reads only the project of the case.
 
 ## Ideas from Paperclip
 
@@ -326,6 +335,7 @@ Left out on purpose:
 | A stolen session | The cookie is HttpOnly and SameSite=Strict, and changes also need a header that another website cannot send |
 | An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or publish |
 | Hostile text in the interview or a skill | The interviewer's tools only read what everyone who signs in may read. Otherwise it can only propose changes to a draft, which a person sees and publishes |
+| Hostile text in a ticket or file that the helper reads | It has no tool that changes anything, and reads with the rights of whoever asks. Commands it proposes are checked and quoted. Its advice may still be wrong, which is why the skill tells agents to check it |
 | A changed skill | It comes only from your own server, over HTTPS |
 | A runner can do too much | Its container is the boundary: not root, no capabilities, no service account, limited network |
 
@@ -354,6 +364,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
 | `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
 | `tests/test_interviewer.py` | The agent: tools, guides, limits, going on without tools, 30 interviews at once |
+| `tests/test_helper.py` | Help for workstations: rights, checked proposals, handoffs, going on without a model |
 | `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |
 | `tests/test_builder_page.py` | Building and starting a workflow in a real browser |
 | `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import sys
@@ -463,8 +464,60 @@ def done(args):
         h = {"summary": args.summary}
     else:
         raise Fail("give -f handoff.json or --summary")
+    missing = gaps(args, h)
+    if missing:
+        raise Fail(
+            f"{held(args.ticket)[0]} is NOT finished yet. Batonlane read your handoff, and the next step may miss this:\n"
+            + "\n".join(f"- {m}" for m in missing)
+            + "\nAdd what is right and run `done` again. If it does not apply, run the same command again: this is asked only once."
+        )
     skill = call("GET", f"/v1/tickets/{held(args.ticket)[0]}").get("skill")
     finish(args, "done", "{tid} is now '{state}'.", handoff=h, skill_version=skill and skill_version(skill))
+
+
+def answer_to(qid, patience):
+    """Wait for the server's agent. Still 'thinking' when the patience runs out."""
+    end = time.monotonic() + patience
+    while True:
+        left = max(0, min(20, int(end - time.monotonic())))
+        r = call("GET", f"/v1/consults/{qid}?wait={left}")
+        if r["state"] != "thinking" or not left:
+            return r
+
+
+def gaps(args, handoff):
+    """What the server's agent finds missing in a handoff. Whatever goes wrong here must not keep a step from ending."""
+    tid, lease = held(args.ticket)
+    try:
+        qid = call("POST", f"/v1/tickets/{tid}/check", {"lease": lease, "handoff": handoff})["id"]
+        return answer_to(qid, 60)["result"].get("missing", []) if qid else []
+    except Fail:
+        return []
+
+
+def consult(args):
+    """Ask the server's agent, which sees the whole case, the queue and everyone's skills."""
+    if args.more:
+        qid = args.more
+    elif args.text:
+        tid = args.ticket or os.environ.get("BATONLANE_TICKET")
+        if not tid and len(leases_held()) == 1:
+            tid = next(iter(leases_held()))
+        qid = call("POST", "/v1/consults", {"text": args.text, "ticket": tid})["id"]
+    else:
+        raise Fail("what is the question?")
+    r = answer_to(qid, 90)
+    if r["state"] == "failed":
+        raise Fail(r["result"]["error"])
+    if r["state"] == "thinking":
+        return out(args, r, f"Still thinking. Get the answer with: batonlane consult --more {qid}")
+    lines = [r["result"]["answer"]]
+    if r["result"]["commands"]:
+        lines.append(
+            "\nWhat you could do next. This is advice; it allows nothing that was not allowed before:"
+        )
+        lines += [f"  batonlane {shlex.join(c)}" for c in r["result"]["commands"]]
+    out(args, r, "\n".join(lines))
 
 
 def ask(args):
@@ -745,6 +798,9 @@ def main():
     s.add_argument(
         "--option", action="append", default=[], help="an answer to pick with one click. Up to 6 times"
     )
+    s = cmd("consult", consult, "ask Batonlane's agent, which sees the whole case and the queue", ticket=True)
+    s.add_argument("text", nargs="?")
+    s.add_argument("--more", metavar="Q-1", help="get an answer that took longer")
     s = cmd("suggest", suggest, "tell the owner of the workflow what to improve", ticket=True)
     s.add_argument("text")
     s = cmd("release", release, "give the ticket back unfinished", ticket=True)

@@ -239,3 +239,20 @@ CREATE TABLE IF NOT EXISTS suggestions (
   closed_at   timestamptz
 );
 CREATE INDEX IF NOT EXISTS suggestions_open ON suggestions(workflow) WHERE closed_at IS NULL;
+
+-- What agents on workstations asked the server's own agent, and what it advised. Only the asker sees it here.
+CREATE SEQUENCE IF NOT EXISTS consult_seq;
+CREATE TABLE IF NOT EXISTS consults (
+  id          text PRIMARY KEY DEFAULT 'Q-' || nextval('consult_seq'),
+  owner       text NOT NULL,
+  kind        text NOT NULL CHECK (kind IN ('question','handoff')),
+  ticket_id   text REFERENCES tickets(id),
+  lease_id    uuid,                      -- for a handoff: it is checked once for each time a ticket is held
+  question    text NOT NULL DEFAULT '',
+  state       text NOT NULL DEFAULT 'thinking' CHECK (state IN ('thinking','done','failed')),
+  result      jsonb NOT NULL DEFAULT '{}',
+  busy_until  timestamptz NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS consults_owner ON consults(owner, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS one_check_per_lease ON consults(ticket_id, lease_id) WHERE kind = 'handoff';

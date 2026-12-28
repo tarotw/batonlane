@@ -71,5 +71,8 @@ LLM_MAX_SKILLS = int(os.environ.get("BATONLANE_LLM_MAX_SKILLS", "80"))  # how ma
 # auto: look things up with tools before asking, if the model can call tools. off: one plain answer per turn.
 LLM_TOOLS = os.environ.get("BATONLANE_LLM_TOOLS", "auto").lower()
 LLM_MAX_CALLS = int(os.environ.get("BATONLANE_LLM_MAX_CALLS", "8"))  # calls to the model for one question
-# A folder with your own interview guides, one SKILL.md in each subfolder. One with the name of a built-in guide replaces it.
-INTERVIEW_DIR = os.environ.get("BATONLANE_INTERVIEW_DIR", "")
+# A folder with your own guides for Batonlane's agent: interview/NAME/SKILL.md and workstation/NAME/SKILL.md. One with
+# the name of a built-in guide replaces it.
+GUIDES_DIR = os.environ.get("BATONLANE_GUIDES_DIR", "")
+# Before a step is finished, read its handoff once for what the next step would miss. 0 turns it off.
+CHECK_HANDOFFS = os.environ.get("BATONLANE_CHECK_HANDOFFS", "1") != "0"

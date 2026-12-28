@@ -5,18 +5,17 @@ changes are applied to the draft as it is when the answer arrives, so editing me
 """
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
 
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import catalog, config, db, grill, interviewer, llm, workflow
+from . import agent, catalog, db, grill, interviewer, llm, workflow
 from .errors import Conflict, Invalid, NotFound
 from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
 log = logging.getLogger("batonlane")
-pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="grill")
+pool = agent.pool
 MAX_MESSAGES = 400
 WAIT_SECONDS = 600
 

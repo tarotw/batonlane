@@ -18,7 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, catalog, config, db, designs, directory, service, workflow
+from . import accounts, catalog, config, db, designs, directory, helper, service, workflow
 from .errors import BatonlaneError
 from .service import Actor
 from .workflow import SLUG, Step, Steps
@@ -200,6 +200,15 @@ class DoneIn(LeaseIn):
 
 class AskIn(NoteIn):
     options: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default=[], max_length=6)
+
+
+class ConsultIn(BaseModel):
+    text: Text
+    ticket: str | None = None
+
+
+class CheckIn(LeaseIn):
+    handoff: Handoff
 
 
 class ReleaseIn(NoteIn):
@@ -535,6 +544,30 @@ def note(a: Me, tid: str, b: NoteIn):
 @app.post("/v1/tickets/{tid}/done")
 def done(a: Me, tid: str, b: DoneIn):
     return {"state": service.complete(a, tid, b.lease, b.handoff.model_dump(), b.skill_version)}
+
+
+@app.post("/v1/tickets/{tid}/check", status_code=201)
+def check_handoff(a: Me, tid: str, b: CheckIn):
+    """Start reading a handoff before it is final. Without an `id` there is nothing to wait for."""
+    return {"id": helper.check_handoff(a, tid, b.lease, b.handoff.model_dump())}
+
+
+@app.post("/v1/consults", status_code=201)
+def consult(a: Me, b: ConsultIn):
+    return {"id": helper.consult(a, b.text, b.ticket)}
+
+
+@app.get("/v1/consults/{qid}")
+async def consult_answer(
+    a: Me, qid: str, request: Request, wait: Annotated[int, Query(ge=0, le=config.MAX_WAIT_SECONDS)] = 0
+):
+    end = asyncio.get_running_loop().time() + wait
+    while True:
+        got = await run_in_threadpool(helper.get, a, qid)
+        late = asyncio.get_running_loop().time() >= end
+        if got["state"] != "thinking" or late or await request.is_disconnected():
+            return got
+        await asyncio.sleep(0.5)
 
 
 @app.post("/v1/tickets/{tid}/ask")
