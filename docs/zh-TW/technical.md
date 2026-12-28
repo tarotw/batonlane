@@ -13,6 +13,7 @@
 - [HTTP API](#http-api)
 - [資料庫](#資料庫)
 - [dashboard](#dashboard)
+- [server 自己的 agent](#server-自己的-agent)
 - [參考 Paperclip 的觀念](#參考-paperclip-的觀念)
 - [安全](#安全)
 - [測試](#測試)
@@ -41,7 +42,7 @@ flowchart TB
 
 | 元件 | 負責 | 不負責 |
 |---|---|---|
-| **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行 agent。只有訪談使用者時才會呼叫模型 |
+| **server**（`server/`） | 狀態、認領、相依、關卡、排程、稽核紀錄、發送 skill | 執行使用者的 agent 或 skill。server 自己的 agent 只能讀，而且只用來訪談 |
 | **skill**（`skill/batonlane-tickets/`） | 教 agent 流程，並提供指令 | 保存流程狀態。本機只有登入資料和租約 |
 | **runner**（`runner/`） | 領 ticket、啟動 agent、續租、按時停止 | 判斷工作內容、代寫交接 |
 | **dashboard**（`server/batonlane_server/web/`） | 人的操作：做決定、回答、查歷史 | 給 agent 使用 |
@@ -265,6 +266,16 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 兩個檔案，不需要建置，不載入外部資源，用的是同一套 API。每 15 秒更新一次，你正在打字時不會更新。
 介面依瀏覽器語言顯示繁體中文或英文，也可以手動切換。
 
+## server 自己的 agent
+
+`agent.py` 負責讓模型搭配工具、指南（需要時才打開的 `SKILL.md`）工作，並檢查它的回答。它不知道什麼是訪談，兩次執行之間也不保留任何東西：
+狀態都在 PostgreSQL，所以能同時服務很多人，server 也可以有好幾台。`interviewer.py` 是第一個用途。
+
+**還沒做：協助工作站上的 agent。** 目前 ticket 指令只依固定規則處理。之後可以用同一個 `agent.run` 判斷規則判斷不了的事，例如：
+交接內容是否真的包含下一步需要的東西、agent 卡住時可以試什麼、用一般說法描述的需求對應到哪一張 ticket。做法是在
+`interviewer.py` 旁邊加一個檔案，有自己的唯讀工具和回答格式。有一條界線應該保留：agent 只提供建議，認領、租約、關卡和狀態仍由上面的規則決定。
+這樣模型變慢、答錯或連不上時，交棒都不會中斷。
+
 ## 參考 Paperclip 的觀念
 
 [Paperclip](https://github.com/paperclipai/paperclip)（MIT 授權）是管理 AI agent 團隊的平台。以下觀念來自它的文件，**沒有使用它的程式碼**。
@@ -300,7 +311,7 @@ Batonlane 保留自己的核心，因為要解決的問題比較小：人與人�
 | token 外洩 | 只存雜湊，可以撤銷，可以限定 project。dashboard 的 token 只保留到分頁關閉 |
 | 登入狀態被盜用 | cookie 設為 HttpOnly 和 SameSite=Strict，修改資料還需要其他網站送不出來的 header |
 | agent 冒用使用者登入 | 只有輸入密碼才能登入。agent 只拿到 `work` token，不能確認其他 agent，也不能發布 |
-| 訪談內容或 skill 描述藏了惡意文字 | 模型沒有任何工具，只能對草稿提出修改，由人看過才發布 |
+| 訪談內容或 skill 藏了惡意文字 | 訪談者的工具只能讀，讀的也是登入者本來就看得到的內容。除此之外只能對草稿提出修改，由人看過才發布 |
 | skill 被竄改 | 只從自己的 server 用 HTTPS 發送 |
 | runner 權限過大 | 以容器為邊界：非 root、沒有 capability、不掛 service account、限制網路 |
 
@@ -325,6 +336,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_cli.py` | 安裝程式與指令，照 agent 的用法執行 |
 | `tests/test_accounts.py` | 用真的 OpenLDAP 登入、TLS、群組、連接 agent |
 | `tests/test_grill.py` | 訪談、prompt 與檢查，不需要 server 和資料庫 |
+| `tests/test_interviewer.py` | agent 的工具、指南、上限、沒有工具時的退路、30 人同時訪談 |
 | `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
 | `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |

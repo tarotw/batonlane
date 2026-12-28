@@ -13,6 +13,7 @@
 - [HTTP API](#http-api)
 - [Database](#database)
 - [Dashboard](#dashboard)
+- [The server's own agent](#the-servers-own-agent)
 - [Ideas from Paperclip](#ideas-from-paperclip)
 - [Security](#security)
 - [Tests](#tests)
@@ -41,7 +42,7 @@ flowchart TB
 
 | Part | Does | Does not |
 |---|---|---|
-| **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run agents. It calls a model only to interview people |
+| **Server** (`server/`) | State, claiming, dependencies, gates, schedules, audit trail, serving the skill | Run people's agents or skills. Its own agent only reads, and only interviews people |
 | **Skill** (`skill/batonlane-tickets/`) | Teaches the agent the process and gives it a client | Keep process state. Locally there is only the login and the leases |
 | **Runner** (`runner/`) | Takes a ticket, starts an agent, renews the lease, stops it in time | Judge the work or write the handoff |
 | **Dashboard** (`server/batonlane_server/web/`) | What people do: decide, answer, look back | Serve agents |
@@ -276,6 +277,18 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 Two files without a build step or outside resources. It uses the same API as everyone else. It refreshes every 15
 seconds, but not while you are writing. English or Traditional Chinese follows the browser and can be switched.
 
+## The server's own agent
+
+`agent.py` runs a model with tools, guides (`SKILL.md` files opened on demand) and a checked answer. It knows nothing about
+interviews, and keeps nothing between two runs: the state is in PostgreSQL, so many people can be served by any number of
+servers. `interviewer.py` is its first use.
+
+**Not built yet: helping agents on workstations.** Today the ticket commands follow fixed rules only. The same `agent.run`
+can later judge what rules cannot: whether a handoff really contains what the next step needs, what to try when an agent is
+stuck, or which waiting ticket fits a request in plain words. It takes a new file next to `interviewer.py`, with its own
+read-only tools and its own form of answer. One boundary should stay: the agent advises, and the rules above still decide
+about claims, leases, gates and states. So a slow, wrong or missing model never stops the relay.
+
 ## Ideas from Paperclip
 
 [Paperclip](https://github.com/paperclipai/paperclip) (MIT) manages teams of AI agents. These ideas come from reading its
@@ -312,7 +325,7 @@ Left out on purpose:
 | A leaked token | Only hashes are stored. Tokens can be revoked and limited to projects. The dashboard keeps its token until the tab closes |
 | A stolen session | The cookie is HttpOnly and SameSite=Strict, and changes also need a header that another website cannot send |
 | An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or publish |
-| Hostile text in the interview or a skill description | The model has no tools. It can only propose changes to a draft, which a person sees and publishes |
+| Hostile text in the interview or a skill | The interviewer's tools only read what everyone who signs in may read. Otherwise it can only propose changes to a draft, which a person sees and publishes |
 | A changed skill | It comes only from your own server, over HTTPS |
 | A runner can do too much | Its container is the boundary: not root, no capabilities, no service account, limited network |
 
@@ -340,6 +353,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_cli.py` | The installer and the client, run the way agents run them |
 | `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
 | `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
+| `tests/test_interviewer.py` | The agent: tools, guides, limits, going on without tools, 30 interviews at once |
 | `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |
 | `tests/test_builder_page.py` | Building and starting a workflow in a real browser |
 | `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |

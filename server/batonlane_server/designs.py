@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import catalog, config, db, grill, llm, workflow
+from . import catalog, config, db, grill, interviewer, llm, workflow
 from .errors import Conflict, Invalid, NotFound
 from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
@@ -18,6 +18,19 @@ from .workflow import Draft
 log = logging.getLogger("batonlane")
 pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="grill")
 MAX_MESSAGES = 400
+WAIT_SECONDS = 600
+
+
+class Library:
+    """What the interviewer may look up. Everyone who can sign in may read these, so it needs no actor."""
+
+    def skill(self, name: str) -> str:
+        return catalog.get(name)["body"]
+
+    def workflows(self) -> list[dict]:
+        with db.tx() as c:
+            rows = c.execute("SELECT source FROM workflows WHERE state='active' ORDER BY name").fetchall()
+        return [workflow.parse(r["source"]).model_dump(exclude_defaults=True) for r in rows]
 
 
 def _row(c, actor: Actor, design_id: str, lock: bool = False) -> dict:
@@ -138,8 +151,8 @@ def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None)
             raise Conflict(
                 "this conversation is too long. Publish the workflow, or go on editing it on the page"
             )
-        # Two calls at most, and some waiting for a free thread.
-        seconds = 2 * config.LLM_TIMEOUT + 60 if mode == "llm" else 30
+        # Time to wait for a free thread. `_think` sets the time for the work itself.
+        seconds = WAIT_SECONDS if mode == "llm" else 30
         row = c.execute(
             """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, busy_until=now()+make_interval(secs => %s),
                  updated_at=now() WHERE id=%s RETURNING *, true AS thinking""",
@@ -154,16 +167,26 @@ def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None)
 
 def _think(row: dict) -> None:
     """One turn, from the state in `row`. The result counts only if no newer turn has begun."""
+    if row["mode"] == "llm":
+        with db.tx() as c:
+            started = c.execute(
+                """UPDATE designs SET busy_until=now()+make_interval(secs => %s)
+                   WHERE id=%s AND turn=%s AND busy_until > now() RETURNING id""",
+                (interviewer.longest() + 30, row["id"], row["turn"]),
+            ).fetchone()
+        if not started:  # it waited too long, and the page already offers to try again
+            return
     skills, draft = catalog.skills(), Draft.model_validate(row["draft"])
     iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"])
     turn = None
     try:
-        turn = grill.ask_model(iv) if row["mode"] == "llm" else grill.guided(iv)
+        turn = interviewer.ask(iv, Library()) if row["mode"] == "llm" else grill.guided(iv)
         said = {
             "who": "batonlane",
             "text": turn.reply.message,
             "options": [o.model_dump() for o in turn.reply.options],
             "asked": turn.asked,
+            **({"read": turn.read} if turn.read else {}),
         }
     except llm.ModelError as e:
         log.warning("interview %s: %s", row["id"], e)

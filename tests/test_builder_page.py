@@ -156,3 +156,16 @@ def test_the_catalog_page(folder, page_as):  # noqa: F811
     expect(page.get_by_role("status")).to_contain_text("from-the-page is in the catalog")
     page.get_by_role("button", name="Remove from-the-page").click()
     expect(page.get_by_role("status")).to_contain_text("removed")
+
+
+def test_the_page_says_what_was_looked_up(folder, page_as, tool_model):  # noqa: F811
+    tool_model.answers = [
+        [("read_skill", {"name": "test-planner"})],
+        [("reply", {"message": "Who plans?", "changes": [{"op": "step", "title": "Plan", "skill": "test-planner"}]})],
+    ]  # fmt: skip
+    page = page_as("alice", lang="zh-TW")
+    page.get_by_role("link", name="工作流", exact=True).click()
+    page.get_by_role("button", name="建立工作流").click()
+    answer(page, "新 build 要測試")
+    expect(page.locator(".bubble").last).to_contain_text("查閱了：test-planner")
+    expect(page.locator(".card").first).to_contain_text("test-planner")
