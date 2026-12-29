@@ -15,6 +15,7 @@ the stored arguments. After a crash, a call that was sent and has no result is n
 import asyncio
 import json
 import logging
+import re
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
@@ -54,6 +55,8 @@ PLATFORM = "batonlane-web"
 MAX_RESULT = 2_000_000  # characters of one result that are kept
 MAX_ACTIONS = 50  # in the note for whoever goes on
 SHOW_EVERY = 0.4  # seconds between two updates of the text that is being written
+KEEP_WHOLE = 12  # the last messages of a long conversation, which are never shortened
+NUMBER = re.compile(r"result number (\d+), ")
 WAITING = ("asking", "confirming", "review", "problem")
 SCRIPTS = (".py", ".sh", ".bash", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".exe", ".jar", ".go")
 
@@ -66,6 +69,8 @@ How to work
   person's own machine: you have no shell and no file system, only the tools you are given.
 - If something is missing, look for it with your tools, in the case and in the files of earlier steps. Ask the person
   only for what you cannot find. Ask one thing at a time, and suggest an answer.
+- Some tools start work that takes long. If the result says that Batonlane follows it, do not keep asking for its state.
+  Do what can be done meanwhile. Then say in one sentence what you are waiting for, and stop. You are woken when it is over.
 - To say something and wait for an answer, just write it without calling a tool.
 - Some tools change something in another system. When you call one, the person first sees the exact arguments and
   decides. So do not ask in words before, just call it, with final arguments. If many are needed, call them together.
@@ -255,13 +260,18 @@ def get(actor: Actor, run_id: str) -> dict:
                  coalesce(started_at, created_at) AS at, ended_at FROM run_calls WHERE run_id=%s ORDER BY n""",
             (run_id,),
         ).fetchall()
+        jobs = c.execute(
+            """SELECT n, connection, tool, job, state, left(status, 300) AS status, asked_at FROM run_jobs
+               WHERE run_id=%s AND state='open' ORDER BY n""",
+            (run_id,),
+        ).fetchall()
         here = _still_here(c, run)
         ahead = work.ahead(c, "run", run_id) if run["state"] == "thinking" else None
     shared = connections.shared()
     for x in calls:
         x["shared"] = x["connection"] in shared
     keep = ("id", "ticket_id", "state", "messages", "live", "handoff", "usage", "skill", "updated_at")
-    show = {k: run[k] for k in keep} | {"calls": calls, "ahead": ahead, "here": here}
+    show = {k: run[k] for k in keep} | {"calls": calls, "jobs": jobs, "ahead": ahead, "here": here}
     if not here and run["state"] != "done":
         show["state"] = "left"
     return show
@@ -393,7 +403,17 @@ def done(actor: Actor, run_id: str, handoff: dict) -> str:
         c.execute(
             "UPDATE runs SET state='done', handoff=%s, updated_at=now() WHERE id=%s", (Jsonb(handoff), run_id)
         )
+        c.execute("UPDATE run_jobs SET state='dropped' WHERE run_id=%s AND state='open'", (run_id,))
     return state
+
+
+def attach(actor: Actor, run_id: str, name: str, content: bytes) -> dict:
+    """A file from the person's own machine. The agent reads it when the person speaks of it."""
+    web = _web(actor)
+    with db.tx() as c:
+        run = _run(c, actor, run_id)
+        c.execute("UPDATE runs SET updated_at=now() WHERE id=%s", (run_id,))
+    return service.add_artifact(web, run["ticket_id"], str(run["lease_id"]), name[:200], content=content)
 
 
 def leave(actor: Actor, run_id: str, text: str) -> None:
@@ -407,25 +427,42 @@ def leave(actor: Actor, run_id: str, text: str) -> None:
 
 def _give_back(web: Actor, run: dict, text: str) -> None:
     ticket = service.get_ticket(web, run["ticket_id"])
-    service.release(web, run["ticket_id"], str(run["lease_id"]), _note(run, text), 0, ticket["assignee"])
+    with db.tx() as c:
+        text = "\n".join([text, *_facts(c, run["id"])])
+    service.release(web, run["ticket_id"], str(run["lease_id"]), text, 0, ticket["assignee"])
     with db.tx() as c:
         c.execute("UPDATE runs SET state='left', updated_at=now() WHERE id=%s", (run["id"],))
 
 
-def _note(run: dict, text: str) -> str:
+def _facts(c, run_id: str) -> list[str]:
     """For whoever goes on: they see the ticket, but not this conversation."""
-    with db.tx() as c:
-        did = c.execute(
-            """SELECT connection, tool, args, state FROM run_calls WHERE run_id=%s AND kind='confirm'
-                 AND state IN ('done','started','unknown') ORDER BY n DESC LIMIT %s""",
-            (run["id"], MAX_ACTIONS),
-        ).fetchall()[::-1]
+    did = c.execute(
+        """SELECT connection, tool, args, state FROM run_calls WHERE run_id=%s AND kind='confirm'
+             AND state IN ('done','started','unknown') ORDER BY n DESC LIMIT %s""",
+        (run_id, MAX_ACTIONS),
+    ).fetchall()[::-1]
     lines = [
         f"- {x['connection']}: {x['tool']} {json.dumps(x['args'], ensure_ascii=False)[:300]}"
         + ("" if x["state"] == "done" else " (it is not known whether this arrived)")
         for x in did
     ]
-    return "\n".join([text, *(["Already done in other systems, do not repeat:", *lines] if lines else [])])
+    going = c.execute(
+        "SELECT connection, tool, job FROM run_jobs WHERE run_id=%s AND state='open' ORDER BY n", (run_id,)
+    ).fetchall()
+    return [
+        *(["Already done in other systems, do not repeat:", *lines] if lines else []),
+        *(["Still running when the web page was left:"] if going else []),
+        *(f"- {x['connection']}: {x['job']}, from {x['tool']}" for x in going),
+    ]
+
+
+def _moved(c, ticket: dict, lease) -> None:
+    """The person takes the step to their own agent. It must know what was already done from here."""
+    run = c.execute("SELECT * FROM runs WHERE ticket_id=%s AND lease_id=%s", (ticket["id"], lease)).fetchone()
+    if run and (facts := _facts(c, run["id"])):
+        web = Actor(run["owner"], {"work"}, run["projects"], PLATFORM)
+        text = "\n".join(["Moved here from the web page.", *facts])
+        service._event(c, ticket["case_id"], ticket["id"], "ticket.note", web, {"text": text})
 
 
 def tidy() -> None:
@@ -434,7 +471,8 @@ def tidy() -> None:
         late = c.execute(
             """SELECT r.* FROM runs r JOIN tickets t ON t.id=r.ticket_id
                WHERE r.state = ANY(%s) AND t.state='running' AND t.lease_id=r.lease_id
-                 AND r.updated_at < now() - make_interval(secs => %s) LIMIT 100""",
+                 AND r.updated_at < now() - make_interval(secs => %s)
+                 AND NOT EXISTS (SELECT 1 FROM run_jobs WHERE run_id=r.id AND state='open') LIMIT 100""",
             (list(WAITING), config.RUN_WAIT_HOURS * 3600),
         ).fetchall()
     for run in late:
@@ -594,7 +632,7 @@ class Recorded(WrapperToolset):
         key = f"{_turn(ctx.messages)}/{ctx.tool_call_id}"
         x = await self._begin(key, own, kind, tool_args)
         if x["state"] != "started":
-            return self._short(x)
+            return self._short(x) + self._followed(x)
         state = "done"
         try:
             tool_def = replace(tool, tool_def=replace(tool.tool_def, name=own))
@@ -616,7 +654,7 @@ class Recorded(WrapperToolset):
         x = self._end(x, state, text)
         if state == "unknown":
             raise ApprovalRequired
-        return self._short(x)
+        return self._short(x) + self._followed(x)
 
     async def _begin(self, key: str, tool: str, kind: str, args: dict) -> dict:
         """The call as it is recorded. 'started' means: do it now."""
@@ -681,7 +719,30 @@ class Recorded(WrapperToolset):
                 kind = "ticket.action" if x["kind"] == "confirm" else "ticket.lookup"
                 more = {"outcome": state} | ({"approved_by": x["decided_by"]} if x["decided_by"] else {})
                 _log(c, self.run, x, kind, self.actor, more)
+                how = self.connection.jobs.get(x["tool"])
+                if how and state == "done" and (job := value(text, how.id)):
+                    c.execute(
+                        """INSERT INTO run_jobs(n, run_id, connection, tool, job, next_at, until) VALUES
+                           (%s,%s,%s,%s,%s, now()+make_interval(secs => %s), now()+make_interval(secs => %s))
+                           ON CONFLICT DO NOTHING""",
+                        (
+                            x["n"],
+                            self.run["id"],
+                            self.connection.name,
+                            x["tool"],
+                            job,
+                            how.every,
+                            how.hours * 3600,
+                        ),
+                    )
         return x | {"state": state, "result": text}
+
+    def _followed(self, x: dict) -> str:
+        if not self.connection or x["tool"] not in self.connection.jobs or x["state"] != "done":
+            return ""
+        with db.tx() as c:
+            job = c.execute("SELECT job FROM run_jobs WHERE n=%s", (x["n"],)).fetchone()
+        return f"\n(Batonlane follows {job['job']} and wakes you when it is over.)" if job else ""
 
     @staticmethod
     def _short(x: dict) -> str:
@@ -693,6 +754,16 @@ class Recorded(WrapperToolset):
             f"{text[:half]}\n(… shortened. This is result number {x['n']}, {len(text)} characters. read_result gives other "
             f"parts, attach_result attaches all of it …)\n{text[-half:]}"
         )
+
+
+def value(text: str, name: str) -> str | None:
+    """A field of an answer that is JSON."""
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return None
+    found = found.get(name) if isinstance(found, dict) else None
+    return str(found) if isinstance(found, str | int) and str(found) else None
 
 
 def _text(result: Any) -> str:
@@ -716,6 +787,30 @@ def _open_calls(history: list) -> list[ToolCallPart]:
     if not history or not isinstance(history[-1], ModelResponse):
         return []
     return [p for p in history[-1].parts if isinstance(p, ToolCallPart)]
+
+
+def _lighter(history: list) -> list:
+    """A long conversation without the bulk of old results. The agent can still read them with their numbers."""
+    size = sum(len(str(p.content)) for m in history for p in m.parts if hasattr(p, "content"))
+    if size <= config.RUN_HISTORY:
+        return history
+    old, keep = history[:-KEEP_WHOLE], history[-KEEP_WHOLE:]
+    lighter = []
+    for m in old:
+        if isinstance(m, ModelRequest):
+            m = replace(m, parts=[_cut(p) if isinstance(p, ToolReturnPart) else p for p in m.parts])
+        lighter.append(m)
+    return [*lighter, *keep]
+
+
+def _cut(p: ToolReturnPart) -> ToolReturnPart:
+    text = str(p.content)
+    n = NUMBER.findall(text)
+    if len(text) < 1500 or not n:
+        return p
+    return replace(
+        p, content=f"{text[:700]}\n(… cut, because it is long ago. read_result {n[-1]} gives all of it …)"
+    )
 
 
 def _whole(history: list) -> list:
@@ -880,13 +975,24 @@ async def _agent(run: dict, job: work.Job, web: Actor) -> None:
     if reason := connections.lacking(names, ticket["project"]):
         raise Invalid(reason)
     known = connections.all_()
+    warned = False
 
     def accept(output):
+        nonlocal warned
         if isinstance(output, HandOver):
             with db.tx() as c:
                 missing = service._missing(c, ticket)
             if missing:
                 raise ModelRetry(f"Not yet: nothing is attached as {', '.join(missing)}. Attach it first.")
+            with db.tx() as c:
+                sql = "SELECT job FROM run_jobs WHERE run_id=%s AND state='open'"
+                going_on = [r["job"] for r in c.execute(sql, (run["id"],))]
+            if going_on and not warned:
+                warned = True
+                raise ModelRetry(
+                    f"{', '.join(going_on)} is not over yet. If the step needs the outcome, do not hand over: say that "
+                    "you wait for it. If it does not, call hand_over again and name it under risks."
+                )
         return output
 
     common = {"run": run, "job": job, "actor": web}
@@ -912,7 +1018,7 @@ async def _agent(run: dict, job: work.Job, web: Actor) -> None:
         )
         it.output_validator(accept)
         limits = UsageLimits(request_limit=config.RUN_MAX_CALLS)
-        async with it.iter(None, message_history=_history(run), usage_limits=limits) as going:
+        async with it.iter(None, message_history=_lighter(_history(run)), usage_limits=limits) as going:
             try:
                 async for node in going:
                     asks = Agent.is_model_request_node(node)
@@ -968,3 +1074,4 @@ def _lost(c, job: work.Job) -> None:
 
 
 work.kind("run", _work, _lost, lane="run")
+service.on_takeover.append(_moved)

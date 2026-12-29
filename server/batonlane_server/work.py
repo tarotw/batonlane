@@ -48,7 +48,7 @@ def kind(
 
 def _places() -> dict[str, int]:
     """Lane: how many jobs of it one server does at the same time."""
-    return {"talk": config.LLM_CONCURRENCY, "run": config.RUN_CONCURRENCY}
+    return {"talk": config.LLM_CONCURRENCY, "run": config.RUN_CONCURRENCY, "follow": 8}
 
 
 def _lane(name: str) -> list[str]:

@@ -145,8 +145,8 @@ async function api(method, path, body) {
   let r;
   try {
     r = await fetch("/v1" + path, {
-      method, headers: { ...(token ? { Authorization: "Bearer " + token } : {}), "X-Batonlane-Platform": "dashboard", ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      method, headers: { ...(token ? { Authorization: "Bearer " + token } : {}), "X-Batonlane-Platform": "dashboard", ...(body && !(body instanceof Blob) ? { "Content-Type": "application/json" } : {}) },
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new Error(t("Cannot reach the server. Trying again shortly."));

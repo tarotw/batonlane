@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -15,7 +16,7 @@ import psycopg
 import pytest
 import uvicorn
 import yaml
-from batonlane_server import catalog, config, connections, db, runs, service, work, workflow
+from batonlane_server import catalog, config, connections, db, following, runs, service, work, workflow
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastmcp import FastMCP
@@ -73,6 +74,13 @@ class Lab:
             return {"run_id": f"run-{len(self.started)}"}
 
         @mcp.tool
+        def run_status(run_id: str) -> dict:
+            self.who()
+            if self.state == "down":
+                raise ToolError("down for repair")
+            return {"state": self.state, "run": run_id}
+
+        @mcp.tool
         def wipe_bench() -> str:
             raise AssertionError("an administrator did not allow this one")
 
@@ -96,7 +104,7 @@ def lab_server():
 
 @pytest.fixture
 def lab(api, lab_server, tool_model, monkeypatch, tmp_path):
-    lab_server.__dict__.update(started=[], callers=[], slow=0.0, now=0, most=0)
+    lab_server.__dict__.update(started=[], callers=[], slow=0.0, now=0, most=0, state="running")
     lab_server.answer.set()
     key = ec.generate_private_key(ec.SECP256R1())
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())  # fmt: skip
@@ -462,6 +470,137 @@ def test_a_system_that_is_down_and_an_account_that_is_gone(lab, person, tool_mod
     assert "may not work" in r["messages"][-1]["text"] and tool_model.asked == []
 
 
+LONG = {
+    "tools": {"start_run": "confirm", "run_status": "read", "list_benches": "read"},
+    "jobs": {"start_run": {"id": "run_id", "status": "run_status", "done": ["finished", "failed"]}},
+}
+
+
+def ask_now(run):
+    """Do not wait a minute for the next question to the other system, but for its answer."""
+    with db.tx() as c:
+        c.execute("UPDATE run_jobs SET next_at=now(), asked_at=NULL WHERE run_id=%s", (run["id"],))
+    following.look()
+    end = time.monotonic() + 10
+    while True:
+        with db.tx() as c:
+            if not c.execute("SELECT 1 FROM jobs WHERE kind='follow'").fetchone():
+                return
+        assert time.monotonic() < end
+        time.sleep(0.05)
+
+
+def followed(u, run):
+    ask_now(run)
+    return settled(u, run)
+
+
+def approve(u, r):
+    asked = [{"n": x["n"], "do": "yes"} for x in r["calls"] if x["state"] == "asked"]
+    return settled(u, u("POST", f"/runs/{r['id']}/decide", {"decisions": asked}))
+
+
+def test_long_work_wakes_the_agent_when_it_is_over(lab, person, tool_model):
+    lab.connect(**LONG)
+    u = person()
+    tid = begin(u)
+    tool_model.answers = [[("lab_start_run", {"suite": "a"})], HAND_OVER, "I wait for run-1.", HAND_OVER]
+    r = approve(u, go(u, tid))
+    assert "follows run-1" in heard(tool_model.asked[1][2])[-1]
+    assert "run-1 is not over yet" in json.dumps(tool_model.asked[2][2]["messages"])
+    assert r["state"] == "asking" and r["jobs"][0]["job"] == "run-1"
+    # The person is away for days. The step stays theirs, and no model is called.
+    with db.tx() as c:
+        c.execute("UPDATE runs SET updated_at=now() - interval '2 days' WHERE id=%s", (r["id"],))
+        c.execute("UPDATE tickets SET lease_expires_at=now() + interval '1 minute' WHERE id=%s", (tid,))
+    runs.tidy()
+    r = followed(u, r)
+    assert r["state"] == "asking" and '"running"' in r["jobs"][0]["status"] and len(tool_model.asked) == 3
+    with db.tx() as c:
+        left = "SELECT lease_expires_at > now() + interval '1 hour' AS ok FROM tickets WHERE id=%s"
+        assert c.execute(left, (tid,)).fetchone()["ok"]
+    lab.state = "finished"
+    r = followed(u, r)
+    assert r["state"] == "review" and r["jobs"] == [] and set(lab.callers) == {(u.name, tid)}
+    assert r["messages"][-1]["job"] == {"id": "run-1", "connection": "lab", "over": "finished"}
+    news = json.dumps(tool_model.asked[3][2]["messages"][-1])
+    assert "run-1" in news and "finished" in news and "not from the person" in news
+
+
+def test_long_work_that_cannot_be_followed(lab, person, tool_model, monkeypatch):
+    lab.connect(**LONG)
+    monkeypatch.setattr(following, "MISSES", 2)
+    u = person()
+    tool_model.answers = [
+        [("lab_start_run", {"suite": "a"})], "Waiting.",
+        [("lab_start_run", {"suite": "b"})], "I see.",
+        [("lab_start_run", {"suite": "c"})], "Waiting.", "Then not.",
+    ]  # fmt: skip
+    r = approve(u, go(u, begin(u)))
+    u("POST", f"/runs/{r['id']}/say", {"text": "and b"})
+    r = settled(u, r)
+    lab.state = "down"
+    r = followed(u, r)
+    assert r["state"] == "confirming" and len(r["jobs"]) == 1  # one miss is nothing
+    r = followed(u, r)  # the person has to decide something else first, and is not interrupted
+    assert r["state"] == "confirming" and r["messages"][-1]["job"]["over"] == "unreachable"
+    n = len(tool_model.asked)
+    r = approve(u, r)
+    assert "cannot be followed" in json.dumps(tool_model.asked[n][2]["messages"][-1])
+    lab.state = "running"
+    u("POST", f"/runs/{r['id']}/say", {"text": "and c"})
+    r = approve(u, settled(u, r))
+    with db.tx() as c:
+        c.execute("UPDATE run_jobs SET until=now() WHERE run_id=%s", (r["id"],))
+    r = followed(u, r)
+    assert r["messages"][-1]["text"] == "Then not." and r["jobs"] == []
+    lab.connect(tools={"start_run": "confirm"}, jobs=LONG["jobs"])
+    assert "run_status" in u("POST", f"/tickets/{begin(u)}/run", {}, 422)["detail"]
+
+
+def test_an_agent_that_takes_over_learns_what_was_done(lab, person, user, tool_model):
+    lab.connect(**LONG)
+    u = person()
+    tid = begin(u)
+    tool_model.answers = [[("lab_start_run", {"suite": "a"})], "Waiting.", "Good."]
+    r = approve(u, go(u, tid))
+    got = user(u.name)("POST", f"/tickets/{tid}/claim", {"takeover": True})
+    note_ = got["ticket"]["notes"][-1]["text"]
+    assert "do not repeat" in note_ and '{"suite": "a"}' in note_ and "lab: run-1, from start_run" in note_
+    n = len(lab.callers)
+    ask_now(r)  # it is in other hands now, so nobody asks
+    assert len(lab.callers) == n
+    r = go(u, tid, takeover=True)
+    lab.state = "finished"
+    tool_model.answers = ["It is over."]
+    assert followed(u, r)["messages"][-1]["text"] == "It is over."
+
+
+def test_a_file_from_the_person(lab, person, user, tool_model):
+    u = person()
+    r = go(u, begin(u))
+    a = u.api.put(f"/v1/runs/{r['id']}/files/spec%201.txt", content=b"bench 9 only", headers=u.headers)
+    assert a.status_code == 201, a.text
+    other = person()
+    assert u.api.put(f"/v1/runs/{r['id']}/files/x", content=b"", headers=other.headers).status_code == 404
+    tool_model.answers = [[("read_file", {"id": a.json()["id"]})], "Bench 9."]
+    u("POST", f"/runs/{r['id']}/say", {"text": f"see {a.json()['id']}"})
+    r = settled(u, r)
+    assert "bench 9 only" in heard(tool_model.asked[-1][2])[-1]
+
+
+def test_a_long_conversation_gets_lighter(lab, person, tool_model, monkeypatch):
+    u = person()
+    tool_model.answers = [[("lab_big_log", {})], "Read."] + ["Yes."] * 7
+    r = go(u, begin(u))
+    monkeypatch.setattr(config, "RUN_HISTORY", 5000)
+    for _ in range(7):
+        u("POST", f"/runs/{r['id']}/say", {"text": "ok?"})
+        r = settled(u, r)
+    first, last = heard(tool_model.asked[1][2])[0], heard(tool_model.asked[-1][2])[0]
+    assert len(first) > 10_000 and len(last) < 1000 and f"read_result {r['calls'][0]['n']} " in last
+
+
 def test_the_public_key_is_public(api, lab):
     key = api.get("/.well-known/jwks.json").json()["keys"][0]
     assert key["kty"] == "EC" and "d" not in key
@@ -547,8 +686,19 @@ def test_the_page(lab, page_as, tool_model):  # noqa: F811
     expect(page.locator("h1")).to_have_text("Report")
     expect(page.locator("#run-step")).to_contain_text("39 of 40 pass")
     expect(log).to_contain_text("Let us write the report.")
-    page.get_by_role("button", name="Give it back").click()
+    page.locator("input[type=file]").set_input_files(
+        {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"see bench 9"}
+    )
+    expect(page.locator("#run-say")).to_have_value(re.compile(r"I attached notes\.txt \(A-\d+\)\."))
+    expect(page.locator("#run-step")).to_contain_text("notes.txt")
+    page.locator("#run-actions").get_by_role("button", name="Give it back").click()
+    tool_model.answers = ["The draft is half done."]
+    page.get_by_role("button", name="Let the agent write it").click()
+    expect(page.locator("#run-note")).to_have_value("The draft is half done.")
+    page.locator("#run-note").press_sequentially(" Ask Bob.")
+    page.locator("#run-ask").get_by_role("button", name="Give it back").click()
     expect(page.locator("#run-ask")).to_contain_text("it was given back")
+    expect(page.locator("#run-note")).to_have_count(0)
     page.reload()
     page.get_by_role("button", name="Go on here").click()
     expect(page.locator("#run-form")).to_be_visible()
@@ -601,6 +751,8 @@ def test_the_example_from_the_first_step_to_the_report(api, site, person, tool_m
             while r["state"] == "confirming":
                 asked = [{"n": x["n"], "do": "yes"} for x in r["calls"] if x["state"] == "asked"]
                 r = settled(u, u("POST", f"/runs/{r['id']}/decide", {"decisions": asked}))
+            if r["jobs"]:
+                r = followed(u, r)
             assert r["state"] == "review", r
             u("POST", f"/runs/{r['id']}/done", {"handoff": r["handoff"]})
             return r
@@ -611,13 +763,13 @@ def test_the_example_from_the_first_step_to_the_report(api, site, person, tool_m
         tool_model.answers = [
             [("lab_list_benches", {})],
             [("lab_start_run", {"build": "b7", "suite": "nightly"})],
-            [("lab_run_status", {"run_id": "run-1"})],
+            "I wait for run-1.",
             [("lab_run_log", {"run_id": "run-1"})],
             lambda body: [("attach_result", {"number": number(body), "name": "run.log"})],
             says("run-1: 38 of 40 pass"),
         ]
         r = work_on(ann, ids[0])
-        assert next(x for x in r["calls"] if x["tool"] == "run_status")["result"].count(ann.name) == 1
+        assert '"passed": 38' in json.dumps(tool_model.asked[3][2]["messages"][-1]).replace('\\"', '"')
 
         tool_model.asked.clear()
         tool_model.answers = [
@@ -642,3 +794,24 @@ def test_the_example_from_the_first_step_to_the_report(api, site, person, tool_m
     finally:
         systems.terminate()
         systems.wait(10)
+
+
+def test_the_page_while_long_work_goes_on(lab, page_as, tool_model):  # noqa: F811
+    lab.connect(**LONG)
+    page = page_as("alice", lang="zh-TW")
+    made = page.request.post(page.url.split("/#")[0] + "/v1/cases", data={"title": "x", "steps": [
+        {"key": "run", "title": "執行測試", "skill": "bench-runner"}]}, headers={"X-Batonlane-Platform": "dashboard"})  # fmt: skip
+    tool_model.answers = [[("lab_start_run", {"suite": "nightly"})], "我會等 run-1 跑完。", HAND_OVER]
+    page.goto(page.url.split("#")[0] + "#/cases/" + made.json()["id"])
+    page.get_by_role("button", name="在這裡執行").click()
+    page.get_by_role("button", name="核准並執行").click()
+    waiting = page.locator("[data-job=run-1]")
+    expect(waiting).to_contain_text("正在等 lab 的 run-1")
+    run = {"id": page.url.rsplit("/", 1)[1]}
+    ask_now(run)
+    expect(waiting).to_contain_text("running", timeout=9000)  # the page looks every five seconds
+    lab.state = "finished"
+    ask_now(run)
+    expect(page.locator("#ho-summary")).to_be_visible(timeout=9000)
+    expect(page.locator("#run-log")).to_contain_text("lab 的 run-1 已經結束。")
+    expect(waiting).to_have_count(0)

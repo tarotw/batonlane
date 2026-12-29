@@ -238,6 +238,7 @@ The server also publishes an interactive description at `/docs`.
 | `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/calls/{n}` | person, own | What you have open; one with its messages, calls and `live` text; the whole result of one call |
 | `POST /runs/{id}/say`, `/stop`, `/again` | person, own | `text`, also while it works; stop it; try again after a problem |
 | `POST /runs/{id}/decide` | person, own | `decisions`: for every waiting call `n`, `do` (`yes`, `no`, or `already` after an unknown outcome) and `reason` |
+| `PUT /runs/{id}/files/{name}` | person, own | The file as the body, up to 5 MiB |
 | `POST /runs/{id}/done`, `/leave` | person, own | `handoff`: finish the step; `text`: give it back |
 
 Without a login: `/.well-known/jwks.json`, `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
@@ -278,7 +279,7 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `designs` | Unfinished workflows with their conversation. Deleted when published |
 | `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
 | `consults` | Questions to the server's agent and its answers, for 30 days |
-| `runs`, `run_calls` | Steps on the web page: the conversation, and every call to another system with its state |
+| `runs`, `run_calls`, `run_jobs` | Steps on the web page: the conversation, every call to another system with its state, and long work that is followed |
 | `jobs` | Work for the model that waits or is being done, for all servers. See below |
 | `outbox` | Notifications that have not been delivered |
 
@@ -315,6 +316,8 @@ apply to it. The conversation is saved before and after every call to the model.
 `run_calls`, written before it is sent. After a crash the next server therefore knows what was done, repeats what only
 reads, and asks the person about a change without an answer. These steps wait in the same queue, in places of their own
 (`BATONLANE_RUN_CONCURRENCY`), so that they do not hold up interviews.
+`following.py` asks other systems about long work, without the model. Each answer renews the lease, because the limits for
+equipment count the steps that are running.
 
 Answers are kept for 30 days for the person who asked. The history of the case shows the question, but not the answer, because
 it may rest on projects that other readers of the case cannot see. A handoff check reads only the project of the case.
@@ -387,7 +390,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
 | `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
 | `tests/test_interviewer.py` | The agent: tools, guides, limits, going on without tools, 30 interviews at once |
-| `tests/test_runs.py` | Steps on the web page: identity, confirming, stopping, crashes, the page itself, and the example from start to end |
+| `tests/test_runs.py` | Steps on the web page: identity, confirming, stopping, crashes, long work, the page itself, and the example from start to end |
 | `tests/test_interview_extras.py` | The question about confidential data, the equipment tool, showing what is being read |
 | `tests/test_helper.py` | Help for workstations: rights, checked proposals, handoffs, going on without a model |
 | `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |

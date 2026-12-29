@@ -10,13 +10,18 @@ Object.assign(BUILDER_ZH, {
   "Please check and approve": "請確認後核准", "Batonlane will do this in your name:": "以下動作會以你的名義執行：", "Batonlane will do this for you:": "Batonlane 會替你執行：", "with a shared account": "使用共用帳號",
   "Approve and do it ({n})": "核准並執行（{n}）", "Refuse all": "全部拒絕", "Why not? The agent takes it into account.": "為什麼不要？agent 會照著調整。", "Do this": "執行這一項",
   "It is not known whether this arrived. Look in {system} first.": "無法確定這個動作有沒有送達，請先到 {system} 查看。", "It has been done": "已經完成了", "Do it again": "再做一次", "Leave it": "不要做", "Send my decision": "送出決定",
+  "Waiting for {job} in {system}. You can close this page: the agent goes on by itself when it is over.": "正在等 {system} 的 {job}。你可以先關掉這一頁，結束後 agent 會自己接著做。", "Last answer, {time}:": "最近一次回覆，{time}：", "Not asked yet.": "還沒有查詢過。",
+  "{job} in {system} is over.": "{system} 的 {job} 已經結束。", "{job} in {system} is still not over. Batonlane stops waiting for it.": "{system} 的 {job} 還沒結束，Batonlane 不再繼續等。", "{job} in {system} cannot be followed any more, because its system does not answer.": "{system} 沒有回應，無法繼續追蹤 {job}。",
+  "Attach a file": "附上檔案", "I attached {name} ({id}).": "我附上了 {name}（{id}）。",
+  "Give this step back": "交還這一步", "What should whoever goes on know? What was changed in other systems is added by itself.": "接手的人需要知道什麼？對其他系統做過的更動會自動附上。", "Let the agent write it": "讓 agent 寫", "Not now": "先不要",
+  "Write a short note for whoever goes on with this step: what is done, what is still open, and what to watch out for. Only the note, without a greeting.": "請為接手這一步的人寫一份簡短說明：做完了什麼、還剩什麼、要注意什麼。只要說明本身，不用開場白。",
   "The handoff": "交接內容", "The next person sees this, the files and the links, but not the conversation. Change what you like.": "下一個人只看得到這份交接、檔案和連結，看不到對話。你可以直接修改。",
   "What was done and what came out": "做了什麼、結果如何", "Decisions, one per line": "決定（一行一項）", "Next, one per line": "接下來要做的（一行一項）", "Risks, one per line": "風險（一行一項）",
   "This step is finished.": "這一步完成了。", "It now waits for a review.": "接下來等待審查。", "Go on with the next step: {title}": "接著做下一步：{title}", "To the case": "回到案件",
   "The conversation is still here, but the step is not held from this page: {why}": "對話還在，但這一步目前不由這個頁面執行：{why}", "it was given back": "已經交還", "it is in the hands of {who}": "正由 {who} 執行", "its state is: {state}": "目前狀態是「{state}」",
   "You interrupted the agent.": "你中斷了 agent。", "You came back to this step.": "你回到這一步了。", "refused": "已拒絕", "did not work": "沒有成功", "not known whether it arrived": "不確定是否送達", "working on it": "執行中", "What was sent": "送出的內容", "What came back": "傳回的結果", "Show all of it": "顯示全部",
   "The step": "這一步", "From the steps before": "前面步驟的交接", "Files of this step": "這一步的檔案", "Model calls: {n}, tokens: {k} thousand": "呼叫模型 {n} 次，約 {k} 千 token",
-  "Give this step back? The conversation stays here, and you can go on later.": "要先交還這一步嗎？對話會留著，之後可以回來繼續。", "Given back on the web page": "在網頁上交還",
+  "The conversation stays here, and you can go on later.": "對話會留著，之後可以回來繼續。", "Given back on the web page": "在網頁上交還",
   "ticket.action": "在其他系統執行", "ticket.lookup": "查詢其他系統", "refused by {who}": "{who} 拒絕", "approved by {who}": "{who} 核准",
 });
 Object.assign(BUILDER_EN, { "ticket.action": "Done in another system", "ticket.lookup": "Looked up in another system" });
@@ -110,7 +115,23 @@ function composer() {
   const box = h("textarea", { id: "run-say", rows: 2, maxlength: 50000, "aria-label": t("Your answer"), placeholder: t("Say something, also while it works") });
   const send = async () => { const x = box.value.trim(); if (!x) return; box.value = ""; if (!(await tell("/say", { text: x })) && !box.value) box.value = x; };
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
-  return h("form", { id: "run-form", onsubmit: (e) => { e.preventDefault(); send(); } }, box, h("div", { class: "row" }, h("button", { class: "go" }, t("Send")), h("span", { class: "soft small" }, t("Enter sends, Shift+Enter starts a new line."))));
+  return h("form", { id: "run-form", onsubmit: (e) => { e.preventDefault(); send(); } }, box, h("div", { class: "row" }, h("button", { class: "go" }, t("Send")), h("span", { class: "soft small push" }, t("Enter sends, Shift+Enter starts a new line.")), attachButton(box)));
+}
+
+/* A file from this machine. It belongs to the step, and the sentence in the box tells the agent about it. */
+function attachButton(box) {
+  const input = h("input", { type: "file", hidden: true, multiple: true, onchange: () => guard(async () => {
+    const id = R.r.id, list = [...input.files];
+    input.value = "";
+    for (const f of list) {
+      const a = await (await api("PUT", "/runs/" + id + "/files/" + encodeURIComponent(f.name), f)).json();
+      if (!runHere(id)) return;
+      box.value = [box.value.trimEnd(), t("I attached {name} ({id}).", { name: f.name, id: a.id })].filter(Boolean).join("\n");
+    }
+    const c = await get("/cases/" + R.case.id);
+    if (runHere(id)) { R.case = c; drawStep(); box.focus(); }
+  }) });
+  return h("span", {}, input, h("button", { type: "button", id: "run-file", onclick: () => input.click() }, t("Attach a file")));
 }
 
 const argument = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 1));
@@ -135,27 +156,31 @@ function drawRun(first) {
   const open = new Set([...log.querySelectorAll("details[open]")].map((d) => d.dataset.n));
   const items = [...r.messages.map((m) => [m.at, m]), ...r.calls.filter((x) => !waits(x)).map((x) => [x.at, x])].sort((a, b) => new Date(a[0]) - new Date(b[0]));
   log.replaceChildren(...items.map(([, m]) => m.tool ? callLine(m)
+    : m.job ? h("p", { class: "soft small" }, t({ finished: "{job} in {system} is over.", late: "{job} in {system} is still not over. Batonlane stops waiting for it.", unreachable: "{job} in {system} cannot be followed any more, because its system does not answer." }[m.job.over], { job: m.job.id, system: m.job.connection }))
     : m.stopped || m.back ? h("p", { class: "soft small" }, t(m.stopped ? "You interrupted the agent." : "You came back to this step."))
     : h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), rich(m.text))),
     busy && r.live ? h("div", { class: "bubble batonlane live" }, h("span", { class: "key" }, "Batonlane"), rich(r.live)) : "",
-    busy && !r.live && !r.calls.some((x) => x.state === "started") ? h("p", { class: "soft thinking" }, r.ahead ? t("Waiting for a free place, {n} before you…", { n: r.ahead }) : t("Thinking…")) : "");
+    busy && !r.live && !r.calls.some((x) => x.state === "started") ? h("p", { class: "soft thinking" }, r.ahead ? t("Waiting for a free place, {n} before you…", { n: r.ahead }) : t("Thinking…")) : "",
+    ...(["done", "left"].includes(r.state) ? [] : r.jobs.map(jobLine)));
   log.querySelectorAll("details").forEach((d) => { if (open.has(d.dataset.n)) d.open = true; });
   document.getElementById("run-form").hidden = r.state === "done" || r.state === "left";
   document.getElementById("run-actions").replaceChildren(
     busy ? h("button", { type: "button", class: "stop", onclick: () => tell("/stop") }, t("Interrupt")) : "",
-    !["done", "left"].includes(r.state) ? h("button", { type: "button", onclick: giveBack }, t("Give it back")) : "");
+    !["done", "left"].includes(r.state) ? h("button", { type: "button", onclick: () => { R.leaving = true; drawAsk(); document.getElementById("run-note").focus(); } }, t("Give it back")) : "");
   drawAsk();
   if (atEnd) scrollTo({ top: document.documentElement.scrollHeight });
 }
+const jobLine = (x) => h("div", { class: "panel job", "data-job": x.job }, h("p", { class: "thinking" }, t("Waiting for {job} in {system}. You can close this page: the agent goes on by itself when it is over.", { job: x.job, system: x.connection })),
+  h("p", { class: "small soft" }, x.asked_at ? [t("Last answer, {time}:", { time: new Date(x.asked_at).toLocaleTimeString() }), " ", h("code", {}, x.status.replace(/\s+/g, " "))] : t("Not asked yet.")));
 const waits = (x) => ["asked", "unknown"].includes(x.state) && !x.decided_by;
 
 /* What the page needs from the person right now. Drawn again only when that changes, so nothing they typed is lost. */
 function drawAsk() {
   const root = document.getElementById("run-ask"), { r } = R;
-  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id]);
+  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id, !!R.leaving]);
   if (root.dataset.key === key) return void root.querySelectorAll("button").forEach((b) => (b.disabled = false));
   root.dataset.key = key;
-  root.replaceChildren(...[r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
+  root.replaceChildren(...[R.leaving && !["done", "left"].includes(r.state) && leavingCard(), r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
     : r.state === "problem" ? h("div", { class: "actions" }, h("button", { type: "button", class: "go", onclick: () => tell("/again") }, t("Try again"))) : null].filter(Boolean));
 }
 function confirmCard(list) {
@@ -208,10 +233,24 @@ function elsewhere() {
   return h("div", { class: "panel" }, h("p", {}, t("The conversation is still here, but the step is not held from this page: {why}", { why })),
     h("div", { class: "actions" }, (x.state === "ready" || own) && h("button", { type: "button", class: "go", onclick: () => startRun(x.id, own) }, t(own ? "Bring it here" : "Go on here")), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the case"))));
 }
-async function giveBack() {
-  if (!confirm(t("Give this step back? The conversation stays here, and you can go on later."))) return;
-  const id = R.r.id;
-  if (await tell("/leave", { text: t("Given back on the web page") })) { const r = await get("/runs/" + id); if (runHere(id)) await took(r); }
+/* Whoever goes on does not see this conversation, so a note helps. The agent can write it, the person has the last word. */
+function leavingCard() {
+  const box = h("textarea", { id: "run-note", rows: 4, maxlength: 4000, oninput: () => { R.note = box.value; } });
+  box.value = R.note || "";
+  const write = h("button", { type: "button", onclick: async () => {
+    write.disabled = true;
+    const id = R.r.id, before = R.r.messages.length;
+    if (!(await tell("/say", { text: t("Write a short note for whoever goes on with this step: what is done, what is still open, and what to watch out for. Only the note, without a greeting.") }))) return;
+    while (runHere(id) && R.leaving && R.r.state === "thinking") await new Promise((ok) => setTimeout(ok, 300));
+    const said = runHere(id) && R.leaving && R.r.messages.slice(before).filter((m) => m.who === "batonlane" && m.text && !m.error).pop(), now = document.getElementById("run-note");
+    if (said && now && !now.value.trim()) now.value = R.note = said.text.slice(0, 4000);
+  } }, t("Let the agent write it"));
+  return h("div", { class: "panel confirm" }, h("h2", {}, t("Give this step back")), h("p", { class: "soft" }, t("The conversation stays here, and you can go on later.")),
+    field(t("What should whoever goes on know? What was changed in other systems is added by itself."), box),
+    h("div", { class: "actions" }, h("button", { type: "button", class: "go", onclick: async () => {
+      const id = R.r.id;
+      if (await tell("/leave", { text: box.value.trim() || t("Given back on the web page") })) { const r = await get("/runs/" + id); if (runHere(id)) { R.leaving = R.note = null; await took(r); } }
+    } }, t("Give it back")), R.r.state === "asking" && write, h("button", { type: "button", onclick: () => { R.leaving = false; drawAsk(); } }, t("Not now"))));
 }
 
 function drawStep() {

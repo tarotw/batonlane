@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,11 +32,31 @@ def pytest_collection_modifyitems(items):
     items.sort(key=lambda i: "tool_model" not in i.fixturenames or "browser" in i.fixturenames)
 
 
+def one_at_a_time(tx):
+    """A thread that holds a connection and asks for a second one stops every server that has many people at once: all
+    connections are held by threads that wait for one more. With few people nobody notices, so the tests look for it."""
+    mine = threading.local()
+
+    @contextmanager
+    def checked():
+        assert not getattr(mine, "busy", False), "a transaction inside a transaction"
+        mine.busy = True
+        try:
+            with tx() as c:
+                yield c
+        finally:
+            mine.busy = False
+
+    return checked
+
+
 @pytest.fixture(scope="session")
 def api():
+    from batonlane_server import db
     from batonlane_server.main import app
     from fastapi.testclient import TestClient
 
+    db.tx = one_at_a_time(db.tx)
     with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
         c.execute(f"CREATE DATABASE {DB}")
     with TestClient(app) as client:

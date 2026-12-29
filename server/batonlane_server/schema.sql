@@ -319,3 +319,18 @@ CREATE TABLE IF NOT EXISTS run_calls (
   UNIQUE (run_id, key)
 );
 CREATE INDEX IF NOT EXISTS run_calls_busy ON run_calls (connection) WHERE state='started';
+-- Long work that a call started in another system. The server asks how it goes, without the model.
+CREATE TABLE IF NOT EXISTS run_jobs (
+  n           bigint PRIMARY KEY REFERENCES run_calls(n),   -- the call that started it
+  run_id      text NOT NULL REFERENCES runs(id),
+  connection  text NOT NULL,
+  tool        text NOT NULL,
+  job         text NOT NULL,             -- its id over there
+  state       text NOT NULL DEFAULT 'open' CHECK (state IN ('open','finished','late','unreachable','dropped')),
+  status      text NOT NULL DEFAULT '',  -- the last answer
+  misses      int NOT NULL DEFAULT 0,    -- questions in a row without an answer
+  next_at     timestamptz NOT NULL,
+  until       timestamptz NOT NULL,
+  asked_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS run_jobs_open ON run_jobs (next_at) WHERE state='open';

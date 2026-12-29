@@ -4,7 +4,8 @@ every call after a fixed time. So this measures Batonlane, not the model. pytest
     uv run python tests/load.py --people 100 --servers 2 --threads 16 --seconds 2
 
 Everyone says one sentence at the same moment, then asks for the answer once a second, like the page does. Each turn needs
-two calls to the model: one to read a skill, one to answer.
+two calls to the model: one to read a skill, one to answer. With `--steps`, everyone does a step on the web page instead: one
+call to the model, one to another system over MCP, and an answer that is written word by word.
 """
 
 import argparse
@@ -15,6 +16,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -22,9 +24,11 @@ from pathlib import Path
 import httpx
 import psycopg
 import uvicorn
+from fastmcp import FastMCP
 
 ADMIN_DSN = os.environ.get("BATONLANE_TEST_DSN", "postgresql://postgres@localhost:5433/postgres")
 SKILL = "---\nname: test-planner\ndescription: Writes a test plan for a build\n---\nWrite a test plan."
+LOOK = "---\nname: look-around\ndescription: Looks at the lab\nmetadata:\n  batonlane-connections: lab\n---\nLook."
 
 
 def free_port() -> int:
@@ -44,12 +48,15 @@ class Model:
         while more:
             part = await receive()
             body, more = body + part.get("body", b""), part.get("more_body", False)
-        messages = json.loads(body)["messages"]
+        asked = json.loads(body)
+        messages = asked["messages"]
         self.calls += 1
         self.now += 1
         self.most = max(self.most, self.now)
         await asyncio.sleep(self.seconds)
         self.now -= 1
+        if asked.get("stream"):
+            return await self.step(messages, send)
         if messages[-1]["role"] == "tool":
             me = set(re.findall(r"I am (u\w+)", json.dumps(messages)))
             name, args = (
@@ -74,6 +81,40 @@ class Model:
         await send({"type": "http.response.start", "status": 200, "headers": head})
         await send({"type": "http.response.body", "body": json.dumps(answer).encode()})
 
+    async def step(self, messages, send):
+        head = [(b"content-type", b"text/event-stream")]
+        await send({"type": "http.response.start", "status": 200, "headers": head})
+        if messages[-1]["role"] == "tool":
+            me = re.search(r"They are (u\w+)", json.dumps(messages))[1]
+            pieces = [{"content": w} for w in ("Hello", " ", me)]
+        else:
+            call = {"index": 0, "id": uuid.uuid4().hex, "type": "function"}
+            pieces = [{"tool_calls": [call | {"function": {"name": "lab_look", "arguments": "{}"}}]}]
+        base = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "fake"}
+        for i, piece in enumerate([*pieces, {}]):
+            end = None if i < len(pieces) else "tool_calls" if "tool_calls" in pieces[0] else "stop"
+            data = base | {"choices": [{"index": 0, "delta": piece, "finish_reason": end}]}
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": f"data: {json.dumps(data)}\n\n".encode(),
+                    "more_body": True,
+                }
+            )
+        await send({"type": "http.response.body", "body": b"data: [DONE]\n\n"})
+
+
+def lab(port: int) -> uvicorn.Server:
+    """Another system with one tool."""
+    mcp = FastMCP("lab")
+
+    @mcp.tool
+    async def look() -> str:
+        await asyncio.sleep(0.2)
+        return "all benches are free"
+
+    return uvicorn.Server(uvicorn.Config(mcp.http_app(), port=port, log_level="error"))
+
 
 def used(pid: int) -> tuple[float, float]:
     """Seconds of CPU, and the most memory in MB, of one process (Linux)."""
@@ -96,8 +137,18 @@ async def main(a) -> bool:
     name = "batonlane_load_" + uuid.uuid4().hex[:8]
     with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
         c.execute(f"CREATE DATABASE {name}")
+    lab_port, folder = free_port(), tempfile.TemporaryDirectory()
+    other = lab(lab_port)
+    if a.steps:
+        serving = asyncio.gather(serving, asyncio.create_task(other.serve()))
+    file = Path(folder.name) / "connections.yaml"
+    file.write_text(
+        f"[{{name: lab, url: 'http://127.0.0.1:{lab_port}/mcp', identity: service, limit: 100, tools: {{look: read}}}}]"
+    )
     env = {
         **os.environ,
+        "BATONLANE_CONNECTIONS_FILE": str(file),
+        "BATONLANE_RUN_CONCURRENCY": str(a.threads),
         "PYTHONPATH": str(Path(__file__).parents[1] / "server"),
         "BATONLANE_DATABASE_URL": ADMIN_DSN.rsplit("/", 1)[0] + "/" + name,
         "BATONLANE_ADMIN_TOKEN": "admin-token",
@@ -114,7 +165,8 @@ async def main(a) -> bool:
                     env=env,
                 )
             )  # fmt: skip
-        limits = httpx.Limits(max_connections=None)
+        # Shorter than the 5 seconds after which uvicorn closes one, or a request meets a connection that is just closing.
+        limits = httpx.Limits(max_connections=None, keepalive_expiry=2)
         async with httpx.AsyncClient(timeout=60, limits=limits, trust_env=False) as web:
             for p in ports:
                 for _ in range(200):
@@ -135,17 +187,25 @@ async def main(a) -> bool:
                 assert r.status_code < 300, f"{r.status_code}: {r.text}"
                 return r.json()
 
-            await ask(0, "admin-token", "POST", "/skills", {"body": SKILL})
+            for skill in (SKILL, LOOK):
+                await ask(0, "admin-token", "POST", "/skills", {"body": skill})
             people = []
             for i in range(a.people):
                 me = "u" + uuid.uuid4().hex[:8]
                 made = await ask(i, "admin-token", "POST", "/tokens", {"principal": me, "scopes": ["work"]})
+                if a.steps:  # only people in a browser may do this
+                    with psycopg.connect(env["BATONLANE_DATABASE_URL"]) as c:
+                        c.execute("UPDATE tokens SET kind='session' WHERE principal=%s", (me,))
+                    step = {"key": "a", "title": "Look", "skill": "look-around"}
+                    case = await ask(i, made["token"], "POST", "/cases", {"title": "t", "steps": [step]})
+                    people.append((me, made["token"], case["tickets"][0]["id"]))
+                    continue
                 draft = await ask(i, made["token"], "POST", "/designs", {})
                 people.append((me, made["token"], draft["id"]))
             slow.clear()
             before = [used(s.pid)[0] for s in servers]
 
-            async def talk(i: int, me: str, token: str, draft: str) -> tuple[float, bool]:
+            async def interview(i: int, me: str, token: str, draft: str) -> tuple[float, bool]:
                 began = time.monotonic()
                 await ask(i, token, "POST", f"/designs/{draft}/say", {"text": f"I am {me}"})
                 while True:
@@ -154,6 +214,15 @@ async def main(a) -> bool:
                     if not d["thinking"]:
                         return time.monotonic() - began, d["messages"][-1]["text"] == f"Hello {me}"
 
+            async def step(i: int, me: str, token: str, ticket: str) -> tuple[float, bool]:
+                began = time.monotonic()
+                r = await ask(i, token, "POST", f"/tickets/{ticket}/run", {})
+                while r["state"] == "thinking":
+                    await asyncio.sleep(0.7)
+                    r = await ask(i, token, "GET", f"/runs/{r['id']}")
+                return time.monotonic() - began, r["messages"][-1]["text"] == f"Hello {me}"
+
+            talk = step if a.steps else interview
             done = await asyncio.gather(*(talk(i, *p) for i, p in enumerate(people)))
             usage = [used(s.pid) for s in servers]
         waits, right = [w for w, _ in done], sum(ok for _, ok in done)
@@ -171,7 +240,7 @@ async def main(a) -> bool:
         for s in servers:
             s.kill()
             s.wait()
-        fake.should_exit = True
+        fake.should_exit = other.should_exit = True
         await serving
         with psycopg.connect(ADMIN_DSN, autocommit=True) as c:
             c.execute(f"DROP DATABASE {name} WITH (FORCE)")
@@ -180,7 +249,13 @@ async def main(a) -> bool:
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--people", type=int, default=50)
+    p.add_argument("--steps", action="store_true", help="steps on the web page instead of interviews")
     p.add_argument("--servers", type=int, default=1)
-    p.add_argument("--threads", type=int, default=16, help="BATONLANE_LLM_CONCURRENCY of each server")
+    p.add_argument(
+        "--threads",
+        type=int,
+        default=16,
+        help="BATONLANE_LLM_CONCURRENCY, or BATONLANE_RUN_CONCURRENCY, of each server",
+    )
     p.add_argument("--seconds", type=float, default=2, help="how long the made-up model takes for one call")
     sys.exit(0 if asyncio.run(main(p.parse_args())) else 1)

@@ -227,6 +227,7 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /runs`、`GET /runs/{id}`、`GET /runs/{id}/calls/{n}` | 本人 | 自己開著的步驟；其中一個的對話、呼叫和正在寫的 `live` 文字；單一呼叫的完整結果 |
 | `POST /runs/{id}/say`、`/stop`、`/again` | 本人 | `text`，工作中也可以送；中斷；出問題後重試 |
 | `POST /runs/{id}/decide` | 本人 | `decisions`：每個等待中的呼叫 `n`，加上 `do`（`yes`、`no`，結果不明時還有 `already`）和 `reason` |
+| `PUT /runs/{id}/files/{name}` | 本人 | body 就是檔案內容，最大 5 MiB |
 | `POST /runs/{id}/done`、`/leave` | 本人 | `handoff`：完成這一步；`text`：交還 |
 
 不需登入：`/.well-known/jwks.json`、`/healthz`、`/readyz`、`/metrics`、`/`（dashboard）、`/install.py`、`/skill.tar.gz`、`/docs`。
@@ -267,7 +268,7 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | `designs` | 未完成的工作流和對話，發布後刪除 |
 | `device_logins`、`login_failures` | 等待確認的 agent；最近一天的密碼錯誤紀錄 |
 | `consults` | 向 server 的 agent 提出的問題和答案，保留 30 天 |
-| `runs`、`run_calls` | 網頁上的步驟：對話，以及對其他系統的每一次呼叫和狀態 |
+| `runs`、`run_calls`、`run_jobs` | 網頁上的步驟：對話、對其他系統的每一次呼叫和狀態，以及正在追蹤的長時間工作 |
 | `jobs` | 等待模型或正在處理的工作，所有 server 共用，說明見下方 |
 | `outbox` | 還沒送出的通知 |
 
@@ -299,6 +300,7 @@ server 定期續期。server 當掉時，另一台在 `BATONLANE_ALIVE_SECONDS` 
 **網頁上的步驟**（`runs.py`）也只是另一個 worker：用 `work` scope 的租約持有 ticket，上面的規則都適用。每次呼叫模型前後都會存下對話。
 對其他系統的每次呼叫，都在送出前先寫進 `run_calls`。所以 server 當掉後，下一台知道做過什麼：只讀取的會重做，沒有收到回應的更動則會問使用者。
 這些步驟排在同一個佇列，但有自己的位置（`BATONLANE_RUN_CONCURRENCY`），不會擋住訪談。
+`following.py` 向其他系統詢問長時間工作的狀態，不經過模型。每次得到回應都會續租，因為設備的數量限制是用進行中的步驟計算的。
 
 答案保留 30 天，只有提問的人看得到。case 的歷史只顯示問題，不顯示答案，因為答案可能引用了其他人看不到的 project。
 交接檢查只會讀該 case 所屬的 project。
@@ -369,7 +371,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | 用真的 OpenLDAP 登入、TLS、群組、連接 agent |
 | `tests/test_grill.py` | 訪談、prompt 與檢查，不需要 server 和資料庫 |
 | `tests/test_interviewer.py` | agent 的工具、指南、上限、沒有工具時的退路、30 人同時訪談 |
-| `tests/test_runs.py` | 網頁上的步驟：身分、確認、中斷、當機、頁面操作，以及整條範例工作流 |
+| `tests/test_runs.py` | 網頁上的步驟：身分、確認、中斷、當機、長時間工作、頁面操作，以及整條範例工作流 |
 | `tests/test_interview_extras.py` | 機密資料的問題、查設備的工具、顯示正在查閱什麼 |
 | `tests/test_helper.py` | 協助工作站：權限、建議的檢查、交接、沒有模型時照常運作 |
 | `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
@@ -377,6 +379,6 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
 | `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |
 
-`tests/load.py` 不在 `pytest` 裡，用來測很多人同時接受訪談，見[多人同時使用](harness.md#9-多人同時使用從單人-agent-到-web-service)。
+`tests/load.py` 不在 `pytest` 裡，用來測很多人同時接受訪談，加上 `--steps` 則測網頁上的步驟，見[多人同時使用](harness.md#9-多人同時使用從單人-agent-到-web-service)。
 
 目前還沒有 CI。這些測試都不使用真的模型，檢查真的模型請見[語言模型](builder.md#語言模型)。
