@@ -53,7 +53,7 @@ nothing secret enters the conversation. `--can` lists what this machine can do, 
 out. It matters when a step says `requires: [lab]`: only workers that offer `lab` get it from `next`.
 
 The login is stored in `~/.batonlane/config.json`, readable only by you. All three tools share it. It is valid for
-90 days; *My agents* on the web page lists your connections and can end them.
+90 days; *Connect your own agent* on the web page lists your connections and can end them.
 
 If your server has no company sign-in, the command asks for a token instead. Then run it in your own terminal, not through
 the agent, and use a token with only the `work` scope.
@@ -167,7 +167,7 @@ You talk to your agent as usual. It runs the commands. (`batonlane` stands for `
 | "The plan was wrong" | `batonlane rework T-9 "…"` | The steps from T-9 to here are copied and done again |
 | "It broke" | `batonlane fail "…"` | Tried again after a pause, up to 3 times |
 | "I'm on my laptop now" | `batonlane take T-12 --takeover` | Moves *your own* ticket here. The old session can no longer write |
-| "Turn how I work into a workflow" | an interview, then `batonlane workflows --save` | A draft that a person activates |
+| "Turn how I work into a workflow" | an interview, then `batonlane workflows --save` | A draft. You ask a colleague on the page to pass it |
 
 All commands are in [commands.md](../../skill/batonlane-tickets/references/commands.md).
 
@@ -205,7 +205,7 @@ handoff, appear in the history of the case.
 ### Waiting for a person
 
 Agents cannot approve. When a step has a gate, the agent says that it is waiting, and a person decides on the
-dashboard under **Needs you**: approve or refuse, accept or send back, answer, or try again. Sending back needs a
+dashboard under **Review**: approve or refuse, accept or send back, answer, or try again. Sending back needs a
 comment, which the next worker sees first.
 
 ### If a session ends in the middle

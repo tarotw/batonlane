@@ -54,10 +54,12 @@ the person who improved it has to accept the result.
 alice workflows --save examples/workflows/first-relay.yaml
 ```
 
-This only stores a draft, because a workflow starts to count when a person says so. In Alice's window, open *Workflows →
-first-relay* and press **Activate**.
+This only stores a draft that nobody else sees, because a workflow starts to count when a colleague has looked at it:
 
-You can also build one without a file: *Workflows → New workflow* asks how you work and writes it for you.
+1. In Alice's window, open *Workflows → first-relay*, write `bob` under *Who should review it?*, and press **Ask for the review**.
+2. In Bob's window, open **Review**. He sees the steps and presses **Pass and open it**.
+
+You can also build one without a file: *Home → Build a workflow* asks how you work and writes it for you.
 
 ## 4. Alice does the first step
 
@@ -117,14 +119,14 @@ The answer is `T-2 is now 'review'`: it waits for a person.
 
 ## 6. Alice accepts the result
 
-In Alice's window, open **Needs you**. A new request can take 15 seconds to appear. She sees Bob's summary and his file, and
+In Alice's window, open **Review**. A new request can take 15 seconds to appear. She sees Bob's summary and his file, and
 presses **Accept**, or writes a comment and sends it back. Bob does not get this request, because nobody reviews their own work.
 
 ```sh
 alice list --cases      # C-1 [done] first-relay coffee (default) {'done': 2}
 ```
 
-Click the case under *Cases* to see who did what, and when.
+Click it under *Runs* to see who did what, and when.
 
 ## 7. Now with your agent
 
@@ -162,6 +164,6 @@ To remove the skill and Alice's login too, delete `~/.agents/skills/batonlane-ti
 | `password authentication failed` in the server's log | `.env` was made again after the first start. For the demo, clean up and start again |
 | `Not confirmed yet` | Confirm the code in the browser, then run the same `login` command again |
 | `Logged in as alice` where you expected Bob | The link was opened in Alice's window. Run `bob login` again and use the private window |
-| `no active workflow 'first-relay'` | Press **Activate** in step 3 |
-| `Nothing to do right now` | The step before is not finished, or it waits for a person. Look under *Cases* |
+| `no active workflow 'first-relay'` | Let Bob pass the workflow, as in step 3 |
+| `Nothing to do right now` | The step before is not finished, or it waits for a person. Look under *Runs* |
 | Anything else | `docker compose logs server`, and please [open an issue](https://github.com/tarotw/batonlane/issues) |

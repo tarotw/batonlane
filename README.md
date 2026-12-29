@@ -85,10 +85,10 @@ flowchart LR
 2. **Start** it. Batonlane creates a case with one ticket for each step.
 3. **Work.** Ask your agent "what should I work on next?" It takes a ticket, does it, attaches the files and writes the
    handoff.
-4. **Decide.** Where a step has a gate, a person approves it or sends it back.
+4. **Decide.** Where a step has a gate, a person approves it or sends it back. A new workflow is reviewed the same way before others can use it.
 5. **Continue.** The next step goes to the next person, in their own tool, with everything they need to know.
 
-![The page "Needs you": a result to review and a question to answer](docs/images/inbox-en.png)
+![The page "Review": a colleague's result with its report, ready to accept or send back](docs/images/review-en.png)
 
 ### Terms
 

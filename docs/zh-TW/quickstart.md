@@ -54,9 +54,12 @@ bob   login --url http://localhost:8080     # 在 Bob 的無痕視窗打開連�
 alice workflows --save examples/workflows/first-relay.yaml
 ```
 
-這時只存成草稿，因為工作流要由人啟用才算數。在 Alice 的視窗打開「工作流 → first-relay」，按**啟用**。
+這時只存成別人看不到的草稿，因為工作流要有同事看過才算數：
 
-不寫檔案也可以：「工作流 → 建立工作流」會問你平常怎麼做事，再幫你整理成工作流。
+1. 在 Alice 的視窗打開「工作流 → first-relay」，在「請誰審核？」填 `bob`，按**送出審核**。
+2. 在 Bob 的視窗打開**審核**，看過步驟後按**通過並開放**。
+
+不寫檔案也可以：「首頁 → 建立工作流」會問你平常怎麼做事，再幫你整理成工作流。
 
 ## 4. Alice 做第一步
 
@@ -116,14 +119,14 @@ bob done --summary "補上建議的份量，其他維持 Alice 的寫法。"
 
 ## 6. Alice 確認結果
 
-在 Alice 的視窗打開**待我處理**，新的項目最多要等 15 秒才會出現。她會看到 Bob 的摘要和檔案，可以按**通過**，
+在 Alice 的視窗打開**審核**，新的項目最多要等 15 秒才會出現。她會看到 Bob 的摘要和檔案，可以按**通過**，
 也可以寫下意見後退回修改。Bob 那邊不會出現這個項目，因為沒有人能審自己做的東西。
 
 ```sh
 alice list --cases      # C-1 [done] first-relay coffee (default) {'done': 2}
 ```
 
-到「案件」點進這個案件，可以看到誰在什麼時候做了什麼。
+到「執行」點進這一次，可以看到誰在什麼時候做了什麼。
 
 ## 7. 換你的 agent 來做
 
@@ -161,6 +164,6 @@ rm -r ~/.batonlane-bob note.md better.md
 | server 的 log 出現 `password authentication failed` | 第一次啟動後又重新產生了 `.env`。試用環境直接清除再重來即可 |
 | `Not confirmed yet` | 先在瀏覽器確認代碼，再執行一次同樣的 `login` 指令 |
 | 應該是 Bob，卻出現 `Logged in as alice` | 連結開在 Alice 的視窗了。重新執行 `bob login`，改用無痕視窗打開 |
-| `no active workflow 'first-relay'` | 到第 3 步的頁面按**啟用** |
-| `Nothing to do right now` | 前一步還沒完成，或正在等人處理。到「案件」查看 |
+| `no active workflow 'first-relay'` | 照第 3 步，由 Bob 通過這條工作流 |
+| `Nothing to do right now` | 前一步還沒完成，或正在等人處理。到「執行」查看 |
 | 其他狀況 | 看 `docker compose logs server`，也歡迎[開 issue](https://github.com/tarotw/batonlane/issues) |

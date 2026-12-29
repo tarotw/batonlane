@@ -110,7 +110,7 @@ kubectl -n batonlane rollout status deployment/batonlane-server
 | scope | 可以做什麼 | 給誰 |
 |---|---|---|
 | `work` | 建立 case、領 ticket、完成 ticket、儲存 workflow 草稿 | 每個人的 agent，以及 runner |
-| `approve` | 核准、退回、回答、重試、跳過、取消、啟用 workflow、設定排程 | 人，用在 dashboard |
+| `approve` | 核准、退回、回答、重試、跳過、取消、通過 workflow、設定排程 | 人，用在 dashboard |
 | `admin` | 全部，包括 token 和設備 | 管理員 |
 
 **`approve` token 不要放在執行 agent 的電腦上。** agent 會用那台電腦上的 token 工作。如果同一個 token 能核准，
@@ -148,7 +148,7 @@ curl -fsS -X DELETE $BATONLANE/v1/tokens/alice -H "Authorization: Bearer $BATONL
 curl -fsS -X PUT "$BATONLANE/v1/resources/testbed?capacity=2" -H "Authorization: Bearer $BATONLANE_ADMIN_TOKEN"
 ```
 
-**workflow。** 有 `work` token 的人可以存草稿，通常由 agent 代勞。再由人到 dashboard 的「工作流」頁啟用。更簡單的做法是直接[在網頁上建立](builder.md)。
+**workflow。** 有 `work` token 的人可以存草稿，通常由 agent 代勞。再到「工作流」頁送出審核，由同事[通過](builder.md#使用者怎麼用)。更簡單的做法是直接在網頁上建立。
 repo 裡有一個[範例](../../examples/workflows/regression.yaml)：
 
 ```sh
@@ -163,7 +163,7 @@ curl -fsS -X PUT $BATONLANE/v1/schedules/nightly -H "Authorization: Bearer $APPR
   "workflow": "regression", "project": "alpha", "title": "Nightly regression", "inputs": {"build": "nightly"}}'
 ```
 
-server 停機期間錯過好幾次時，恢復後只補一次。下次執行時間和最近的錯誤可以在 dashboard 看到。
+server 停機期間錯過好幾次時，恢復後只補一次。下次執行時間和最近的錯誤可以在 `/#/schedules` 看到，這一頁不在選單裡。
 
 ## 通知
 
@@ -174,7 +174,7 @@ server 停機期間錯過好幾次時，恢復後只補一次。下次執行時�
  "text": "Plan covers 38 cases", "url": "https://batonlane.example.com/#/cases/C-3"}
 ```
 
-`kind` 有 `approval`、`review`、`question`、`failed`、`handoff`、`reminder` 六種。送失敗會隔一段時間重送，間隔越來越長，
+`kind` 有 `approval`、`review`、`question`、`failed`、`handoff`、`reminder`，以及 `workflow-review`（請你審核工作流）和 `workflow-decided`（審核結果）。後兩種沒有 `case` 和 `ticket`。送失敗會隔一段時間重送，間隔越來越長，
 所以同一則可能收到兩次。大部分聊天工具有自己的格式，中間要放一個小程式轉換。
 
 ## 備份、還原與升級
@@ -212,6 +212,6 @@ git pull && docker compose up -d --build --wait
 | 其他電腦連不到 | 沒有反向代理時本來就是這樣，server 只聽 `127.0.0.1` |
 | `missing or unknown token` | token 打錯或已撤銷，重發一個 |
 | ticket 一直是 `ready`，沒有人領到 | 沒有 worker 具備它的 `requires`、它指派給了某人，或設備用滿了。`batonlane take T-12` 會說明原因；但它不檢查 `requires`，所以不會提到這一項 |
-| 排程沒有動作 | 看 dashboard 的「最近錯誤」。多半是 workflow 沒有啟用中的版本 |
+| 排程沒有動作 | 打開 `/#/schedules` 看「最近錯誤」。多半是 workflow 沒有啟用中的版本 |
 
 看紀錄：`docker compose logs -f server`。監控數字：`/metrics`。

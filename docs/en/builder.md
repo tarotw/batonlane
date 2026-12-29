@@ -16,23 +16,28 @@ anyone can start and hand over, in their own agent or [on the web page](web-step
 ## For people
 
 1. **Sign in** with your company account.
-2. **My agents**: install the skill and connect your agent, once per machine. The command shows a code; you confirm it on
-   the page. No token is copied. Your agent may work under your name, but it can never approve.
-3. **Workflows → New workflow**: answer the questions. The steps appear next to the conversation, and everything there
+2. **Home → Build a workflow**: answer the questions. The steps appear next to the conversation, and everything there
    can also be changed by hand. The list *still open* shows what Batonlane will ask about.
    Every question comes with a suggested answer and the reason: click it, or write your own. For approvals, the way back
-   when something fails, and confidential data, the page then asks whether Batonlane understood you correctly.
-4. Once everything is decided, **Publish**, then **Start**. Say the sentence that the page shows to your agent, for example "Use Batonlane to take T-12".
-5. When a step is finished, the next person sees it under *Needs you → Your steps*, with the sentence for their own agent.
+   when something fails, what changes from run to run, and confidential data, the page then asks whether Batonlane understood you correctly.
+3. Once everything is decided, **Finish building**. Nobody else sees the workflow yet.
+4. **Start a trial.** You do every step yourself and nobody has to review anything. Only you see the trial. What you approve in other
+   systems does happen, though.
+5. **Ask for the review**, and name who should do it. They see the steps, or what changed, old next to new. When they pass it,
+   everyone can run the workflow. If they send it back, their reason is on your *Home* page.
+6. **Run it** and go through the steps [on the page](web-steps.md). *Home* shows whose turn it is, and *Review* what colleagues
+   need your word on. To use your own agent, install the skill once under *Connect your own agent*: the command shows a code, and you
+   confirm it on the page. Your agent may work under your name, but it can never approve.
 
-For every step, a workflow now records:
+A workflow has a `title`, which people read and which can be in any language, a short `name` for commands, and `inputs`: what has to be
+filled in at every start. For every step it records:
 
 | Field in the file | Meaning |
 |---|---|
 | `skill` | The skill the agent must use. If a colleague does not have it, `batonlane skills --install NAME` gets it |
 | `by: person` | Done by hand. The agent tells the user what to do and records the result. Runners skip it |
 | `gap` | The skill that is missing. All gaps are listed on the *Skills* page |
-| `assignee` | An account, `@starter` (whoever starts the case) or `@anyone` |
+| `assignee` | An account, `@starter` (whoever starts the workflow) or `@anyone` |
 | `deliver` | What the next person must find |
 | `outputs` | Files or links that must be attached. The step cannot be finished without them |
 | `reviewer` | Who approves or reviews: an account, or `@other`, anyone but the person who did it |
@@ -40,7 +45,15 @@ For every step, a workflow now records:
 **Workflows get better by being used.** Whoever runs one can tell their agent what got in the way. It appears on the
 workflow's page, and *Change* starts the conversation with it. Press *Handled* when it is dealt with.
 
-You can publish your own workflow without the `approve` scope. Changing someone else's needs it.
+**Who opens a workflow to everyone:**
+
+| Version | Who has to pass it |
+|---|---|
+| Your own workflow, new or changed | Someone else with the `approve` scope: the person you name, or anyone if you name nobody |
+| A change to a colleague's workflow | The colleague who owns it |
+| Back to a version that was open before | Nobody else: the owner does it with one click |
+
+Until then everyone goes on with the version from before. An administrator can open any version. Connected agents can only save drafts.
 
 ## Signing in with LDAP
 
@@ -153,7 +166,7 @@ by the name. A gateway in between must offer `/v1/responses` too. To set the eff
 
 The model is sent the conversation, the draft, and the names and descriptions of skills. With tools, it can also read the
 `SKILL.md` of any skill in the catalog and every active workflow. Interviews send no tickets. [Help for workstations](agents.md#batonlanes-own-agent)
-does: the ticket, its case, and attached text files the agent opens. Only the owner of a draft can read its conversation, and it is deleted when the workflow is published.
+does: the ticket, its case, and attached text files the agent opens. Only the owner of a draft can read its conversation, and it is deleted when the workflow is finished.
 
 **Check the model before people use it:**
 
@@ -199,7 +212,7 @@ There are three levels, and only the last one needs the real model:
 
 | Level | What answers | What it shows |
 |---|---|---|
-| **1. No model at all** | A fixed list of questions, built in | The whole product: sign-in, catalog, drafts, publishing, hand-over |
+| **1. No model at all** | A fixed list of questions, built in | The whole product: sign-in, catalog, drafts, trial runs, reviews, hand-over |
 | **2. Automated tests** | A small fake server that says what the test tells it to | That Batonlane copes with a model: broken JSON, invented skills, errors, timeouts, edits made meanwhile |
 | **3. `llm_check`** | The real model, inside your network | Whether this model asks well and gets the workflow right |
 
@@ -239,16 +252,17 @@ sequenceDiagram
 
 - **Batonlane decides what is still open, not the model.** So a weak model can ask clumsily, but it cannot forget to ask who
   takes a step, or declare a half-finished workflow complete.
+- **Every new workflow is asked what changes from run to run,** such as the number of a build. That becomes a field to fill in at the start.
 - **Every new workflow is asked about confidential data:** which steps handle it, and where it may be stored. If none do, one
   click settles it.
 - **Every question has a suggested answer.** A model that leaves it out is asked for it once. Only the opening question, and
   the list of steps in the fixed questions, have none, because only the person knows.
-- **Approvals, rework and confidential data are settled by the person, not the model.** The model writes down what it
+- **Inputs, approvals, rework and confidential data are settled by the person, not the model.** The model writes down what it
   understood, and the person confirms it. If the model later changes an approval or adds a step, they confirm again.
-- **Nothing can be published while something is open.** That holds without a model too: the fixed questions, or the page
+- **Nothing can be finished while something is open.** That holds without a model too: the fixed questions, or the page
   itself, can decide everything.
-- **The agent can only read.** It has no shell, no files and no network, and never runs a skill. People run the skills in
-  their own agent. The page shows what it is reading, and afterwards what it looked at.
+- **The interviewer can only read.** It has no shell, no files and no network, and never runs a skill. Skills run when
+  people run the workflow. The page shows what it is reading, and afterwards what it looked at.
 - **The model never writes the workflow.** It proposes changes. One that names a skill that does not exist, or makes a
   circle, is refused.
 - **Every turn sends the whole state.** Nothing depends on the model's memory, so any server and any model can continue.

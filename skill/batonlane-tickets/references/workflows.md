@@ -40,7 +40,8 @@ Interview the user. Ask one question at a time, and look things up instead of as
 6. How do you know the whole thing is finished?
 
 Then write the file, read it back to the user in plain words, and save it with
-`batonlane workflows --save file.yaml`. It is stored as a draft. A person activates it on the dashboard.
+`batonlane workflows --save file.yaml`. It is stored as a draft that only its author sees. On its
+page in Batonlane they can try it and ask a colleague to pass it. You cannot open it to others.
 
 ```yaml
 name: regression
