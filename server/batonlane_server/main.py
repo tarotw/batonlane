@@ -18,7 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, catalog, config, db, designs, directory, helper, service, workflow
+from . import accounts, catalog, config, db, designs, directory, helper, service, work, workflow
 from .errors import BatonlaneError
 from .service import Actor
 from .workflow import SLUG, Step, Steps
@@ -68,13 +68,17 @@ async def lifespan(_: FastAPI):
         log.warning("BATONLANE_LDAP_URL is not encrypted: passwords cross the network in the clear")
     stop = threading.Event()
     threads = [
-        threading.Thread(target=t, args=(stop,), daemon=True) for t in (_tick_forever, _catalog_forever)
+        threading.Thread(target=t, args=(stop,), daemon=True)
+        for t in (_tick_forever, _catalog_forever, work.dispatch_forever, work.stay_alive)
     ]
     for t in threads:
         t.start()
     yield
     stop.set()
-    designs.pool.shutdown(wait=False, cancel_futures=True)
+    try:
+        await run_in_threadpool(work.close)
+    except Exception:
+        log.exception("could not hand over the work in progress")  # the others notice it by themselves
     for t in threads:
         await run_in_threadpool(t.join, 10)
     db.close_pool()
@@ -265,7 +269,7 @@ def readyz():
 
 @app.get("/metrics", response_class=PlainTextResponse)
 def metrics():
-    return service.metrics()
+    return "\n".join([service.metrics(), *work.metrics(), ""])
 
 
 @app.get("/", response_class=HTMLResponse)

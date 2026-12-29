@@ -100,7 +100,7 @@ harness 可以拆成七個零件。每個零件都對應到明確的程式位置
 
 ```python
 agent = Agent(
-    OpenAIChatModel(config.LLM_MODEL, provider=..., profile=PLAIN),
+    _model(client),  # 選 Chat Completions 或 Responses API
     instructions=instructions,
     output_type=ToolOutput(answer, name="reply", description="Your answer. This ends your turn."),
     tools=[Tool(t) for t in tools],
@@ -438,7 +438,7 @@ def ask(form: dict, talk: str, known_people: set[str]) -> Answer:
 有兩個實際踩到的地方：
 
 - 新的指南種類，必須在程式碼的 `server/batonlane_server/guides/` 底下也有同名資料夾，裡面至少放一份指南。只放在自己的指南資料夾會直接出錯。
-- `agent.run` 是同步函式，內部會啟動自己的事件迴圈。不能從 `async def` 裡直接呼叫，要像 `designs.py` 一樣交給 `agent.pool`。
+- `agent.run` 是同步函式，內部會啟動自己的事件迴圈。不能從 `async def` 裡直接呼叫，要像 `designs.py` 一樣排進 `work` 的佇列，由背景執行緒處理。
 
 ## 6. 測試、除錯與建議路線
 
@@ -607,7 +607,7 @@ Add what is right and run `done` again. If it does not apply, run the same comma
 | 沒有設定模型，或模型不會用工具 | `consult` 說明無法回答；`done` 跳過檢查 |
 | 模型出錯 | `consult` 回報失敗原因；`done` 直接完成 |
 | 交接檢查超過 60 秒 | `done` 不再等，直接完成 |
-| server 中途重啟 | 問題標為失敗，請 agent 再問一次 |
+| server 中途重啟 | 由另一台（或重啟後的同一台）接手重做，agent 不用再問。排隊超過 5 分鐘則標為失敗，請 agent 再問一次 |
 | 同一人已有 3 個問題在處理 | 拒絕新問題，請他先等答案 |
 
 和訪談不同，這裡沒有「不用工具的單次回答」退路。沒有查證過的建議比沒有建議更糟。
@@ -874,7 +874,7 @@ async with AsyncOpenAI(base_url=config.LLM_URL, api_key=config.LLM_API_KEY or "n
 
 ```python
 agent = Agent(
-    OpenAIChatModel(config.LLM_MODEL, provider=OpenAIProvider(openai_client=client), profile=PLAIN),
+    _model(client),  # OpenAIChatModel；OpenAI 的推理模型則是 OpenAIResponsesModel
     instructions=instructions,  # 第一步
     output_type=ToolOutput(answer, name="reply", description="..."),  # 第三步
     tools=[Tool(t) for t in tools],  # 第二步
@@ -993,7 +993,7 @@ OpenCode 這類工具的前提是「一個人、一台電腦、一個工作目�
 | 你是誰 | 就是這台電腦的使用者 | 每個請求都用 LDAP 登入後的身分檢查 |
 | 對話存在哪裡 | 本機的 session | PostgreSQL 的 `designs`，每列有 `owner` |
 | 能做什麼 | shell、改檔案，所以需要隔離 | 只有幾個唯讀函式，所以不需要每人一個容器 |
-| 誰在執行 | 使用者的一個程序 | 所有人共用的執行緒池 |
+| 誰在執行 | 使用者的一個程序 | 任何一台有空位的 server |
 | 等模型的時候 | 畫面等著 | HTTP 請求早就結束，由背景繼續 |
 | 關掉再打開 | 回到同一台電腦 | 換瀏覽器、換 server 都能繼續 |
 
@@ -1005,18 +1005,18 @@ OpenCode 這類工具的前提是「一個人、一台電腦、一個工作目�
 sequenceDiagram
   participant U as 瀏覽器
   participant A as server（任何一台）
-  participant Q as 執行緒池（每台 16 個）
+  participant Q as 背景執行緒（每台 16 個）
   participant D as PostgreSQL
   participant M as 語言模型
   U->>A: 送出回答
-  A->>D: 存訊息，turn 加一，標記思考中
-  A->>Q: 排進佇列
+  A->>D: 存訊息，turn 加一，同時排進佇列
   A-->>U: 立刻回應
-  par 背景執行
+  par 背景執行（任何一台）
+    Q->>D: 領一件工作
     Q->>D: 讀 skill
     Q->>M: 呼叫模型（可能好幾次）
     M-->>Q: 答案
-    Q->>D: 鎖住這一列，套用修改
+    Q->>D: 刪掉工作，套用修改
   and 每秒詢問一次
     U->>A: 好了嗎
     A->>D: 讀這一列
@@ -1031,32 +1031,39 @@ with db.tx() as c:
     row = _row(c, actor, design_id, lock=True)  # 只找得到自己的，而且鎖住
     if row["thinking"]:
         raise Conflict("Batonlane is still working on your last answer")
-    row = c.execute(
-        """UPDATE designs SET messages=%s, turn=turn+1, busy_until=now()+make_interval(secs => %s) ...""", ...
-    ).fetchone()
-pool.submit(_think, row)  # 交給背景
-return _show(row)  # 使用者不用等模型
+    row = c.execute("""UPDATE designs SET messages=%s, turn=turn+1 ...""", ...).fetchone()
+    work.add(c, "interview", design_id, actor.name)  # 和訊息一起存，不會只成功一半
+work.wake()  # 這台有空就馬上開始
+return get(actor, design_id)  # 使用者不用等模型
 ```
 
-**背景做完，再寫回去**（`designs._think`，已精簡）：
+**背景做完，再寫回去**（`designs._turn`，已精簡）：
 
 ```python
 turn = interviewer.ask(iv, Library(row["id"], row["turn"]))  # 這裡最久，沒有佔用資料庫連線
 with db.tx() as c:
+    if not work.finish(c, job):
+        return  # 這件工作已經由別台接手，答案作廢
     now = c.execute(
         "SELECT * FROM designs WHERE id=%s AND turn=%s FOR UPDATE", (row["id"], row["turn"])
     ).fetchone()
     if not now:
         return  # 已經有更新的一輪，丟掉這個舊答案
     draft, settled, proposed = grill.advance(draft, settled, proposed, turn, skills)
-    c.execute("UPDATE designs SET draft=%s, ... busy_until=NULL ...")
+    c.execute("UPDATE designs SET draft=%s, ...")
 ```
 
-**執行緒池只有一行**，訪談、`consult` 和交接檢查共用它：
+**佇列是一張資料表 `jobs`**，訪談、`consult` 和交接檢查共用，程式在 [`work.py`](../../server/batonlane_server/work.py)。領工作的那一句（已精簡）：
 
-```python
-pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="model")
+```sql
+UPDATE jobs SET claim=%s, tries=tries+1, alive_until=now()+make_interval(secs => 30) WHERE id = (
+  SELECT j.id FROM jobs j LEFT JOIN busy USING (owner)      -- busy：每個人正在處理幾件
+  WHERE (j.claim IS NULL OR j.alive_until < now())          -- 沒人領，或領走的 server 不見了
+    AND coalesce(busy.n, 0) < 2                             -- 每人最多 2 個位置
+  ORDER BY coalesce(busy.n, 0), j.id LIMIT 1)               -- 沒佔位置的人優先
 ```
+
+領走之後，server 每 10 秒更新一次 `alive_until`。它當掉就不會再更新，30 秒後另一台會接手。`claim` 是每次領取都不同的號碼，所以原本那台就算其實還活著，晚到的答案也寫不進去。
 
 等模型時執行緒只是睡著，不耗 CPU。每個執行緒裡的 `asyncio.run` 有自己的事件迴圈，彼此看不到對方的變數。
 
@@ -1086,6 +1093,7 @@ server 之間不選領袖，靠 PostgreSQL 的鎖協調：
 | --- | --- |
 | 啟動時更新資料表 | `pg_advisory_xact_lock`，一台一台來 |
 | 兩個人同時領 ticket | 同一種鎖，加上 `FOR UPDATE ... SKIP LOCKED` |
+| 領模型的工作 | `pg_advisory_xact_lock`，領的人才數得準每人佔了幾個位置 |
 | 發送通知 | `FOR UPDATE SKIP LOCKED`，每則只有一台拿到 |
 | 同一場訪談的修改 | 鎖住那一列 |
 
@@ -1127,15 +1135,16 @@ uv run python tests/load.py --people 100 --servers 2 --threads 16 --seconds 2
 
 ### 9.6 目前的上限和還沒解決的地方
 
+已經解決的：思考到一半 server 重啟或當掉，會由另一台自動重做，使用者只會覺得這次比較久。每個人最多同時佔 2 個位置，排隊時畫面會顯示前面還有幾個。這兩件事有測試，包含真的把 server 程序強制關掉。
+
+還沒解決的：
+
 | 問題 | 會發生什麼事 | 現在怎麼辦 |
 | --- | --- | --- |
-| **思考到一半 server 重啟** | 那一輪會遺失，而且畫面最多卡在「思考中」約 10 分半，之後才能重試。已實測：正常關閉和當掉都一樣 | 挑沒人使用的時段更新。對話和草稿不會遺失 |
-| **排隊只在那一台的記憶體裡** | 別台有空也不會來幫忙 | 靠負載平衡分散。訪談排超過 10 分鐘（`consult` 是 5 分鐘）會失效，由使用者重試 |
 | **沒有整體的上限** | 每台各算各的，加 server 就會加大對模型的壓力 | 總數控制為「台數 × 執行緒數」，不要超過模型能承受的量 |
 | **模型回 429（太忙）不會自動重試** | 使用者看到錯誤，要自己按重試 | 在模型前面的 gateway 做排隊或重試 |
-| **訪談沒有每人的上限** | 一個人開很多份草稿同時問，會佔掉別人的位置。`consult` 有每人 3 個的限制，訪談沒有 | 目前沒有 |
 | **互動和背景工作共用執行緒** | 大量 `consult` 會讓訪談排隊 | 調高 `BATONLANE_LLM_CONCURRENCY` |
-| **看不到排隊情形** | 沒有「幾個人在等、等多久」的指標，所以也無法自動擴充 | 只能看 log |
+| **看不到每輪的用量** | `/metrics` 有排隊件數和等待秒數，但沒有呼叫次數和 token | 看模型 server 的紀錄 |
 | **發現模型不會用工具，只記在那一台** | 每台各自發現一次 | 影響很小 |
 | **PostgreSQL 是單點** | 它停了，全部都停 | 使用公司有備援的資料庫。每台 server 最多用 10 條連線 |
 
@@ -1143,13 +1152,12 @@ uv run python tests/load.py --people 100 --servers 2 --threads 16 --seconds 2
 
 ### 9.7 建議的加強順序
 
-1. **縮短重啟後的等待。** 讓 server 執行時定期更新 `busy_until`，例如每 10 秒延長 30 秒。server 消失後，使用者半分鐘內就能重試。這是最影響體感的缺口，改動也小。
-2. **限制每人同時思考的訪談數**，照 `helper.consult` 已有的做法。
-3. **加上指標**：排隊人數、等待秒數、每輪呼叫次數和 token。有了數字才知道要不要做後面的事。
-4. **把佇列放進 PostgreSQL**，用已經在領 ticket 的 `SKIP LOCKED` 方法。任何一台有空就來領，也能設定整體上限。
-5. **改成共用事件迴圈**，也就是 8.5 的第二種寫法。單台能同時等更多人，但 CPU 的極限還在，所以要搭配增加 server。
+1. **模型回 429 時自動重試**，等待時間逐次拉長。
+2. **補齊指標**：每輪呼叫次數和 token。
+3. **設定所有 server 合計的上限**。佇列已經在資料庫裡，領工作時多數一次就好。
+4. **改成共用事件迴圈**，也就是 8.5 的第二種寫法。單台能同時等更多人，但 CPU 的極限還在，所以要搭配增加 server。
 
-前三項在開放給很多人之前就該做。後兩項等指標顯示真的不夠再做。
+後兩項等指標顯示真的不夠再做。
 
 ## 10. 參考資料
 

@@ -190,15 +190,3 @@ def test_a_slow_answer_is_fetched_later_and_nobody_floods_the_model(tool_model, 
     assert w("GET", f"/consults/{first[0]}")["state"] == "thinking"
     for q in first:
         assert w("GET", f"/consults/{q}?wait=20")["result"]["answer"] == "Here it is."
-
-
-def test_a_lost_answer_says_so(tool_model, user, monkeypatch):
-    from batonlane_server import db
-
-    w = user()
-    monkeypatch.setattr(agent.pool, "submit", lambda *_: None)
-    q = w("POST", "/consults", {"text": "x"}, 201)["id"]
-    with db.tx() as c:
-        c.execute("UPDATE consults SET busy_until=now() WHERE id=%s", (q,))
-    r = w("GET", f"/consults/{q}")
-    assert r["state"] == "failed" and "Ask again" in r["result"]["error"]

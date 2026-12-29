@@ -211,7 +211,6 @@ CREATE TABLE IF NOT EXISTS designs (
   messages    jsonb NOT NULL DEFAULT '[]',
   rev         int NOT NULL DEFAULT 1,
   turn        int NOT NULL DEFAULT 0,
-  busy_until  timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -254,8 +253,27 @@ CREATE TABLE IF NOT EXISTS consults (
   question    text NOT NULL DEFAULT '',
   state       text NOT NULL DEFAULT 'thinking' CHECK (state IN ('thinking','done','failed')),
   result      jsonb NOT NULL DEFAULT '{}',
-  busy_until  timestamptz NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS consults_owner ON consults(owner, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS one_check_per_lease ON consults(ticket_id, lease_id) WHERE kind = 'handoff';
+
+-- Work for the model that waits or is being done. A job is deleted in the transaction that saves its result.
+CREATE TABLE IF NOT EXISTS jobs (
+  id          bigserial PRIMARY KEY,
+  kind        text NOT NULL,             -- interview or consult
+  ref         text NOT NULL,             -- the row it is about
+  owner       text NOT NULL,
+  claim       uuid,                      -- of the server that works on it. Whoever takes it next gets another
+  alive_until timestamptz,               -- that server says again and again that it is still there
+  tries       int NOT NULL DEFAULT 0,
+  start_before timestamptz,              -- nobody needs it after that
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (kind, ref),
+  CHECK ((claim IS NULL) = (alive_until IS NULL))
+);
+ALTER TABLE consults ADD COLUMN IF NOT EXISTS handoff jsonb;  -- what is being checked
+ALTER TABLE consults ADD COLUMN IF NOT EXISTS projects text[] NOT NULL DEFAULT '{}';  -- what the asker may see
+ALTER TABLE consults ADD COLUMN IF NOT EXISTS platform text;
+ALTER TABLE consults DROP COLUMN IF EXISTS busy_until;
+ALTER TABLE designs DROP COLUMN IF EXISTS busy_until;

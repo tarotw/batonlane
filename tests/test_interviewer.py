@@ -231,3 +231,53 @@ def test_a_missing_suggestion_is_asked_for_once(tool_model):
     turn = interviewer.ask(interview(), Shelf())
     assert turn.repairs == 1 and turn.reply.message == "Who runs it?" and len(tool_model.asked) == 2
     assert "no suggested answer" in json.dumps(tool_model.asked[1][2]["messages"])
+
+
+# --- OpenAI's Responses API ---
+
+
+@pytest.fixture
+def responses_model(tool_model, monkeypatch):
+    """The same model behind /v1/responses, which looks different in both directions."""
+    monkeypatch.setattr(config, "LLM_API", "responses")
+    return tool_model
+
+
+@pytest.mark.parametrize(
+    "setting, name, wanted",
+    [
+        ("auto", "qwen3-32b", False),
+        ("auto", "gpt-6.2-sol", True),
+        ("chat", "gpt-6.2-sol", False),
+        ("responses", "qwen3-32b", True),
+    ],
+)
+def test_which_api_a_model_needs(monkeypatch, setting, name, wanted):
+    monkeypatch.setattr(config, "LLM_API", setting)
+    monkeypatch.setattr(config, "LLM_MODEL", name)
+    assert agent.responses() == wanted
+
+
+def test_an_interview_through_the_responses_api(responses_model, monkeypatch):
+    monkeypatch.setattr(config, "LLM_EXTRA", {"reasoning_effort": "low", "max_completion_tokens": 9000})
+    responses_model.answers = [[("read_skill", {"name": "test-planner"})], reply("Next?", [PLAN])]
+    turn = interviewer.ask(interview(), Shelf())
+    assert turn.reply.message == "Next?" and turn.read == ["test-planner"]
+    assert [path for path, _, _ in responses_model.asked] == ["/v1/responses"] * 2
+    first, second = (body for _, _, body in responses_model.asked)
+    assert first["store"] is False and first["reasoning"]["effort"] == "low"
+    assert first["max_output_tokens"] == 9000 and "reasoning_effort" not in first
+    # What the model thought goes back to it, although its provider keeps nothing.
+    kinds = [i.get("type") for i in second["input"]]
+    assert "reasoning" in kinds and "Needs the build number" in json.dumps(second["input"])
+    assert kinds[-1] == "function_call_output"
+
+
+def test_no_tools_through_the_responses_api_either(responses_model):
+    responses_model.answers = [(400, "tools is not supported"), reply_text("Who?")]
+    assert interviewer.ask(interview(), Shelf()).reply.message == "Who?"
+    assert [path for path, _, _ in responses_model.asked] == ["/v1/responses", "/v1/chat/completions"]
+
+
+def reply_text(message):
+    return dict(reply(message)[0][1])

@@ -134,15 +134,22 @@ BATONLANE_LLM_API_KEY='...'
 | `BATONLANE_LLM_HEADERS` | More headers as JSON, for a gateway with its own: `{"X-Api-Key": "..."}` |
 | `BATONLANE_LLM_EXTRA` | Added to every request, for example `{"temperature": 0.2}` |
 | `BATONLANE_LLM_TOOLS` | `auto` (default): look things up before asking, if the model can call tools. `off`: never |
+| `BATONLANE_LLM_API` | How to reach a model that gets tools. `auto` (default): `/v1/chat/completions`, or `/v1/responses` for OpenAI models that take tools only there. `responses`: the same for a reasoning model that your gateway gives another name. `chat`: never |
 | `BATONLANE_LLM_MAX_CALLS` | Calls to the model for one question, default 8 |
 | `BATONLANE_LLM_TIMEOUT` | Seconds for one call, default 120. A whole question may take five times as long |
-| `BATONLANE_LLM_CONCURRENCY` | People whose question is worked on at the same time, per server, default 16. More wait their turn |
+| `BATONLANE_LLM_CONCURRENCY` | People whose question is worked on at the same time, per server, default 16. More wait in a queue that all servers share |
+| `BATONLANE_LLM_PER_PERSON` | How many of these places one person can have, on all servers together, default 2 |
+| `BATONLANE_ALIVE_SECONDS` | If a server dies, another one takes over its unfinished answers after this many seconds, default 30 |
 | `BATONLANE_LLM_MAX_SKILLS` | Skills described in one prompt, default 80. With more, the most related are chosen |
 | `SSL_CERT_FILE` | A company CA: `/certs/company-ca.pem` |
 
 **The model should be able to call tools.** Then it reads the skills and the existing workflows before it asks. An
 OpenAI-compatible address alone does not promise that. vLLM, for example, needs `--enable-auto-tool-choice` and
 `--tool-call-parser`. If tools do not work, Batonlane notices, asks without them, and tries again after ten minutes.
+
+**OpenAI's own reasoning models, such as `gpt-6.2-sol`,** take tools only through the Responses API. Batonlane sees that
+by the name. A gateway in between must offer `/v1/responses` too. To set the effort, use
+`BATONLANE_LLM_EXTRA='{"reasoning_effort": "low"}'`.
 
 The model is sent the conversation, the draft, and the names and descriptions of skills. With tools, it can also read the
 `SKILL.md` of any skill in the catalog and every active workflow. Interviews send no tickets. [Help for workstations](agents.md#batonlanes-own-agent)

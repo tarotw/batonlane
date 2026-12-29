@@ -17,12 +17,12 @@ import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from . import agent, catalog, config, db, llm, service, workflow
+from . import agent, catalog, config, db, llm, service, work, workflow
 from .errors import BatonlaneError, Conflict, Invalid, NotFound, Unavailable
 from .service import Actor
 
 log = logging.getLogger("batonlane")
-WAIT_SECONDS = 300  # for a free thread
+WAIT_SECONDS = 300  # in the queue. After that, the agent that asked has long gone on
 KEEP_DAYS = 30
 MAX_OPEN = 3  # questions one person may have open at the same time
 OPEN = ["ready", "running", "waiting", "review", "approval", "failed", "blocked"]
@@ -102,29 +102,25 @@ def _available() -> None:
 def consult(actor: Actor, text: str, ticket_id: str | None) -> str:
     """Take a question. The answer comes later, from `get`."""
     actor.need("work")
-    ticket = service.get_ticket(actor, ticket_id) if ticket_id else None
+    if ticket_id:
+        service.get_ticket(actor, ticket_id)  # or it does not exist, for this person
     _available()
     with db.tx() as c:
         c.execute("SELECT pg_advisory_xact_lock(hashtext('consult ' || %s))", (actor.name,))
         n = c.execute(
-            "SELECT count(*) AS n FROM consults WHERE owner=%s AND kind='question' AND state='thinking' AND busy_until > now()",
+            "SELECT count(*) AS n FROM consults WHERE owner=%s AND kind='question' AND state='thinking'",
             (actor.name,),
         ).fetchone()["n"]
         if n >= MAX_OPEN:
             raise Conflict(f"{n} of your questions are still being worked on. Wait for an answer first")
         c.execute("DELETE FROM consults WHERE created_at < now() - make_interval(days => %s)", (KEEP_DAYS,))
-        before = c.execute(
-            """SELECT question, result->>'answer' AS answer FROM consults
-               WHERE owner=%s AND kind='question' AND state='done' AND ticket_id IS NOT DISTINCT FROM %s
-                 AND created_at > now() - interval '1 day' ORDER BY created_at DESC LIMIT 3""",
-            (actor.name, ticket_id),
-        ).fetchall()[::-1]
         qid = c.execute(
-            """INSERT INTO consults(owner, kind, ticket_id, question, busy_until)
-               VALUES (%s,'question',%s,%s,now()+make_interval(secs => %s)) RETURNING id""",
-            (actor.name, ticket_id, text, WAIT_SECONDS),
+            """INSERT INTO consults(owner, kind, ticket_id, question, projects, platform)
+               VALUES (%s,'question',%s,%s,%s,%s) RETURNING id""",
+            (actor.name, ticket_id, text, actor.projects, actor.platform),
         ).fetchone()["id"]
-    agent.pool.submit(_work, qid, actor, ticket, lambda: _advise(actor, text, ticket, before))
+        work.add(c, "consult", qid, actor.name, WAIT_SECONDS)
+    work.wake()
     return qid
 
 
@@ -134,47 +130,52 @@ def check_handoff(actor: Actor, ticket_id: str, lease: str, handoff: dict) -> st
         service._held(c, actor, ticket_id, lease)
     ticket = service.get_ticket(actor, ticket_id)
     case = service.context(actor, ticket["case_id"])
-    after = [t for t in case["tickets"] if ticket_id in t["needs"] and t["state"] != "superseded"]
-    if not (config.CHECK_HANDOFFS and agent.usable() and (after or ticket["deliver"])):
+    if not (config.CHECK_HANDOFFS and agent.usable() and (_next_steps(case, ticket_id) or ticket["deliver"])):
         return None
     with db.tx() as c:
         row = c.execute(
-            """INSERT INTO consults(owner, kind, ticket_id, lease_id, busy_until)
-               VALUES (%s,'handoff',%s,%s,now()+make_interval(secs => %s)) ON CONFLICT DO NOTHING RETURNING id""",
-            (actor.name, ticket_id, lease, WAIT_SECONDS),
+            """INSERT INTO consults(owner, kind, ticket_id, lease_id, handoff, projects, platform)
+               VALUES (%s,'handoff',%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
+            (actor.name, ticket_id, lease, Jsonb(handoff), actor.projects, actor.platform),
         ).fetchone()
-    if not row:
-        return None
-    agent.pool.submit(
-        _work, row["id"], actor, ticket, lambda: _find_gaps(actor, ticket, case, after, handoff)
-    )
-    return row["id"]
+        if row:
+            work.add(c, "consult", row["id"], actor.name, WAIT_SECONDS)
+    work.wake()
+    return row and row["id"]
 
 
 def get(actor: Actor, qid: str) -> dict:
     with db.tx() as c:
         row = c.execute(
-            """SELECT id, kind, ticket_id, question, result, created_at,
-                 CASE WHEN state='thinking' AND busy_until < now() THEN 'failed' ELSE state END AS state
+            """SELECT id, kind, ticket_id, question, result, created_at, state
                FROM consults WHERE id=%s AND owner=%s""",
             (qid, actor.name),
         ).fetchone()
     if not row:
         raise NotFound(f"no question {qid}")
-    if row["state"] == "failed" and not row["result"]:
-        row["result"] = {"error": "The answer was lost, for example because the server restarted. Ask again."}
     return row
 
 
-def _work(qid: str, actor: Actor, ticket: dict | None, think) -> None:
-    try:
+def _lost(c, job: work.Job) -> None:
+    c.execute(
+        "UPDATE consults SET state='failed', result=%s WHERE id=%s",
+        (Jsonb({"error": "There was no answer in time. Ask again."}), job.ref),
+    )
+
+
+def _work(job: work.Job) -> None:
+    qid, ticket = job.ref, None
+    with db.tx() as c:
+        q = c.execute("SELECT * FROM consults WHERE id=%s", (qid,)).fetchone()
+    if not q:  # it is older than KEEP_DAYS
         with db.tx() as c:
-            if not c.execute(
-                "UPDATE consults SET busy_until=now()+make_interval(secs => %s) WHERE id=%s AND busy_until > now() RETURNING id",
-                (agent.seconds() + 30, qid),
-            ).fetchone():
-                return
-        state, result = "done", think()
+            work.finish(c, job)
+        return
+    # Nothing here needs more than to read, so the rights are those to see the projects that the asker saw.
+    actor = Actor(q["owner"], {"work"}, q["projects"], q["platform"])
+    try:
+        ticket = service.get_ticket(actor, q["ticket_id"]) if q["ticket_id"] else None
+        state, result = "done", (_advise if q["kind"] == "question" else _find_gaps)(actor, ticket, q)
     except (llm.ModelError, agent.NoTools, agent.Unfinished) as e:
         log.warning("question %s: %s", qid, e)
         state, result = "failed", {"error": f"No answer this time: {e}"}
@@ -183,20 +184,22 @@ def _work(qid: str, actor: Actor, ticket: dict | None, think) -> None:
         state, result = "failed", {"error": "Something went wrong. The server's log has the details."}
     try:
         with db.tx() as c:
-            row = c.execute(
-                "UPDATE consults SET state=%s, result=%s WHERE id=%s RETURNING kind, question",
-                (state, Jsonb(result), qid),
-            ).fetchone()
+            if not work.finish(c, job):
+                return
+            c.execute("UPDATE consults SET state=%s, result=%s WHERE id=%s", (state, Jsonb(result), qid))
             if state == "done" and ticket:  # this belongs to the history of the work
-                if row["kind"] == "question":
+                if q["kind"] == "question":
                     # Not the answer: it may rest on projects that not every reader of this case may see.
-                    data = {"question": row["question"]}
+                    data = {"question": q["question"]}
                     service._event(c, ticket["case_id"], ticket["id"], "ticket.consulted", actor, data)
                 elif result["missing"]:
                     data = {"text": "\n".join(result["missing"])}
                     service._event(c, ticket["case_id"], ticket["id"], "ticket.checked", actor, data)
     except psycopg.Error:
         log.exception("the answer to question %s could not be saved", qid)
+
+
+work.kind("consult", _work, _lost)
 
 
 # --- what it may look at ---
@@ -327,7 +330,14 @@ def _workflows() -> list[dict]:
 # --- answering a question ---
 
 
-def _advise(actor: Actor, text: str, ticket: dict | None, before: list[dict]) -> dict:
+def _advise(actor: Actor, ticket: dict | None, q: dict) -> dict:
+    with db.tx() as c:
+        before = c.execute(
+            """SELECT question, result->>'answer' AS answer FROM consults
+               WHERE owner=%s AND kind='question' AND state='done' AND ticket_id IS NOT DISTINCT FROM %s
+                 AND created_at > now() - interval '1 day' ORDER BY created_at DESC LIMIT 3""",
+            (actor.name, q["ticket_id"]),
+        ).fetchall()[::-1]
     parts = [f"ASKED BY\nThe agent of {actor.name}" + (f", in {actor.platform}" if actor.platform else "")]
     if ticket:
         holds = ticket["state"] == "running" and ticket["lease_owner"] == actor.name
@@ -339,7 +349,7 @@ def _advise(actor: Actor, text: str, ticket: dict | None, before: list[dict]) ->
         parts.append(
             "ASKED SHORTLY BEFORE\n" + "\n".join(f"Q: {b['question']}\nA: {b['answer']}" for b in before)
         )
-    parts.append(f"QUESTION\n{text}")
+    parts.append(f"QUESTION\n{q['question']}")
     commands: list[list[str]] = []
 
     def check(advice: Advice) -> None:
@@ -393,15 +403,20 @@ def _command(actor: Actor, ticket: dict | None, p: Proposal) -> list[str]:
 # --- reading a handoff ---
 
 
-def _find_gaps(actor: Actor, ticket: dict, case: dict, after: list[dict], handoff: dict) -> dict:
+def _next_steps(case: dict, ticket_id: str) -> list[dict]:
+    return [t for t in case["tickets"] if ticket_id in t["needs"] and t["state"] != "superseded"]
+
+
+def _find_gaps(actor: Actor, ticket: dict, q: dict) -> dict:
+    case = service.context(actor, ticket["case_id"])
     files = [{"id": a["id"], "name": a["name"], "link": a["uri"]} for a in case["artifacts"] if a["ticket_id"] == ticket["id"]]  # fmt: skip
-    after = [service.get_ticket(actor, t["id"]) for t in after]
+    after = [service.get_ticket(actor, t["id"]) for t in _next_steps(case, ticket["id"])]
     step = {k: ticket[k] for k in ("id", "title", "instructions", "outputs", "feedback")}
     prompt = "\n\n".join(
         [
             f"THE STEP THAT IS ABOUT TO BE FINISHED\n{_json(step)}",
             f"PROMISED TO THE NEXT STEP\n{ticket['deliver'] or '(nothing was written down)'}",
-            f"THE HANDOFF\n{_json(handoff)}",
+            f"THE HANDOFF\n{_json(q['handoff'])}",
             f"ATTACHED FILES\n{_json(files)}",
             f"THE NEXT STEPS\n{_json([{k: t[k] for k in ('id', 'title', 'instructions', 'skill')} for t in after])}",
             f"THE CASE\n{_json(_brief(case))}",

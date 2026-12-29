@@ -170,6 +170,23 @@ def company(api, ldap_server, monkeypatch):
 # --- a language model that says what the test tells it to, behind a real HTTP server ---
 
 
+def as_response(message: dict) -> dict:
+    """The same answer, the way OpenAI's Responses API writes it."""
+    done = {"status": "completed"}
+    out = [
+        {"type": "reasoning", "id": "rs_" + uuid.uuid4().hex, "summary": [], "encrypted_content": "secret"}
+    ]
+    for t in message.get("tool_calls", []):
+        out.append(
+            {"type": "function_call", "id": "fc_" + t["id"], "call_id": t["id"], **t["function"], **done}
+        )
+    if message["content"]:
+        text = {"type": "output_text", "text": message["content"], "annotations": []}
+        out.append({"type": "message", "id": "m", "role": "assistant", "content": [text], **done})
+    return {"id": "r", "object": "response", "created_at": 1, "model": "fake", "output": out, **done,
+            "parallel_tool_calls": True, "tool_choice": "auto", "tools": []}  # fmt: skip
+
+
 @pytest.fixture
 def model(monkeypatch):
     """model.answers: each a dict (sent as JSON), a text, an HTTP status, or a function of the request body.
@@ -204,6 +221,8 @@ def model(monkeypatch):
                 "model": "fake",
                 "choices": [choice],
             }
+            if self.path.endswith("/responses"):
+                good = as_response(message)
             data = json.dumps(good if status == 200 else {"error": error})
             try:
                 self.send_response(status)
