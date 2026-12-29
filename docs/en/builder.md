@@ -16,7 +16,7 @@ anyone can start and hand over, in their own agent or [on the web page](web-step
 ## For people
 
 1. **Sign in** with your company account.
-2. **Home → Build a workflow**: answer the questions. The steps appear next to the conversation, and everything there
+2. **Home → Build a workflow**: answer the questions. The steps appear in a [graph](#the-graph) next to the conversation, and everything there
    can also be changed by hand. The list *still open* shows what Batonlane will ask about.
    Every question comes with a suggested answer and the reason: click it, or write your own. For approvals, the way back
    when something fails, what changes from run to run, and confidential data, the page then asks whether Batonlane understood you correctly.
@@ -28,6 +28,23 @@ anyone can start and hand over, in their own agent or [on the web page](web-step
 6. **Run it** and go through the steps [on the page](web-steps.md). *Home* shows whose turn it is, and *Review* what colleagues
    need your word on. To use your own agent, install the skill once under *Connect your own agent*: the command shows a code, and you
    confirm it on the page. Your agent may work under your name, but it can never approve.
+
+### The graph
+
+Every person has a lane, and the lines show who hands what to whom. The same graph is on the page of a workflow, of a run and of a review.
+**List** shows the steps below each other instead, with all their details.
+
+| While building | |
+|---|---|
+| Click a step | Change everything about it |
+| Drag a step into another lane | That colleague does it |
+| **+** on a step: click, or drag to another step | Add a step after it, or connect the two |
+| Point at a line | Put a step in between, or remove the line |
+| **Show how it flows** | Plays the order: who starts, who hands on what, where someone decides. Nothing is run |
+
+During a run the graph follows what happens, without reloading: a finished step sends the baton along the line to the next person, a step
+that waits for a decision says for whose, and work that is sent back goes back along a line of its own. **Replay this run** plays the history
+from the start. Whoever has turned off animations in their system sees the same states without movement.
 
 A workflow has a `title`, which people read and which can be in any language, a short `name` for commands, and `inputs`: what has to be
 filled in at every start. For every step it records:

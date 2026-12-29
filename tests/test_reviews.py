@@ -175,7 +175,7 @@ def test_from_a_trial_to_everyone_on_the_page(lab, page_as, tool_model, api):  #
     ann.get_by_label("build", exact=True).fill("B7")
     ann.get_by_role("button", name="開始試跑").click()
     expect(ann.locator("#run-where")).to_contain_text("第 1 步，共 2 步，之後還是由你繼續")
-    expect(ann.locator(".rail .now")).to_contain_text("Test B7")
+    expect(ann.locator("#run-rail .node.now")).to_contain_text("Test B7")
     expect(ann.locator("#ho-summary")).to_have_value("All good")
     ann.goto(base + "#/")
     expect(ann.locator("main")).to_contain_text("等你確認交接內容")
@@ -196,6 +196,7 @@ def test_from_a_trial_to_everyone_on_the_page(lab, page_as, tool_model, api):  #
 
     ben = page_as("bob", lang="zh-TW")
     ben.get_by_role("link", name="開始審核").click()
+    ben.get_by_role("link", name="工作流的改動").click()  # other tests may have left steps to review
     card = ben.locator("[data-change=page-review]")
     expect(card).to_contain_text("alice 想開放一條新的工作流給大家用：版本檢查")
     expect(card).to_contain_text("試過了")
@@ -214,7 +215,7 @@ def test_from_a_trial_to_everyone_on_the_page(lab, page_as, tool_model, api):  #
     expect(ben.locator("#own")).to_contain_text("這條工作流是 alice 的")
     ben.get_by_role("button", name="送出審核").click()
     expect(ben.locator("#own")).to_contain_text("等 alice 審核")
-    ann.goto(base + "#/review")
+    ann.goto(base + "#/review/changes")
     card = ann.locator("[data-change=page-review]")
     expect(card).to_contain_text("bob 想修改你的工作流")
     expect(card.locator(".changed")).to_have_count(1)

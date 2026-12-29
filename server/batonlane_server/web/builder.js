@@ -4,7 +4,7 @@
 
 const BUILDER_ZH = {
   "Skills": "Skill 目錄", "New workflow": "建立工作流", "Not finished yet": "還沒完成的",
-  "Untitled": "未命名", "Nightly regression": "每晚回歸測試", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
+  "Untitled": "未命名", "Name it, for example: Nightly regression": "取個名稱，例如：每晚回歸測試", "What is it for?": "用途是什麼？", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
   "Answer the questions, and the workflow takes shape. You can also change every step by hand.": "回答訪談的問題，工作流會跟著成形，每個步驟也可以直接修改。", "Who does what with which skill, and when it is handed on.": "每條工作流記錄誰用哪個 skill 做哪一步，以及何時交棒。",
   "All skills": "全部 skill", "Uses skills": "使用的 skill", "Owners": "負責人", "Owner": "擁有者", "Version": "版本", "Handed on": "交付內容", "Handoff": "交付內容", "Approval": "核准點", "Rework": "退回規則",
   "What the departments have shared. The builder picks from these.": "各部門貢獻的 skill，建立工作流時會從這裡挑選。", "Last read {when}": "最近同步 {when}", "Departments": "部門", "Used in workflows": "已用於工作流", "Missing": "缺少",
@@ -41,6 +41,7 @@ const BUILDER_ZH = {
   "Files or links that must be attached": "必須附上的檔案或連結", "One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.": "一行一個名稱，沒附上就不能完成這一步。* 代表任意文字，例如 log-*.txt。",
   "Who decides": "誰來決定", "anyone who may approve": "任何有核准權限的人", "someone other than its author": "非執行者本人", "Must be attached": "必須附上",
   "Suggestions from people who ran it": "執行過的人提出的建議", "Handled": "已處理", "Press Change to work these in. Batonlane then starts the conversation with them.": "按「修改」就能把這些納入，Batonlane 會從這些建議開始對話。", "{n} suggestions": "{n} 則建議",
+  "Close the step": "關閉這個步驟",
   "Sign in with your company account to do this.": "請用公司帳號登入後再操作。",
 };
 const BUILDER_EN = {
@@ -127,8 +128,7 @@ async function build(id) {
   const [d, c] = await Promise.all([get("/designs/" + encodeURIComponent(id)), get("/skills")]);
   if (mine !== visit) return;
   B = { d, skills: c.skills, selected: null, naming: null, queue: [], busy: false, timer: 0 };
-  frame(PAGES.find((p) => p[0] === "workflows"), [title(t("Workflow builder"), t("Answer the questions, and the workflow takes shape. You can also change every step by hand."),
-    h("button", { type: "button", class: "go", onclick: publish }, t("Finish building")), ["workflows", "Workflows", t("Draft")]), h("div", { class: "builder" }, h("section", { id: "chat", "aria-label": t("Conversation") }), h("section", { id: "draft" }))], true);
+  frame(PAGES.find((p) => p[0] === "workflows"), h("div", { class: "studio" }, h("section", { id: "draft" }, h("div", { id: "draft-head" }), h("div", { id: "draft-graph" }), h("div", { id: "draft-step" }), h("div", { id: "draft-list" })), h("section", { id: "chat", "aria-label": t("Conversation") })), "full");
   drawChat();
   drawDraft();
   watch();
@@ -265,10 +265,10 @@ function drawDraft() {
   const typing = root.contains(active) && active.id ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
   const wasOpen = root.querySelector("details.todo")?.open;
   const { draft, open } = B.d;
-  const name = h("input", { id: "wf-name", value: draft.title || draft.name, maxlength: 100, placeholder: t("Nightly regression"),
+  const name = h("input", { id: "wf-name", value: draft.title || draft.name, maxlength: 100, placeholder: t("Name it, for example: Nightly regression"),
     onchange: (e) => { const v = e.target.value.trim(); change((d) => { d.title = v; if (!B.d.base) d.name = ""; }); } }); // the server makes the name for addresses out of it
-  const about = h("textarea", { id: "wf-about", rows: 2, maxlength: 2000, onchange: (e) => { const v = e.target.value; change((d) => { d.description = v; }); } }, draft.description);
-  const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById("s-title"); if (x) x.focus(); else document.getElementById("head-" + key)?.focus(); } };
+  const about = h("textarea", { id: "wf-about", rows: 2, maxlength: 2000, placeholder: t("What is it for?"), onchange: (e) => { const v = e.target.value; change((d) => { d.description = v; }); } }, draft.description);
+  const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById("s-title"); if (x) x.focus({ preventScroll: true }); else document.getElementById("head-" + key)?.focus(); } };
   const points = open.map((p) => {
     const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
     return h("li", {}, p.step ? h("button", { type: "button", class: "link", onclick: () => edit.select(p.step) }, i + 1 + ". " + draft.steps[i].title + ": " + label) : label,
@@ -279,13 +279,30 @@ function drawDraft() {
   const left = new Set(open.map((p) => p.kind));
   if (!draft.steps.length) for (const [kind] of TOPICS) if (kind !== "goal" && (kind !== "name" || !draft.name)) left.add(kind);
   if (left.has("who") && draft.steps.length > 1) left.add("deliver");
-  root.replaceChildren(
-    h("div", { class: "panel" }, h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))),
-      h("div", { class: "two" }, field(t("Name"), name), field(t("What it is for"), about)),
-      draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.map((x) => x.replace(/_/g, " ")).join(", ") })),
-      open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t("{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, t("Everything is decided."))),
-    draft.steps.length ? flow(draft.steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")),
-    h("button", { type: "button", onclick: () => addStep(draft.steps.length ? draft.steps[draft.steps.length - 1].key : null) }, icon("plus", true), t("Add a step")));
+  const steps = draft.steps, own = B.selected && steps.find((s) => s.key === B.selected), asGraph = view === "graph";
+  const put = (id, ...parts) => document.getElementById(id).replaceChildren(...parts.flat(Infinity).filter(Boolean));
+  put("draft-head", h("div", { class: "studio-top" },
+    h("a", { class: "up", href: "#/workflows", "aria-label": t("Workflows"), title: t("Workflows") }, icon("back")),
+    h("div", { class: "called" }, h("label", { for: "wf-name", class: "unseen" }, t("Name")), name, h("label", { for: "wf-about", class: "unseen" }, t("What it is for")), about),
+    open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t("{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, icon("check", true), t("Everything is decided.")),
+    viewSwitch(drawDraft), h("button", { type: "button", class: "go", onclick: publish }, t("Finish building"))),
+    h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))));
+  root.classList.toggle("editing", asGraph && !!own);
+  document.getElementById("draft-graph").hidden = !asGraph;
+  document.getElementById("draft-list").hidden = asGraph;
+  const add = (label) => h("button", { type: "button", onclick: () => addStep(steps.length ? steps[steps.length - 1].key : null) }, icon("plus", true), t(label));
+  if (asGraph) {
+    const g = graph("draft-" + B.d.id, steps, { full: true, dir: "down", selected: B.selected, select: (key) => edit.select(key === B.selected ? null : key), inputs: draft.inputs, open: new Set(open.map((p) => p.step).filter(Boolean)), film: () => preview(steps, draft.inputs),
+      edit: { insert: insertStep, connect: connectSteps, cut: (a, b) => changeStep(b, (s) => { s.needs = s.needs.filter((n) => n !== a); }), assign: (key, lane) => { const s = steps.find((x) => x.key === key); note(t("{who} takes over: {step}", { who: who(lane), step: s.title })); changeStep(key, (x) => { x.assignee = lane; }); } } });
+    const at = document.getElementById("draft-graph");
+    if (g.parentNode !== at) at.append(g);
+    at.querySelector(".g-empty")?.remove();
+    if (!steps.length) at.append(h("div", { class: "g-empty" }, h("div", { class: "g-ghost", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("b", {}, t("No steps yet")), h("p", { class: "soft" }, t("Steps appear here as you talk. You can also add them yourself.")), add("Add a step")));
+    put("draft-step", own && [h("div", { class: "bar-top" }, h("span", { class: "no" }, String(steps.indexOf(own) + 1)), h("span", { class: "grow" }, own.title), h("button", { type: "button", class: "plain", "aria-label": t("Close the step"), title: t("Close the step"), onclick: () => edit.select(null) }, icon("close", true))), editor(own, steps, edit)]);
+  } else {
+    put("draft-step");
+    put("draft-list", draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.map((x) => x.replace(/_/g, " ")).join(", ") })), steps.length ? flow(steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")), add("Add a step"));
+  }
   if (B.fresh && B.fresh === B.selected && draft.steps.some((s) => s.key === B.fresh)) {
     B.fresh = null;
     const x = document.getElementById("s-title");
@@ -310,6 +327,26 @@ function addStep(after) {
     if (after) for (const s of d.steps) if (s.needs.includes(after)) s.needs = s.needs.map((x) => (x === after ? key : x));
     d.steps.push({ key, title: t("New step"), needs: after ? [after] : [] });
   });
+}
+/* A step of its own between two others, or after one without moving the rest. Without `a` it becomes the first one. */
+function insertStep(a, b) {
+  if (!b) return addStep(a);
+  let n = B.d.draft.steps.length + 1;
+  while (B.d.draft.steps.some((s) => s.key === "step-" + n)) n++;
+  const key = "step-" + n;
+  change((d) => {
+    B.selected = B.fresh = key; B.naming = null;
+    const next = d.steps.find((s) => s.key === b);
+    if (!next) return;
+    next.needs = a ? next.needs.map((x) => (x === a ? key : x)) : [key];
+    d.steps.push({ key, title: t("New step"), needs: a ? [a] : [] });
+  });
+}
+function connectSteps(a, b) {
+  const { steps } = B.d.draft, before = new Set([a]);
+  for (const s of [...steps].reverse()) if (before.has(s.key)) s.needs.forEach((n) => before.add(n));
+  if (before.has(b)) return note(t("It would go round in a circle."), true);
+  changeStep(b, (s) => { if (!s.needs.includes(a)) s.needs.push(a); });
 }
 function removeStep(key) {
   B.selected = null;
@@ -434,6 +471,14 @@ function workflows({ list, drafts, ideas, asked }) {
     }),
   ];
 }
+/* The steps of a finished workflow: the graph with one step next to it, or all of them below each other. */
+const shownStep = {};
+function stepsOf(id, { steps, inputs }, diffs, begin) {
+  const key = steps.some((s) => s.key === shownStep[id]) ? shownStep[id] : (steps.find((s) => diffs?.[s.key]?.length) || steps[0]).key;
+  return [h("div", { class: "heading" }, h("h2", {}, t("Steps")), viewSwitch(() => show(true))),
+    view === "list" ? [begin, flow(steps, null, diffs)]
+      : h("div", { class: "stage" }, h("div", {}, graph(id, steps, { selected: key, select: (k) => { shownStep[id] = k; show(true); }, inputs, diffs, film: () => preview(steps, inputs) })), h("div", {}, begin, card(steps.find((s) => s.key === key), steps, null, diffs && diffs[key])))];
+}
 /* What people who ran the workflow would change about it. */
 function heard(ideas, mayClose) {
   return ideas.length > 0 && [h("h2", {}, t("Suggestions from people who ran it")), mayClose && h("p", { class: "soft" }, t("Press Change to work these in. Batonlane then starts the conversation with them.")),
@@ -456,11 +501,9 @@ function workflowPage({ list, ideas, asked }, name) {
   if (!versions.length) return h("p", { class: "message bad" }, t("Not found. It may be in a project you cannot see."));
   const owner = versions[0].owner, w = active || own;
   return [
-    title(w ? called(w) : name, w && w.about.description, active && !own && h("button", { onclick: () => design(name) }, t(owner === me.name ? "Change" : "Suggest a change")), ["workflows", "Workflows", w ? called(w) : name]),
-    active && [facts([["Owner", owner], ["Version", String(active.version)], ["Steps", String(active.about.steps.length)], ["Uses skills", [...new Set(active.about.steps.map((s) => s.skill).filter(Boolean))].join(", ")]]),
-      starter(active)],
+    title(w ? called(w) : name, w && [w.about.description, h("br"), h("span", { class: "small" }, [t("Owner") + " " + owner, active && t("Version {n}", { n: active.version })].filter(Boolean).join(" · "))], active && !own && h("button", { onclick: () => design(name) }, t(owner === me.name ? "Change" : "Suggest a change")), ["workflows", "Workflows", w ? called(w) : name]),
     own && ownVersion(own, reviewOf(asked, own), owner),
-    w && [h("h2", {}, t("Steps")), flow(own ? own.about.steps : active.about.steps, null, own && active ? changesOf(active.about, own.about).steps : null)],
+    w && stepsOf("wf-" + name, (own || active).about, own && active ? changesOf(active.about, own.about).steps : null, active && starter(active)),
     heard(ideas.filter((x) => x.workflow === name), mayDecide() || owner === me.name),
     h("details", { class: "panel", "data-k": "versions", open: !w }, h("summary", {}, t("Versions")), versions.map((w) => {
       const id = w.name + "@" + w.version, area = h("div", { class: "step" }), x = reviewOf(asked, w);

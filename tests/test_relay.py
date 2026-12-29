@@ -297,6 +297,7 @@ def test_promises_and_reviewers_on_the_page(folder, page_as, model):  # noqa: F8
     ]
     page.locator("#answer").fill("I plan")
     page.locator("#answer").press("Enter")
+    page.get_by_role("button", name="List", exact=True).click()
     card = page.locator(".card")
     expect(card).to_contain_text("plan.md")
     expect(card).to_contain_text("someone other than its author")
