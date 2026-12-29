@@ -263,6 +263,16 @@ def ticket_text(t):
             "\nATTACH THESE, OR THE TICKET CANNOT BE FINISHED (* stands for anything)\n"
             + "\n".join(t["outputs"])
         )
+    if t.get("results"):
+        lines.append(
+            '\nEND IT WITH ONE OF THESE RESULTS, because the next steps depend on it: batonlane done --result "..."\n'
+            + "\n".join(f"- {x}" for x in t["results"])
+        )
+    if foreseen := [b for b in t.get("back") or [] if b["when"]]:
+        lines.append("\nSEND IT BACK WHEN")
+        lines += [
+            f'- {b["when"]}: batonlane rework {b["id"]} "what is wrong" ({b["title"]})' for b in foreseen
+        ]
     if t["notes"]:
         lines.append("\nNOTES FROM EARLIER WORK ON THIS TICKET")
         lines += [f"- {n['actor']}: {n['text']}" for n in t["notes"]]
@@ -270,7 +280,8 @@ def ticket_text(t):
 
 
 def reviewer(t):
-    return {None: "a person", "@other": "someone else"}.get(t.get("reviewer"), t.get("reviewer"))
+    names = t.get("reviewers") or [t.get("reviewer")]
+    return ", then ".join({None: "a person", "@other": "someone else"}.get(x, x) for x in names)
 
 
 def got(args, r):
@@ -472,7 +483,14 @@ def done(args):
             + "\nAdd what is right and run `done` again. If it does not apply, run the same command again: this is asked only once."
         )
     skill = call("GET", f"/v1/tickets/{held(args.ticket)[0]}").get("skill")
-    finish(args, "done", "{tid} is now '{state}'.", handoff=h, skill_version=skill and skill_version(skill))
+    finish(
+        args,
+        "done",
+        "{tid} is now '{state}'.",
+        handoff=h,
+        skill_version=skill and skill_version(skill),
+        result=args.result,
+    )
 
 
 def answer_to(qid, patience):
@@ -794,6 +812,7 @@ def main():
     s = cmd("done", done, "finish the ticket with a handoff", ticket=True)
     s.add_argument("-f", "--file", help="handoff JSON file, or - for standard input")
     s.add_argument("--summary")
+    s.add_argument("--result", help="how it turned out, for a step that lists results")
     s = cmd("ask", ask, "park the ticket until a person answers", ticket=True)
     s.add_argument("text")
     s.add_argument(

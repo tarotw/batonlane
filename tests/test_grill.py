@@ -48,11 +48,16 @@ def test_a_whole_interview_without_a_model():
     d = iv.draft
     assert d.title == "Build 回歸測試" and re.fullmatch("wf-[0-9a-f]{6}", d.name)
     assert d.inputs == ["build_編號", "客戶"]
-    assert [s.reviewer for s in d.steps] == [None, "bob", None, "alice"]
+    assert [(s.approvers, s.reviewers) for s in d.steps] == [
+        ([], []),
+        (["bob"], []),
+        ([], []),
+        ([], ["alice"]),
+    ]
     assert [s.skill for s in d.steps] == ["test-planner", "bench-runner", None, "report-writer"]
     assert [s.assignee for s in d.steps] == ["@starter", "bob", "@starter", "@starter"]
     assert d.steps[2].by == "person" and d.steps[1].gate.before and d.steps[3].gate.after
-    assert "撰寫測試計畫" in d.steps[1].instructions
+    assert [(r.to, r.when) for r in d.steps[1].rework] == [("step-1", "計畫漏了項目")]
     assert parse(dump(d)).model_dump() == d.model_dump()  # what is published is what was on the page
 
 
@@ -197,9 +202,11 @@ def test_every_fixed_question_after_the_first_two_suggests_an_answer():
         assert [k for k, _ in iv.suggested] == ["match", "how:phone-a-friend" if lang == "en" else "how:step-2", "who", "inputs", "gates", "reviewer", "rework", "confidential", "name"]  # fmt: skip
         plan, call = iv.draft.steps
         assert plan.skill == "test-planner" and call.by == "person" and call.gate.after
-        assert plan.title in call.instructions and iv.draft.title == "新 build 要測試"
-        assert call.reviewer == "@other" and iv.draft.inputs  # nobody checks their own work
-        assert plan.instructions and call.instructions.count("\n") == 1  # confidential, for every step
+        assert [r.to for r in call.rework] == [plan.key] and iv.draft.title == "新 build 要測試"
+        assert (
+            "@other" in (*call.approvers, *call.reviewers) and iv.draft.inputs
+        )  # nobody checks their own work
+        assert plan.instructions and call.instructions  # confidential, for every step
 
 
 def test_a_question_without_a_suggestion_goes_back_once_and_then_counts():
@@ -237,7 +244,10 @@ def test_only_the_person_settles_a_topic():
     assert after(everything, {}, settle("gates"))[1:] == (set(everything), {})
     rest = set(everything) - {"gates"}
     assert after(everything, {}, gate)[1] == rest
-    assert after(["rework"], {"gates": "Nowhere"}, gate)[1:] == ({"rework"}, {})
+    _, settled, proposed = after(["rework"], {"gates": "Nowhere"}, gate)
+    assert (
+        settled == {"rework"} and "has changed" in proposed["gates"]
+    )  # nobody has to ask again, only to look again
     assert after(everything, {}, change(op="step", title="New"))[1] == {"inputs"}
     assert after(everything, {}, gate, settle("gates", "Before run"))[1:] == (rest, {"gates": "Before run"})  # fmt: skip
 

@@ -12,4 +12,5 @@ Work gets lost where it changes hands. The next person was not in the conversati
 4. If the person names a file, put it in "outputs", so that the step cannot be finished without it.
 5. For a colleague you need the account name. A first name is not enough. If the person does not know it, leave the step
    open instead of guessing.
-6. If it does not matter who does it, "@anyone" is better than a name: nobody has to wait for one person.
+6. If it does not matter who does it, "@anyone" is better than a name: nobody has to wait for one person. If it must be one of
+   a few people, name them all: "bob, eva".

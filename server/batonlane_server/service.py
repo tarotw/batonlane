@@ -31,7 +31,8 @@ CLOSED = ("done", "skipped", "superseded", "cancelled")
 TICKET_COLUMNS = """id, case_id, key, title, instructions, state, requires, resources, priority, gate_before,
   gate_after, assignee, feedback, supersedes, attempts, max_attempts, not_before, lease_owner, lease_platform,
   lease_expires_at, handoff, worked_by, created_at, updated_at, skill, by, deliver, outputs,
-  reviewer, skill_version"""
+  reviewer, approvers, reviewers, judged, candidates, results, result, only_if_step, only_if_results, unused, routes,
+  skill_version"""
 # Since when a ticket has been waiting for a person. A deferred one starts to wait when its time has come.
 SINCE = "greatest(t.updated_at, t.not_before)"
 
@@ -188,6 +189,22 @@ def _leave(c, ticket_id: str, state: str, *, refund=False, delay=0, **cols) -> N
 
 def _advance(c, case_id: str, actor: Actor) -> None:
     """Release tickets whose needs are met, then close or reopen the case to match its tickets."""
+    # First what is left out: its condition did not come true, or every way to it was left out. That can leave out more.
+    while unused := c.execute(
+        """UPDATE tickets t SET state='skipped', unused=true, updated_at=now()
+           WHERE case_id=%(case)s AND state='blocked' AND EXISTS (SELECT 1 FROM ticket_deps WHERE ticket_id=t.id)
+             AND NOT EXISTS (SELECT 1 FROM ticket_deps d JOIN tickets n ON n.id=d.needs_id
+                             WHERE d.ticket_id=t.id AND n.state <> ALL(%(finished)s))
+             AND (NOT EXISTS (SELECT 1 FROM ticket_deps d JOIN tickets n ON n.id=d.needs_id
+                              WHERE d.ticket_id=t.id AND NOT n.unused)
+               OR (only_if_step IS NOT NULL AND NOT EXISTS (
+                     SELECT 1 FROM ticket_deps d JOIN tickets n ON n.id=d.needs_id
+                     WHERE d.ticket_id=t.id AND n.key=t.only_if_step AND n.state='done' AND n.result = ANY(t.only_if_results))))
+           RETURNING id""",
+        {"case": case_id, "finished": list(FINISHED)},
+    ).fetchall():
+        for t in unused:
+            _event(c, case_id, t["id"], "ticket.unused", actor)
     freed = c.execute(
         """UPDATE tickets t SET state = CASE WHEN gate_before THEN 'approval' ELSE 'ready' END, updated_at=now()
            WHERE case_id=%s AND state='blocked' AND NOT EXISTS (
@@ -215,10 +232,21 @@ def _advance(c, case_id: str, actor: Actor) -> None:
         _event(c, case_id, None, "case.done" if want == "done" else "case.reopened", actor)
 
 
-def _assignee(step: Step, starter: Actor) -> str | None:
+def _who(step: Step, starter: Actor) -> tuple[str | None, list[str]]:
+    """The one person who gets a step, or the few of whom one may take it. Neither: anyone."""
     if step.assignee == workflow.STARTER:
-        return None if starter is SYSTEM else starter.name  # a schedule is nobody, so anyone may take it
-    return None if step.assignee == workflow.ANYONE else step.assignee
+        return (
+            None if starter is SYSTEM else starter.name
+        ), []  # a schedule is nobody, so anyone may take it
+    if step.assignee in (None, workflow.ANYONE):
+        return None, []
+    named = workflow.accounts(step.assignee)
+    return (named[0], []) if len(named) == 1 else (None, named)
+
+
+def _first_judge(before: bool, approvers: list[str], reviewers: list[str]) -> str | None:
+    """Whose word a step waits for first. None is anyone who may approve."""
+    return next(iter(approvers if before else reviewers), None)
 
 
 def _insert_tickets(
@@ -233,11 +261,14 @@ def _insert_tickets(
             raise Invalid(f"step '{s.key}' uses unregistered resource(s): {', '.join(sorted(unknown))}")
         tid = c.execute(
             """INSERT INTO tickets(case_id, key, title, instructions, state, requires, resources, priority,
-                 gate_before, gate_after, assignee, max_attempts, skill, by, deliver, outputs, reviewer)
-               VALUES (%s,%s,%s,%s,'blocked',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                 gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
+                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes)
+               VALUES (%s,%s,%s,%s,'blocked',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (case_id, s.key, s.title, s.instructions, s.requires, s.resources, s.priority,
-             s.gate.before, s.gate.after, _assignee(s, actor), s.max_attempts, s.skill, s.by, s.deliver,
-             s.outputs, s.reviewer),
+             s.gate.before, s.gate.after, *_who(s, actor), s.max_attempts, s.skill, s.by, s.deliver, s.outputs,
+             _first_judge(s.gate.before, s.approvers, s.reviewers), s.approvers, s.reviewers, s.results,
+             s.only_if.step if s.only_if else None, s.only_if.results if s.only_if else [],
+             Jsonb([x.model_dump() for x in s.rework])),
         ).fetchone()["id"]  # fmt: skip
         for n in dict.fromkeys(s.needs):
             if n not in ids:
@@ -283,7 +314,12 @@ def create_case(
                 )
             steps = workflow.render(workflow.parse(row["source"]), inputs)
             if trial is not None:
-                alone = {"assignee": workflow.STARTER, "gate": workflow.Gate(), "reviewer": None}
+                alone = {
+                    "assignee": workflow.STARTER,
+                    "gate": workflow.Gate(),
+                    "approvers": [],
+                    "reviewers": [],
+                }
                 steps = [s.model_copy(update=alone) for s in steps]
             label = f"{workflow_name}@{row['version']}"
         row = c.execute(
@@ -545,7 +581,7 @@ def claim(
         t = c.execute(
             f"""SELECT t.id, t.case_id FROM tickets t JOIN cases s ON s.id=t.case_id
                 WHERE t.state='ready' AND s.state='open' AND t.not_before <= now()
-                  AND (t.assignee IS NULL OR t.assignee=%(me)s)
+                  AND (t.assignee=%(me)s OR t.assignee IS NULL AND (cardinality(t.candidates)=0 OR %(me)s = ANY(t.candidates)))
                   AND ('*' = ANY(%(projects)s) OR s.project = ANY(%(projects)s))
                   AND (s.trial_of IS NULL OR s.trial_of=%(me)s)
                   AND (%(case)s::text IS NULL OR t.case_id=%(case)s)
@@ -592,7 +628,7 @@ def claim(
 
 def _why_not(c, actor: Actor, ticket_id: str) -> str:
     t = c.execute(
-        f"""SELECT t.state, t.assignee, t.by, t.lease_owner, t.not_before, t.not_before > now() AS early, s.project, s.trial_of,
+        f"""SELECT t.state, t.assignee, t.candidates, t.by, t.lease_owner, t.not_before, t.not_before > now() AS early, s.project, s.trial_of,
               ARRAY({_BUSY}) AS busy FROM tickets t JOIN cases s ON s.id=t.case_id WHERE t.id=%s""",
         (ticket_id,),
     ).fetchone()
@@ -605,6 +641,8 @@ def _why_not(c, actor: Actor, ticket_id: str) -> str:
         return f"{ticket_id} is '{t['state']}', not ready"
     if t["assignee"] and t["assignee"] != actor.name:
         return f"{ticket_id} is assigned to {t['assignee']}"
+    if not t["assignee"] and t["candidates"] and actor.name not in t["candidates"]:
+        return f"{ticket_id} is for one of: {', '.join(t['candidates'])}"
     if t["by"] == "person" and (actor.platform or "").endswith("-runner"):
         return f"{ticket_id} is done by hand, so an unattended worker cannot take it"
     if t["early"]:
@@ -638,8 +676,10 @@ def _missing(c, t: dict) -> list[str]:
 
 
 def complete(
-    actor: Actor, ticket_id: str, lease: str, handoff: dict, skill_version: str | None = None
-) -> str:
+    actor: Actor, ticket_id: str, lease: str, handoff: dict, skill_version: str | None = None,
+    result: str | None = None,
+) -> str:  # fmt: skip
+    """Finish a step. `result` is one of the step's `results`, if it has any: later steps depend on it."""
     with db.tx() as c:
         _, t = _lock_ticket(c, actor, ticket_id)
         if t["state"] in ("done", "review") and str(t["last_lease_id"]) == lease:
@@ -650,10 +690,26 @@ def complete(
                 f"{ticket_id} is not finished: nothing is attached as {', '.join(missing)}. Attach each one under "
                 "that name first. If it cannot be made, use ask or fail and say why"
             )
+        if t["results"] and result not in t["results"]:
+            raise Invalid(
+                f"{ticket_id} is not finished: say how it turned out, because the next steps depend on it. "
+                f"One of: {' | '.join(t['results'])}"
+            )
+        result = result if t["results"] else None
         state = "review" if t["gate_after"] else "done"
-        _leave(c, ticket_id, state, handoff=Jsonb(handoff), feedback=None, skill_version=skill_version)
+        judge = _first_judge(False, [], t["reviewers"])
+        _leave(c, ticket_id, state, handoff=Jsonb(handoff), feedback=None, skill_version=skill_version,
+               result=result, judged=[], reviewer=judge)  # fmt: skip
+        t = {**t, "state": state, "reviewer": judge}
         used = {"skill": t["skill"], "skill_version": skill_version} if t["skill"] else {}
-        _event(c, t["case_id"], ticket_id, f"ticket.{state}", actor, {"handoff": handoff, **used})
+        _event(
+            c,
+            t["case_id"],
+            ticket_id,
+            f"ticket.{state}",
+            actor,
+            {"handoff": handoff, **({"result": result} if result else {}), **used},
+        )
         if state == "review":
             _notify(c, "review", t, handoff["summary"])
         _advance(c, t["case_id"], actor)
@@ -707,59 +763,71 @@ def rework(actor: Actor, ticket_id: str, lease: str, target_id: str, reason: str
     ticket are copied; the old ones become 'superseded' and later tickets wait for the copies.
     """
     with db.tx() as c:
-        t = _held(c, actor, ticket_id, lease)
-        path = c.execute(
-            """WITH RECURSIVE up(id) AS (SELECT %(me)s::text UNION
-                   SELECT d.needs_id FROM ticket_deps d JOIN up ON d.ticket_id=up.id),
-                 down(id) AS (SELECT %(target)s::text UNION
-                   SELECT d.ticket_id FROM ticket_deps d JOIN down ON d.needs_id=down.id)
-               SELECT t.id FROM tickets t JOIN up USING (id) JOIN down USING (id) ORDER BY t.seq FOR UPDATE OF t""",
-            {"me": ticket_id, "target": target_id},
-        ).fetchall()
-        ids = [r["id"] for r in path]
-        if target_id == ticket_id or target_id not in ids:
-            raise Invalid(f"{target_id} is not an earlier step of {ticket_id}")
-        copy: dict[str, str] = {}
-        for old in ids:
-            copy[old] = c.execute(
-                """INSERT INTO tickets(case_id, key, title, instructions, state, requires, resources, priority,
-                     gate_before, gate_after, assignee, max_attempts, skill, by, deliver, outputs, reviewer,
-                     supersedes, feedback)
-                   SELECT case_id, key, title, instructions, 'blocked', requires, resources, priority,
-                     gate_before, gate_after, assignee, max_attempts, skill, by, deliver, outputs, reviewer,
-                     id, %s FROM tickets WHERE id=%s RETURNING id""",
-                (f"Sent back from {ticket_id} by {actor.name}: {reason}", old),
-            ).fetchone()["id"]
-        for old, new in copy.items():
-            for d in c.execute("SELECT needs_id FROM ticket_deps WHERE ticket_id=%s", (old,)).fetchall():
-                c.execute(
-                    "INSERT INTO ticket_deps VALUES (%s,%s)", (new, copy.get(d["needs_id"], d["needs_id"]))
-                )
-            _event(c, t["case_id"], new, "ticket.created", actor, {"supersedes": old})
-        _leave(c, ticket_id, "superseded")
-        c.execute("UPDATE tickets SET state='superseded' WHERE id = ANY(%s)", (ids,))
-        # Later tickets outside the path now depend on the new copies. One that is already running goes on.
-        c.execute(
-            """UPDATE ticket_deps d SET needs_id = m.new
-               FROM unnest(%s::text[], %s::text[]) AS m(old, new), tickets w
-               WHERE d.needs_id=m.old AND w.id=d.ticket_id AND w.state <> ALL(%s)""",
-            (list(copy), list(copy.values()), list(CLOSED)),
-        )
-        c.execute(
-            """UPDATE tickets t SET state='blocked' WHERE case_id=%s AND state IN ('approval','ready') AND EXISTS (
-                 SELECT 1 FROM ticket_deps d WHERE d.ticket_id=t.id AND d.needs_id = ANY(%s))""",
-            (t["case_id"], list(copy.values())),
-        )
-        _event(
-            c,
-            t["case_id"],
-            ticket_id,
-            "ticket.rework",
-            actor,
-            {"back_to": target_id, "reason": reason, "new": copy},
-        )
-        _advance(c, t["case_id"], actor)
-        return list(copy.values())
+        return _send_back(c, actor, _held(c, actor, ticket_id, lease), target_id, reason)
+
+
+def _send_back(c, actor: Actor, t: dict, target_id: str, reason: str) -> list[str]:
+    ticket_id = t["id"]
+    path = c.execute(
+        """WITH RECURSIVE up(id) AS (SELECT %(me)s::text UNION
+               SELECT d.needs_id FROM ticket_deps d JOIN up ON d.ticket_id=up.id),
+             down(id) AS (SELECT %(target)s::text UNION
+               SELECT d.ticket_id FROM ticket_deps d JOIN down ON d.needs_id=down.id)
+           SELECT t.id FROM tickets t JOIN up USING (id) JOIN down USING (id) ORDER BY t.seq FOR UPDATE OF t""",
+        {"me": ticket_id, "target": target_id},
+    ).fetchall()
+    ids = [r["id"] for r in path]
+    if target_id == ticket_id or target_id not in ids:
+        raise Invalid(f"{target_id} is not an earlier step of {ticket_id}")
+    copy: dict[str, str] = {}
+    for old in ids:
+        copy[old] = c.execute(
+            """INSERT INTO tickets(case_id, key, title, instructions, state, requires, resources, priority,
+                 gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
+                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes,
+                 supersedes, feedback)
+               SELECT case_id, key, title, instructions, 'blocked', requires, resources, priority,
+                 gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
+                 CASE WHEN gate_before THEN approvers[1] ELSE reviewers[1] END, approvers, reviewers, results,
+                 only_if_step, only_if_results, routes, id, %s FROM tickets WHERE id=%s RETURNING id""",
+            (f"Sent back from {ticket_id} by {actor.name}: {reason}", old),
+        ).fetchone()["id"]
+    for old, new in copy.items():
+        for d in c.execute("SELECT needs_id FROM ticket_deps WHERE ticket_id=%s", (old,)).fetchall():
+            c.execute("INSERT INTO ticket_deps VALUES (%s,%s)", (new, copy.get(d["needs_id"], d["needs_id"])))
+        _event(c, t["case_id"], new, "ticket.created", actor, {"supersedes": old})
+    _leave(c, ticket_id, "superseded")
+    c.execute("UPDATE tickets SET state='superseded' WHERE id = ANY(%s)", (ids,))
+    # What was left out after the target may be needed this time.
+    c.execute(
+        """WITH RECURSIVE down(id) AS (SELECT %(target)s::text UNION
+               SELECT d.ticket_id FROM ticket_deps d JOIN down ON d.needs_id=down.id)
+           UPDATE tickets t SET state='blocked', unused=false, updated_at=now()
+           FROM down WHERE t.id=down.id AND t.state='skipped' AND t.unused""",
+        {"target": target_id},
+    )
+    # Later tickets outside the path now depend on the new copies. One that is already running goes on.
+    c.execute(
+        """UPDATE ticket_deps d SET needs_id = m.new
+           FROM unnest(%s::text[], %s::text[]) AS m(old, new), tickets w
+           WHERE d.needs_id=m.old AND w.id=d.ticket_id AND w.state <> ALL(%s)""",
+        (list(copy), list(copy.values()), list(CLOSED)),
+    )
+    c.execute(
+        """UPDATE tickets t SET state='blocked' WHERE case_id=%s AND state IN ('approval','ready') AND EXISTS (
+             SELECT 1 FROM ticket_deps d WHERE d.ticket_id=t.id AND d.needs_id = ANY(%s))""",
+        (t["case_id"], list(copy.values())),
+    )
+    _event(
+        c,
+        t["case_id"],
+        ticket_id,
+        "ticket.rework",
+        actor,
+        {"back_to": target_id, "reason": reason, "new": copy},
+    )
+    _advance(c, t["case_id"], actor)
+    return list(copy.values())
 
 
 # --- decisions by people --------------------------------------------------------------------------
@@ -770,33 +838,53 @@ def _may_judge(actor: Actor, case: dict, t: dict) -> None:
     if not t["reviewer"] or "admin" in actor.scopes:
         return
     if t["reviewer"] != workflow.OTHER:
-        if actor.name != t["reviewer"]:
+        if actor.name not in workflow.accounts(t["reviewer"]):
             raise Forbidden(f"{t['id']} is for {t['reviewer']} to decide")
         return
+    if actor.name in t["judged"]:
+        raise Forbidden(f"you already decided about {t['id']}. A second person has to agree")
     # Before anyone worked on it, the person behind the step is whoever will take it, or started the case.
     if actor.name == (t["worked_by"] or t["assignee"] or case["created_by"]):
         raise Forbidden(f"{t['id']} is your own work, so someone else has to decide")
 
 
-def decide(actor: Actor, ticket_id: str, approve: bool, comment: str) -> str:
+def decide(actor: Actor, ticket_id: str, approve: bool, comment: str, back_to: str | None = None) -> str:
+    """Yes or no at a gate. With several people named, each yes brings it to the next one.
+
+    A no to a result sends the step back to whoever did it, or with `back_to` the work to an earlier step.
+    """
     actor.need("approve")
     with db.tx() as c:
         case, t = _lock_ticket(c, actor, ticket_id)
-        if t["state"] in ("approval", "review"):
-            _may_judge(actor, case, t)
-        if t["state"] == "approval":
-            state = "ready" if approve else "failed"
-        elif t["state"] == "review":
-            state = "done" if approve else "ready"
-        else:
+        if t["state"] not in ("approval", "review"):
             raise Conflict(f"{ticket_id} is '{t['state']}' and has nothing to approve")
+        _may_judge(actor, case, t)
+        before = t["state"] == "approval"
+        chain = t["approvers"] if before else t["reviewers"]
+        judged = [*t["judged"], actor.name]
+        said = {"gate": "before" if before else "after", "comment": comment}
+        if approve and len(judged) < len(chain):
+            judge = chain[len(judged)]
+            c.execute(
+                "UPDATE tickets SET judged=%s, reviewer=%s, updated_at=now() WHERE id=%s",
+                (judged, judge, ticket_id),
+            )
+            _event(c, t["case_id"], ticket_id, "ticket.approved", actor, {**said, "next": judge})
+            _notify(c, "approval" if before else "review", {**t, "reviewer": judge}, f"{actor.name} agreed, now it needs a second person")  # fmt: skip
+            return t["state"]
+        if back_to and (approve or before):
+            raise Invalid("only a result can be sent back to an earlier step")
+        _event(c, t["case_id"], ticket_id, "ticket.approved" if approve else "ticket.rejected", actor, said)
+        if back_to:
+            _send_back(c, actor, t, back_to, comment)
+            return "superseded"
+        state = ("ready" if approve else "failed") if before else ("done" if approve else "ready")
+        judge = _first_judge(before and not approve, t["approvers"], t["reviewers"])
         c.execute(
-            """UPDATE tickets SET state=%s, feedback=CASE WHEN %s THEN feedback ELSE %s END,
+            """UPDATE tickets SET state=%s, feedback=CASE WHEN %s THEN feedback ELSE %s END, judged='{}', reviewer=%s,
                  attempts=0, not_before=now(), updated_at=now() WHERE id=%s""",
-            (state, approve, comment, ticket_id),
+            (state, approve, comment, judge, ticket_id),
         )
-        _event(c, t["case_id"], ticket_id, "ticket.approved" if approve else "ticket.rejected", actor,
-               {"gate": "before" if t["state"] == "approval" else "after", "comment": comment})  # fmt: skip
         _advance(c, t["case_id"], actor)
         return state
 
@@ -826,6 +914,8 @@ def override(actor: Actor, ticket_id: str, action: str, reason: str) -> str:
             state = "blocked"  # _advance decides whether that means ready or approval
         elif action == "skip" and t["state"] not in CLOSED:
             _may_judge(actor, case, t)  # or skipping would be a way around the review
+            if t["results"]:
+                raise Conflict(f"{ticket_id} cannot be skipped, because the next steps depend on its result")
             state = "skipped"
         else:
             raise Conflict(f"cannot {action} {ticket_id} while it is '{t['state']}'")
@@ -946,6 +1036,7 @@ def get_ticket(actor: Actor, ticket_id: str) -> dict:
             "SELECT question, options, answer, answered_by FROM questions WHERE ticket_id=%s ORDER BY id",
             (ticket_id,),
         ).fetchall()
+        t["back"] = _ways_back(c, ticket_id)
         t["skill_latest"] = None
         if t["skill"]:
             found = c.execute(
@@ -969,11 +1060,24 @@ def get_ticket(actor: Actor, ticket_id: str) -> dict:
     return t
 
 
+def _ways_back(c, ticket_id: str) -> list[dict]:
+    """The earlier steps this one can send the work back to. `when`: the workflow foresees it, and says for what."""
+    rows = c.execute(
+        """WITH RECURSIVE up(id) AS (SELECT %(id)s::text UNION SELECT d.needs_id FROM ticket_deps d JOIN up ON d.ticket_id=up.id)
+           SELECT t.id, t.key, t.title, coalesce(t.worked_by, t.assignee) AS who, (
+             SELECT string_agg(r->>'when', '; ') FROM tickets me, jsonb_array_elements(me.routes) r
+             WHERE me.id=%(id)s AND r->>'to'=t.key) AS when
+           FROM tickets t JOIN up USING (id) WHERE t.id <> %(id)s AND t.state='done' ORDER BY t.seq""",
+        {"id": ticket_id},
+    ).fetchall()
+    return sorted(rows, key=lambda x: not x["when"])
+
+
 def list_tickets(actor: Actor, states: list[str], mine: bool) -> list[dict]:
     with db.tx() as c:
         return c.execute(
             f"""SELECT t.id, t.case_id, t.key, t.title, t.state, t.priority, t.requires, t.resources, t.assignee, t.skill, t.by,
-                 t.reviewer, t.worked_by, t.feedback, {SINCE} AS since,
+                 t.reviewer, t.judged, t.candidates, t.results, t.worked_by, t.feedback, {SINCE} AS since,
                  t.lease_owner, t.lease_platform, t.lease_expires_at, t.updated_at, s.title AS case_title, s.project, s.workflow, s.trial_of,
                  s.created_by AS started_by,
                  (SELECT question FROM questions q WHERE q.ticket_id=t.id AND q.answer IS NULL LIMIT 1) AS question,
@@ -984,7 +1088,7 @@ def list_tickets(actor: Actor, states: list[str], mine: bool) -> list[dict]:
                    ORDER BY e.id DESC LIMIT 1) END AS failure
                FROM tickets t JOIN cases s ON s.id=t.case_id
                WHERE ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s)) AND (s.trial_of IS NULL OR s.trial_of=%(me)s) AND t.state = ANY(%(states)s)
-                 AND (NOT %(mine)s OR t.assignee=%(me)s OR t.lease_owner=%(me)s)
+                 AND (NOT %(mine)s OR t.assignee=%(me)s OR t.lease_owner=%(me)s OR %(me)s = ANY(t.candidates) AND t.state='ready')
                ORDER BY t.priority, t.seq LIMIT 200""",
             {"p": actor.projects, "states": states, "mine": mine, "me": actor.name},
         ).fetchall()
@@ -997,7 +1101,7 @@ def list_cases(actor: Actor, state: str | None) -> list[dict]:
                  (SELECT jsonb_object_agg(state, n) FROM
                     (SELECT state, count(*) n FROM tickets WHERE case_id=s.id GROUP BY state) x) AS tickets,
                  (SELECT jsonb_agg(jsonb_build_object('title', title, 'state', state, 'assignee', assignee,
-                    'lease_owner', lease_owner, 'reviewer', reviewer, 'worked_by', worked_by) ORDER BY seq) FROM tickets
+                    'candidates', candidates, 'lease_owner', lease_owner, 'reviewer', reviewer, 'worked_by', worked_by) ORDER BY seq) FROM tickets
                   WHERE case_id=s.id AND state IN ('ready','running','approval','review','waiting','failed')) AS now
                FROM cases s WHERE ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s))
                  AND (s.trial_of IS NULL OR s.trial_of=%(me)s)
@@ -1018,7 +1122,8 @@ def context(actor: Actor, case_id: str) -> dict:
             raise NotFound(f"no case {case_id}")
         tickets = c.execute(
             """SELECT id, key, title, state, assignee, gate_before, gate_after, lease_owner, lease_platform, handoff, worked_by, supersedes,
-                 requires, resources, feedback, skill, by, deliver, outputs, reviewer, skill_version,
+                 requires, resources, feedback, skill, by, deliver, outputs, reviewer, approvers, reviewers, judged,
+                 candidates, results, result, only_if_step, only_if_results, unused, routes, skill_version,
                  ARRAY(SELECT needs_id FROM ticket_deps WHERE ticket_id=tickets.id ORDER BY 1) AS needs
                FROM tickets WHERE case_id=%s ORDER BY seq""",
             (case_id,),
@@ -1129,7 +1234,7 @@ def expire_leases() -> int:
 def _waits_for(t: dict) -> str:
     """Whose move it is, in words."""
     if t["state"] == "ready":
-        return f"{t['assignee'] or 'anyone'} to take it"
+        return f"{t['assignee'] or ' or '.join(t['candidates']) or 'anyone'} to take it"
     judge = {None: "anyone who may approve", workflow.OTHER: "someone other than its author"}
     who = judge.get(t["reviewer"], t["reviewer"])
     return {

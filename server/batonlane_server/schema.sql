@@ -354,3 +354,16 @@ CREATE TABLE IF NOT EXISTS run_jobs (
   asked_at    timestamptz
 );
 CREATE INDEX IF NOT EXISTS run_jobs_open ON run_jobs (next_at) WHERE state='open';
+
+-- --- decisions by several people, ways back, and branches ---
+
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS candidates text[] NOT NULL DEFAULT '{}';  -- without an assignee: only these may take it
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS approvers text[] NOT NULL DEFAULT '{}';   -- in this order, before it starts
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reviewers text[] NOT NULL DEFAULT '{}';   -- in this order, of the result
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS judged text[] NOT NULL DEFAULT '{}';      -- who already said yes at this gate
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS results text[] NOT NULL DEFAULT '{}';     -- how it can end, when that decides what comes next
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS result text;
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS only_if_step text;                        -- the key of a step it needs
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS only_if_results text[] NOT NULL DEFAULT '{}';
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS routes jsonb NOT NULL DEFAULT '[]';       -- the ways back that the workflow foresees
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS unused boolean NOT NULL DEFAULT false;    -- skipped, because the work went another way

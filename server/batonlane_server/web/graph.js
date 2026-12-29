@@ -11,10 +11,10 @@ Object.assign(BUILDER_ZH, {
   "Click to add a step, or drag to the step that comes next": "點一下加一步，或拖到接下來的步驟", "Add a step here": "在這裡加一步", "Remove this connection": "移除這條連線", "It would go round in a circle.": "這樣會繞成一圈，不能接。",
   "asks for {list}": "要填 {list}", "{who} approves": "{who} 核准", "{who} reviews": "{who} 審核", "Hands on: {what}": "交付：{what}", "time {n}": "第 {n} 次", "back {n} times": "退回 {n} 次",
   "This only shows the order. Nothing is run.": "這裡只示範順序，不會真的執行。", "{who} starts it.": "由{who}開始。", "{who} works on “{step}”.": "{who} 進行「{step}」。", "{who} works on “{step}” with {skill}.": "{who} 用 {skill} 進行「{step}」。", "“{step}” waits until {who} approves it.": "「{step}」要先等 {who} 核准。", "“{step}” waits until {who} reviews it.": "「{step}」等 {who} 審核。",
-  "{who} hands “{what}” to {to}.": "{who} 把「{what}」交給 {to}。", "“{step}” is finished.": "「{step}」完成。", "That is all: {n} steps, {k} handovers, {g} decisions by people.": "走完了：{n} 個步驟、交棒 {k} 次、由人把關 {g} 次。", "the result": "結果",
+  "{who} hands “{what}” to {to}.": "{who} 把「{what}」交給 {to}。", "“{step}” is finished.": "「{step}」完成。", "That is all: {n} steps, {k} handovers, {g} decisions by people.": "走完了：{n} 個步驟、交棒 {k} 次、由人把關 {g} 次。", "{who} takes over: {step}": "改由 {who} 做：{step}", "the result": "結果", "back: {when}": "退回：{when}", "Can turn out as: {list}": "可能的結果：{list}", "If “{when}”: “{step}” sends it back to “{to}”, and it goes on from there.": "如果「{when}」：「{step}」會退回「{to}」，從那裡重做。", "Only if “{step}” ended with: {results}.": "「{step}」的結果是「{results}」時才做。",
 });
 
-const FINISHED = ["done", "skipped"], NEEDS_PERSON = ["approval", "review", "waiting", "failed"];
+const FINISHED = ["done", "skipped", "unused"], NEEDS_PERSON = ["approval", "review", "waiting", "failed"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const SIZES = { big: { w: 228, h: 66, down: 56, across: 76, beside: 34, pad: 20 }, small: { w: 172, h: 46, down: 30, across: 40, beside: 12, pad: 10 } };
 const CAP = { w: 152, h: 38 }, HEAD = 40; // the start and the end; the row with the names of the lanes
@@ -33,7 +33,8 @@ function arrange(steps, dir, small, plain, loops = []) {
   const lanes = new Map();
   for (const s of order) { const l = plain ? "" : laneOf(s); if (!lanes.has(l)) lanes.set(l, { key: l, cells: {}, n: 0 }); const x = lanes.get(l); x.n++; (x.cells[level[s.key]] ||= []).push(s); }
   let at = 0;
-  for (const l of lanes.values()) { l.span = Math.max(...Object.values(l.cells).map((c) => c.length)); l.at = at; l.side = loops.some((x) => [x.from, x.to].some((k) => byKey[k] && (plain ? "" : laneOf(byKey[k])) === l.key)) ? 54 : 0; l.size = l.span * C + (l.span - 1) * S.beside + 2 * S.pad + top + l.side; at += l.size; } // room for the way back
+  loops = loops.filter((x) => x.from in byKey && x.to in byKey);
+  for (const l of lanes.values()) { l.span = Math.max(...Object.values(l.cells).map((c) => c.length)); l.at = at; const own = new Set(loops.filter((x) => [x.from, x.to].some((k) => (plain ? "" : laneOf(byKey[k])) === l.key)).map((x) => x.from + "<" + x.to)); l.side = own.size ? 54 + 24 * Math.min(3, own.size - 1) : 0; l.size = l.span * C + (l.span - 1) * S.beside + 2 * S.pad + top + l.side; at += l.size; } // room for the way back
   const m = {}, c = {}, main = (i) => capM + gap + i * (M + gap);
   const middle = (keys) => keys.reduce((n, k) => n + c[k] + C / 2, 0) / keys.length;
   for (let i = 0; i < levels; i++) for (const l of lanes.values()) {
@@ -94,7 +95,7 @@ function graph(id, steps, opts) {
 /* opts: small, plain (no lanes), full (fills the page), select(key), selected, inputs, starter, diffs, loops, film() for
    the player with its label, and edit: { connect, cut, insert, assign } for the builder. */
 function newGraph(first, options) {
-  let steps = [], o = {}, plan = null, dir = "down", chosen = null, moved = false, gliding = 0, film = null, trip = 0, holding = null, hideCut = 0;
+  let steps = [], o = {}, plan = null, dir = "down", chosen = null, moved = false, gliding = 0, film = null, trip = 0, holding = null, hideCut = 0, late = false;
   const now = { nodes: {}, edges: {}, lanes: {}, caps: {}, view: null }; // what is drawn at this moment
   const nodes = new Map(), lines = new Map(), heads = new Map(), loops = new Map();
   const back = h("div", { class: "g-lanes", "aria-hidden": "true" }), sheet = svg("svg", { class: "g-lines", "aria-hidden": "true" }), names = h("div", { class: "g-names" });
@@ -149,10 +150,11 @@ function newGraph(first, options) {
       for (const p of l.paths) p.setAttribute("d", d);
       l.head.setAttribute("d", down ? `M${z.x - 5} ${z.y - 1}L${z.x} ${z.y + 6}L${z.x + 5} ${z.y - 1}z` : `M${z.x - 1} ${z.y - 5}L${z.x + 6} ${z.y}L${z.x - 1} ${z.y + 5}z`);
     }
+    let nth = 0;
     for (const [, l] of loops) { // on the outer side of the steps, from the later one to the earlier one
       const a = now.nodes[l.from], b = now.nodes[l.to];
       if (!a || !b) continue;
-      const far = 52;
+      const far = 52 + 24 * (nth++ % 4);
       const p = down ? { x: a.x + s.w, y: a.y + s.h * .4 } : { x: a.x + s.w * .4, y: a.y + s.h }, q = down ? { x: b.x + s.w + 7, y: b.y + s.h * .6 } : { x: b.x + s.w * .6, y: b.y + s.h + 7 };
       const out = down ? Math.max(p.x, q.x) + far : Math.max(p.y, q.y) + far;
       l.path.setAttribute("d", down ? `M${p.x} ${p.y}C${out} ${p.y} ${out} ${q.y} ${q.x} ${q.y}` : `M${p.x} ${p.y}C${p.x} ${out} ${q.x} ${out} ${q.x} ${q.y}`);
@@ -160,6 +162,7 @@ function newGraph(first, options) {
       const mid = l.path.getPointAtLength(l.path.getTotalLength() / 2);
       l.tag.style.transform = `translate(${mid.x}px, ${mid.y}px) translate(-50%, -50%)`;
     }
+    for (const l of lines.values()) if (l.when) { const at = l.line.getPointAtLength(l.line.getTotalLength() * .5); l.when.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`; }
     look();
   }
   /* From what is drawn now to the plan. */
@@ -188,13 +191,14 @@ function newGraph(first, options) {
     requestAnimationFrame(tick);
   }
   function replan(ms) {
-    if (!el.clientWidth || !el.clientHeight) return; // not on the page yet
+    late = !el.clientWidth || !el.clientHeight; // not on the page yet, or it has no room at this moment
+    if (late) return;
     if (o.small) dir = "across";
     else if (chosen) dir = chosen;
     else if (o.dir) dir = o.dir;
-    else { const r = room(), z = (d) => zoomFor(arrange(steps, d, false, o.plain, o.loops), r); dir = z("across") * 1.15 >= Math.min(1, z("down")) ? "across" : "down"; }
+    else { const r = room(), z = (d) => zoomFor(arrange(steps, d, false, o.plain, ways()), r); dir = z("across") * 1.15 >= Math.min(1, z("down")) ? "across" : "down"; }
     if (el.dataset.dir !== dir) { el.dataset.dir = dir; for (const k of ["edges", "caps", "lanes"]) now[k] = {}; }
-    plan = arrange(steps, dir, o.small, o.plain, o.small ? [] : o.loops);
+    plan = arrange(steps, dir, o.small, o.plain, o.small ? [] : ways());
     if (o.small) el.style.height = Math.round(Math.min(200, plan.h * Math.min(1, Math.max(.8, (el.clientWidth - 16) / plan.w))) + 26) + "px";
     const has = (map, keys, off) => { for (const [k, x] of map) if (!keys.has(k)) { off(x); map.delete(k); } };
     has(nodes, new Set(steps.map((s) => s.key)), (n) => n.el.remove());
@@ -204,7 +208,7 @@ function newGraph(first, options) {
       nodes.set(s.key, newNode(s.key));
     }
     steps.forEach((s, i) => { const e = nodes.get(s.key).el; if (cards.children[i] !== e) cards.insertBefore(e, cards.children[i] || null); }); // the order for the Tab key
-    has(lines, new Set(plan.edges.map((e) => e.id)), (l) => l.g.remove());
+    has(lines, new Set(plan.edges.map((e) => e.id)), (l) => { l.g.remove(); l.when?.remove(); });
     for (const e of plan.edges) if (!lines.has(e.id)) lines.set(e.id, newLine(e));
     has(heads, new Set(plan.lanes.map((l) => l.key)), (x) => { x.band.remove(); x.name.remove(); });
     for (const l of plan.lanes) {
@@ -229,8 +233,9 @@ function newGraph(first, options) {
     sheet.append(g);
     return { g, line, trail, head, paths: [line, trail, flow, hit] };
   }
+  const ways = () => [...(o.routes || []), ...(o.loops || [])];
   const shownState = (s) => (film ? film.frames[film.i].states[s.key] : holding && s.key in holding ? holding[s.key] : s.state);
-  const judge = (r) => (!r ? t("anyone who may approve") : r === OTHER ? t("someone else") : r);
+  const judge = (list) => (list?.length ? list.map((r) => (r === OTHER ? t("someone else") : people(r).join("/"))).join(" › ") : t("anyone who may approve"));
   function face(s, state) {
     const number = steps.indexOf(s) + 1, round = film ? film.frames[film.i].rounds?.[s.key] : s.round;
     const no = h("span", { class: "no" }, state === "done" ? icon("check", true) : String(number));
@@ -238,9 +243,10 @@ function newGraph(first, options) {
     const how = s.skill ? h("span", { class: "chip skill" }, s.skill) : s.gap || s.by || !("by" in s) ? h("span", { class: "chip" + (s.gap ? " gap" : "") }, t(s.gap ? "By hand, a skill is missing" : s.by === "person" ? "By hand" : "The agent itself")) : h("span", { class: "chip open" }, t("Not decided"));
     const diff = o.diffs && o.diffs[s.key];
     return [no, h("span", { class: "g-words" }, h("b", { title: s.title }, s.title), h("span", { class: "g-how" }, state && !["blocked", ...FINISHED].includes(state) ? h("span", { class: "state " + state }, t(state)) : how,
-      s.outputs?.length > 0 && h("span", { class: "g-clip", title: t("Must be attached: {list}", { list: s.outputs.join(", ") }) }, icon("clip", true), String(s.outputs.length)))),
-      s.gate.before && h("span", { class: "g-gate before" + (state === "approval" ? " here" : state && !["blocked"].includes(state) ? " passed" : "") }, icon("gate", true), h("span", {}, t("{who} approves", { who: judge(s.reviewer) }))),
-      s.gate.after && h("span", { class: "g-gate after" + (state === "review" ? " here" : state === "done" ? " passed" : "") }, icon("gate", true), h("span", {}, t("{who} reviews", { who: judge(s.reviewer) }))),
+      s.outputs?.length > 0 && h("span", { class: "g-clip", title: t("Must be attached: {list}", { list: s.outputs.join(", ") }) }, icon("clip", true), String(s.outputs.length)),
+      s.results?.length > 0 && h("span", { class: "g-clip", title: t("Can turn out as: {list}", { list: s.results.join(" / ") }) }, icon("flow", true), s.result && state !== "blocked" ? s.result : String(s.results.length)))),
+      s.gate.before && h("span", { class: "g-gate before" + (state === "approval" ? " here" : state && !["blocked"].includes(state) ? " passed" : "") }, icon("gate", true), h("span", {}, t("{who} approves", { who: judge(s.approvers) }))),
+      s.gate.after && h("span", { class: "g-gate after" + (state === "review" ? " here" : state === "done" ? " passed" : "") }, icon("gate", true), h("span", {}, t("{who} reviews", { who: judge(s.reviewers) }))),
       s.deliver && h("span", { class: "g-pack", title: t("Hands on: {what}", { what: s.deliver }) }, icon("baton", true), h("span", {}, s.deliver)),
       (round > 1 || (diff && diff.length)) && h("span", { class: "g-mark" }, round > 1 ? t("time {n}", { n: round }) : t(diff === "new" ? "new" : "changed"))];
   }
@@ -266,9 +272,13 @@ function newGraph(first, options) {
       if (state === "running" || state === "ready") holds.add(laneOf(s));
     }
     const lane = Object.fromEntries(steps.map((s) => [s.key, laneOf(s)])), begun = Object.values(states).some((x) => x);
+    let fresh = false;
     for (const e of plan.edges) {
-      const l = lines.get(e.id), passed = e.from ? FINISHED.includes(states[e.from]) : begun, to = states[e.to];
-      l.g.setAttribute("class", "g-line" + (e.from && e.to && lane[e.from] !== lane[e.to] ? " hand" : "") + (passed ? " passed" : "") + (passed && to === "running" ? " fed" : ""));
+      const l = lines.get(e.id), to = states[e.to], passed = to !== "unused" && (e.from ? ["done", "skipped"].includes(states[e.from]) : begun);
+      const asked = e.from && e.to && steps.find((s) => s.key === e.to).only_if, only = asked?.step === e.from && !o.small ? asked.results.join(" / ") : "";
+      if (only && !l.when) { l.when = h("span", { class: "g-when" }); batons.before(l.when); fresh = true; } else if (!only && l.when) { l.when.remove(); l.when = null; }
+      if (only && l.when.textContent !== only) { l.when.textContent = only; l.when.title = only; }
+      l.g.setAttribute("class", "g-line" + (only ? " only" : "") + (e.from && e.to && lane[e.from] !== lane[e.to] ? " hand" : "") + (passed ? " passed" : "") + (passed && to === "running" ? " fed" : ""));
     }
     for (const l of plan.lanes) {
       const { band, name } = heads.get(l.key), label = l.key ? who(l.key) : t("Not decided"), key = lang + label + holds.has(l.key);
@@ -282,12 +292,14 @@ function newGraph(first, options) {
     start.classList.toggle("passed", begun);
     end.classList.toggle("passed", steps.length > 0 && begun && steps.every((s) => FINISHED.includes(states[s.key])));
     const shown = (o.loops || []).slice(0, film ? film.frames[film.i].loops ?? 0 : undefined), wanted = new Map();
+    for (const x of o.small ? [] : o.routes || []) { const id = x.from + "<" + x.to, had = wanted.get(id); wanted.set(id, { ...x, n: 0, text: had ? had.text + " / " + x.text : x.text }); } // what can happen, and then what did
     for (const x of shown) { const id = x.from + "<" + x.to; wanted.set(id, { ...x, n: (wanted.get(id)?.n || 0) + 1 }); }
     for (const [id, l] of loops) if (!wanted.has(id)) { l.g.remove(); l.tag.remove(); loops.delete(id); }
-    let fresh = false;
     for (const [id, x] of wanted) {
       if (!loops.has(id)) { const p = svg("path", { class: "line" }), head = svg("path", { class: "head" }), g = svg("g", { class: "g-line loop" }, p, head), tag = h("span", { class: "g-tag" }); sheet.append(g); batons.before(tag); loops.set(id, { g, path: p, head, tag, from: x.from, to: x.to }); fresh = true; }
-      loops.get(id).tag.textContent = t("back {n} times", { n: x.n });
+      loops.get(id).tag.textContent = x.n ? t("back {n} times", { n: x.n }) : t("back: {when}", { when: x.text });
+      loops.get(id).tag.className = "g-tag" + (x.n ? "" : " maybe");
+      loops.get(id).g.setAttribute("class", "g-line loop" + (x.n ? "" : " maybe"));
       loops.get(id).tag.title = x.text || "";
     }
     if (fresh && now.view) draw();
@@ -492,7 +504,7 @@ function newGraph(first, options) {
   }, { passive: false });
 
   /* --- new data --- */
-  const form = () => JSON.stringify([steps.map((s) => [s.key, s.needs, laneOf(s)]), o.plain, (o.loops || []).map((x) => [x.from, x.to])]);
+  const form = () => JSON.stringify([steps.map((s) => [s.key, s.needs, laneOf(s)]), o.plain, ways().map((x) => [x.from, x.to])]);
   function set(list, more) {
     const before = Object.fromEntries(steps.map((s) => [s.key, s.state])), had = (o.loops || []).length, shape = form(), focus = el.contains(document.activeElement) && document.activeElement;
     steps = list; o = more;
@@ -503,16 +515,16 @@ function newGraph(first, options) {
     if (!same && film && !o.replay) stop();
     if (!film) bar();
     if (!plan) return;
-    const finished = steps.filter((s) => s.key in before && before[s.key] && !FINISHED.includes(before[s.key]) && FINISHED.includes(s.state)).map((s) => s.key), backs = (o.loops || []).slice(had);
+    const finished = steps.filter((s) => s.key in before && before[s.key] && !FINISHED.includes(before[s.key]) && ["done", "skipped"].includes(s.state)).map((s) => s.key), backs = (o.loops || []).slice(had);
     if (!same) replan(460);
     if (film || !(finished.length || backs.length)) { if (!film) holding = null; return paint(); }
     // Something was finished just now. The next steps change only when the baton arrives there.
-    const moves = [...finished.flatMap(outOf), ...backs.map((x) => ({ id: x.from + "<" + x.to, loop: true, what: x.text }))], late = new Set(backs.length ? steps.map((s) => s.key) : moves.map((m) => m.id.split(">").pop()));
+    const moves = [...finished.flatMap(outOf).filter((m) => steps.find((s) => s.key === m.id.split(">").pop())?.state !== "unused"), ...backs.map((x) => ({ id: x.from + "<" + x.to, loop: true, what: x.text }))], late = new Set(backs.length ? steps.map((s) => s.key) : moves.map((m) => m.id.split(">").pop()));
     const wait = (holding = Object.fromEntries([...late].filter((k) => k in before).map((k) => [k, before[k]])));
     paint();
     carry(moves, 1200).then(() => { if (holding === wait) { holding = null; paint(); } });
   }
-  const watch = new ResizeObserver(() => { if (!el.clientWidth) return; if (!plan || (!chosen && !o.dir && !o.small)) replan(0); else glide(0); paint(); });
+  const watch = new ResizeObserver(() => { if (!el.clientWidth) return; if (!plan || late || (!chosen && !o.dir && !o.small)) replan(0); else glide(0); paint(); });
   set(first, options);
   watch.observe(el);
   return { el, set, gone: () => { watch.disconnect(); film = null; gliding++; trip++; } };
@@ -523,20 +535,21 @@ function newGraph(first, options) {
 const names = (list) => [...new Set(list)].join(lang === "zh" ? "、" : ", ");
 /* What will happen, in order, when everything goes well. */
 function preview(steps, inputs) {
-  const frames = [], states = Object.fromEntries(steps.map((s) => [s.key, "blocked"])), W = (s) => (s.assignee ? who(s.assignee) : t("Someone")), J = (s) => (!s.reviewer ? t("anyone who may approve") : s.reviewer === OTHER ? t("someone else") : s.reviewer);
+  const frames = [], states = Object.fromEntries(steps.map((s) => [s.key, "blocked"])), W = (s) => (s.assignee ? who(s.assignee) : t("Someone")), J = (list) => judges(list);
+  const title = (key) => steps.find((s) => s.key === key)?.title || key, only = (s) => (s.only_if ? t("Only if “{step}” ended with: {results}.", { step: title(s.only_if.step), results: s.only_if.results.join(" / ") }) + (lang === "zh" ? "" : " ") : "");
   const add = (say, more) => frames.push({ states: { ...states }, say, ...more }), all = (row, state) => row.forEach((s) => (states[s.key] = state));
   const each = (row, f) => row.slice(0, 2).map(f).join(lang === "zh" ? "" : " ") + (row.length > 2 ? " …" : "");
-  const line = (row) => each(row, (s) => t(s.skill ? "{who} works on “{step}” with {skill}." : "{who} works on “{step}”.", { who: W(s), step: s.title, skill: s.skill }));
+  const line = (row) => each(row, (s) => only(s) + t(s.skill ? "{who} works on “{step}” with {skill}." : "{who} works on “{step}”.", { who: W(s), step: s.title, skill: s.skill }));
   let hands = 0, gates = 0;
   add(t("{who} starts it.", { who: t("whoever starts it") }) + (inputs?.length ? " " + t("asks for {list}", { list: inputs.map((x) => x.replace(/_/g, " ")).join(", ") }) : ""));
   const levels = rows(steps);
   levels.forEach((row, i) => {
     const first = row.filter((s) => s.gate.before), last = row.filter((s) => s.gate.after), at = row[0].key;
     let moves = i ? [] : row.map((s) => ({ id: ">" + s.key }));
-    if (first.length) { all(row.filter((s) => !s.gate.before), "running"); all(first, "approval"); add(each(first, (s) => t("“{step}” waits until {who} approves it.", { step: s.title, who: J(s) })), { at, moves }); moves = []; gates += first.length; }
+    if (first.length) { all(row.filter((s) => !s.gate.before), "running"); all(first, "approval"); add(each(first, (s) => t("“{step}” waits until {who} approves it.", { step: s.title, who: J(s.approvers) })), { at, moves }); moves = []; gates += first.reduce((n, s) => n + (s.approvers.length || 1), 0); }
     all(row, "running");
     add(line(row), { at, moves, ms: 1500 });
-    if (last.length) { all(last, "review"); all(row.filter((s) => !s.gate.after), "done"); add(each(last, (s) => t("“{step}” waits until {who} reviews it.", { step: s.title, who: J(s) })), { at }); gates += last.length; }
+    if (last.length) { all(last, "review"); all(row.filter((s) => !s.gate.after), "done"); add(each(last, (s) => t("“{step}” waits until {who} reviews it.", { step: s.title, who: J(s.reviewers) })), { at }); gates += last.reduce((n, s) => n + (s.reviewers.length || 1), 0); }
     all(row, "done");
     const out = row.flatMap((s) => steps.filter((x) => x.needs.includes(s.key)).map((x) => [s, x])), given = out.filter(([a, b]) => a.assignee !== b.assignee);
     hands += given.length;
@@ -544,10 +557,13 @@ function preview(steps, inputs) {
     add(given.length ? each([...new Set(given.map(([a]) => a))], (a) => t("{who} hands “{what}” to {to}.", { who: W(a), what: a.deliver || t("the result"), to: names(given.filter(([x]) => x === a).map(([, b]) => W(b))) })) : each(row, (s) => t("“{step}” is finished.", { step: s.title })),
       { moves: [...out.map(([a, b]) => ({ id: a.key + ">" + b.key, what: a.deliver })), ...ends.map((s) => ({ id: s.key + ">" }))], ms: 700 });
   });
+  for (const r of routesOf(steps)) add(t("If “{when}”: “{step}” sends it back to “{to}”, and it goes on from there.", { when: r.text, step: title(r.from), to: title(r.to) }), { at: r.to, moves: [{ id: r.from + "<" + r.to, loop: true, what: r.text }], ms: 1500 });
   add(t("That is all: {n} steps, {k} handovers, {g} decisions by people.", { n: steps.length, k: hands, g: gates }));
   return { frames, note: t("This only shows the order. Nothing is run.") };
 }
 
+/* The ways back that a workflow foresees. */
+const routesOf = (steps) => steps.flatMap((s) => (s.rework || []).map((r) => ({ from: s.key, to: r.to, text: r.when })));
 /* The steps of a run without replaced ones. A step that was done again stays in its old place. */
 function current(c) {
   const place = {};
@@ -560,7 +576,7 @@ function runSteps(c) {
   for (const x of c.tickets) rounds[x.key] = (rounds[x.key] || 0) + 1;
   return current(c).map((x) => {
     const holder = x.lease_owner || x.worked_by || x.assignee;
-    return { key: x.key, title: x.title, needs: x.needs.map((n) => keys[n]), assignee: x.assignee, lane: holder || ANYONE, person: holder || t("anyone who is free"), skill: x.skill, by: x.by || "agent", deliver: x.deliver, outputs: x.outputs, gate: { before: x.gate_before, after: x.gate_after }, reviewer: x.reviewer, state: x.state, round: rounds[x.key], id: x.id };
+    return { key: x.key, title: x.title, needs: x.needs.map((n) => keys[n]), assignee: x.assignee, lane: holder || x.candidates.join(", ") || ANYONE, person: holder || whose(x), skill: x.skill, by: x.by || "agent", deliver: x.deliver, outputs: x.outputs, gate: { before: x.gate_before, after: x.gate_after }, approvers: x.approvers, reviewers: x.reviewers, results: x.results, result: x.result, only_if: x.only_if_step && { step: x.only_if_step, results: x.only_if_results }, rework: x.routes, state: shownAs(x), round: rounds[x.key], id: x.id };
   });
 }
 /* Which step sent the work back to which one. */
@@ -573,19 +589,21 @@ function replay(c, log) {
   const steps = runSteps(c), keys = Object.fromEntries(c.tickets.map((x) => [x.id, x.key])), titles = Object.fromEntries(steps.map((s) => [s.key, s.title])), states = Object.fromEntries(steps.map((s) => [s.key, "blocked"])), rounds = Object.fromEntries(steps.map((s) => [s.key, 1]));
   const frames = [], out = (key) => { const s = steps.find((x) => x.key === key), next = steps.filter((x) => x.needs.includes(key)); return next.length ? next.map((x) => ({ id: key + ">" + x.key, what: s.deliver })) : [{ id: key + ">" }]; };
   let loops = 0;
-  const NEW = { "ticket.ready": "ready", "ticket.approval": "approval", "ticket.claimed": "running", "ticket.review": "review", "ticket.done": "done", "ticket.question": "waiting", "ticket.released": "ready", "ticket.retry": "ready", "ticket.failed": "failed", "ticket.answered": "ready", "ticket.skip": "skipped" };
+  const NEW = { "ticket.ready": "ready", "ticket.approval": "approval", "ticket.claimed": "running", "ticket.review": "review", "ticket.done": "done", "ticket.question": "waiting", "ticket.released": "ready", "ticket.retry": "ready", "ticket.failed": "failed", "ticket.answered": "ready", "ticket.skip": "skipped", "ticket.unused": "unused" };
   for (const e of log) {
     const key = keys[e.ticket_id];
     let next = NEW[e.type], moves = [];
-    if (e.type === "ticket.approved") next = e.data.gate === "before" ? "ready" : "done";
+    if (e.type === "ticket.approved") next = e.data.next ? states[key] : e.data.gate === "before" ? "ready" : "done"; // with `next`, someone else decides after that
     if (e.type === "ticket.rejected") next = e.data.gate === "before" ? "failed" : "ready";
     if (e.type === "ticket.rework") {
       const again = Object.keys(e.data.new || {}).map((id) => keys[id]);
       for (const k of again) { states[k] = "blocked"; rounds[k]++; }
       for (const s of steps) if (["ready", "approval"].includes(states[s.key]) && s.needs.some((n) => again.includes(n))) states[s.key] = "blocked";
+      const after = (k) => steps.filter((s) => s.needs.includes(k)).flatMap((s) => [s.key, ...after(s.key)]);
+      for (const k of after(keys[e.data.back_to])) if (states[k] === "unused") states[k] = "blocked";
       loops++;
       moves = [{ id: key + "<" + keys[e.data.back_to], loop: true, what: e.data.reason }];
-    } else if (next && key) { if (FINISHED.includes(next)) moves = out(key); states[key] = next; } else if (!["case.created", "case.done", "case.cancelled"].includes(e.type)) continue;
+    } else if (next && key) { if (["done", "skipped"].includes(next)) moves = out(key); states[key] = next; } else if (!["case.created", "case.done", "case.cancelled"].includes(e.type)) continue;
     if (e.type === "ticket.ready" && frames.length) { frames[frames.length - 1].states[key] = "ready"; continue; } // it is ready once the baton arrives
     const more = e.type === "ticket.rework" || e.type === "ticket.rejected" ? e.data.reason || e.data.comment : "";
     frames.push({ states: { ...states }, rounds: { ...rounds }, loops, moves, at: key, when: when(e.at), say: [t(e.type), key && titles[key]].filter(Boolean).join(lang === "zh" ? "：" : ": ") + " · " + e.actor + (more ? " · " + more : ""), ms: e.type === "ticket.claimed" ? 1000 : 650 });

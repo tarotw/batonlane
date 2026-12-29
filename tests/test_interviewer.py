@@ -23,6 +23,9 @@ class Shelf:
     def looking(self, what):
         pass
 
+    def people(self, words):
+        return None
+
     def equipment(self):
         return []
 

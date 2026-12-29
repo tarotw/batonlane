@@ -16,10 +16,39 @@ OTHER = "@other"  # a reviewer: anyone but the person who did the step
 VAR = re.compile(r"\{\{\s*([^\W\d]\w*)\s*\}\}")  # in any language
 
 
+Judge = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class Gate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     before: bool = False
     after: bool = False
+
+
+class Route(BaseModel):
+    """A way back: when this turns out, the work goes on again from an earlier step."""
+
+    model_config = ConfigDict(extra="forbid")
+    to: str = Field(pattern=SLUG)
+    when: str = Field(min_length=1, max_length=500)
+
+
+class OnlyIf(BaseModel):
+    """Do this step only when an earlier one ended with one of these results. Otherwise it is left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    step: str = Field(pattern=SLUG)
+    results: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=10)
+
+
+def accounts(who: str | None) -> list[str]:
+    """The people named in one place: `bob`, or `bob, eva` for whoever of them is free."""
+    return [x.strip().lower() for x in (who or "").split(",") if x.strip() and x.strip()[0] != "@"]
+
+
+def tidy_who(who: str) -> str:
+    """One way to write `bob, eva`, so that the same people are the same lane."""
+    return ", ".join(dict.fromkeys(x.strip().lower() for x in who.split(",") if x.strip()))
 
 
 class Step(BaseModel):
@@ -38,14 +67,41 @@ class Step(BaseModel):
     gap: str = Field(default="", max_length=1000)  # the skill that is missing, for whoever could write it
     deliver: str = Field(default="", max_length=2000)  # what the next step must find when it starts
     outputs: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default=[], max_length=20)
-    reviewer: str | None = Field(default=None, max_length=100)  # an account or @other. Nobody else may decide
+    # Who decides, one after the other: accounts, `a, b` for either of two, or @other. Empty: anyone who may approve.
+    approvers: list[Judge] = Field(default=[], max_length=5)  # before it starts
+    reviewers: list[Judge] = Field(default=[], max_length=5)  # of the result
+    results: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(default=[], max_length=10)
+    only_if: OnlyIf | None = None
+    rework: list[Route] = Field(default=[], max_length=10)
     max_attempts: int = Field(default=3, ge=1, le=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_reviewer(cls, data):
+        """`reviewer`, a single name for every gate of the step, is a short way to write the two lists."""
+        if isinstance(data, dict) and "reviewer" in data:
+            data = dict(data)
+            who = data.pop("reviewer")
+            gate = data.get("gate") or {}
+            gate = gate.model_dump() if isinstance(gate, Gate) else gate
+            if who and isinstance(gate, dict):
+                if gate.get("before"):
+                    data.setdefault("approvers", [who])
+                if gate.get("after") or not gate.get("before"):
+                    data.setdefault("reviewers", [who])
+        return data
 
     @model_validator(mode="after")
     def _review(self):
-        """Naming a reviewer asks for a review, so it cannot be written down and then never happen."""
-        if self.reviewer and not (self.gate.before or self.gate.after):
-            self.gate = Gate(after=True)
+        """Naming who decides asks for the decision, so it cannot be written down and then never happen."""
+        if (self.approvers and not self.gate.before) or (self.reviewers and not self.gate.after):
+            self.gate = Gate(
+                before=self.gate.before or bool(self.approvers), after=self.gate.after or bool(self.reviewers)
+            )
+        if len(set(self.results)) != len(self.results):
+            raise ValueError("the results of a step must be different from each other")
+        if len(self.results) == 1:
+            raise ValueError("a step with results needs at least two, or there is nothing to tell apart")
         return self
 
 
@@ -68,6 +124,22 @@ class Steps(BaseModel):
             self.steps = [by_key[k] for k in order]
         except CycleError as e:
             raise ValueError(f"steps form a cycle: {' -> '.join(e.args[1])}") from None
+        earlier: dict[str, set[str]] = {}
+        for s in self.steps:
+            earlier[s.key] = set(s.needs).union(*(earlier[n] for n in s.needs))
+            for r in s.rework:
+                if r.to not in earlier[s.key]:
+                    raise ValueError(
+                        f"step '{s.key}' cannot go back to '{r.to}', which does not come before it"
+                    )
+            if s.only_if:
+                asked = by_key.get(s.only_if.step)
+                if s.only_if.step not in s.needs:
+                    raise ValueError(
+                        f"step '{s.key}' depends on the result of '{s.only_if.step}', so it must need it"
+                    )
+                if odd := [x for x in s.only_if.results if x not in asked.results]:
+                    raise ValueError(f"step '{s.only_if.step}' has no result called: {', '.join(odd)}")
         return self
 
 

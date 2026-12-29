@@ -46,6 +46,9 @@ class Shelf:
     def equipment(self) -> list[dict]:
         return []
 
+    def people(self, words: str) -> None:
+        return None
+
 
 def interview(
     scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat, ask=None
