@@ -8,12 +8,17 @@
 #   limit      Calls at the same time, for all people together. Default 4.
 #   tools      read: used without asking. confirm: a person approves every single call.
 #              A tool that is not listed does not exist for the agent.
+#   jobs       Tools that start long work, and how to find out when it is over. The server asks `status` every `every`
+#              seconds (default 60) for at most `hours` (default 48), and wakes the agent when `field` (default: state)
+#              has one of the values in `done`. `id` is the field with the id in the answer that starts the work.
 
 - name: lab
   description: Benches, test runs and their logs
   url: http://localhost:8101/mcp
   identity: signed
   tools: { list_benches: read, run_status: read, run_log: read, start_run: confirm }
+  jobs:
+    start_run: { id: run_id, status: run_status, done: [finished], every: 10 }
 
 - name: issues
   description: The issue tracker

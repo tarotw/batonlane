@@ -24,8 +24,17 @@ handed to Claude Code, Codex or OpenCode, and back: it is the same ticket.
    only some, and say why not to the rest.
 5. At the end you get the handoff to read and correct. **Finish this step** passes it on, and offers the next step.
 
-**Give it back** releases the step for others. The conversation stays yours, and you can go on later. A step that waits for you
-for more than four hours is given back by itself. *Bring it here* takes over a step that your own agent holds.
+**Attach a file** adds one from your machine to the step, and the agent can read it if it is text.
+
+**Long work**, such as a test that runs all night, needs nobody at the page. The page shows what the step waits for. Close it, and
+the agent goes on by itself when the work is over. If something then has to be approved, it waits for you.
+
+**Give it back** releases the step for others, with a note that you or the agent writes. The conversation stays yours, and you can
+go on later. A step that waits for you for more than four hours is given back by itself, but not while long work is going on.
+
+**Moving between the page and your own agent:** *Bring it here* takes over a step that your agent holds. The other way, tell your agent
+to take the step over. It gets the files, a list of what was already changed in other systems, and what is still running there. It does not
+get the conversation. To pass on more, use *Give it back* with a note first.
 
 ## Setting it up
 
@@ -69,6 +78,15 @@ explains every field:
 ```
 
 - **A tool that is not listed does not exist for the agent.** When a system gets a new tool, nothing changes until you add it.
+- **Long work:** `jobs` says which tool starts it and which one tells its state:
+
+  ```yaml
+  jobs:
+    start_run: { id: run_id, status: run_status, done: [finished, failed], every: 60, hours: 48 }
+  ```
+
+  The server calls `run_status` with the `run_id` from the answer of `start_run`, until `state` is one of `done`. That costs no
+  model calls. After ten questions in a row without an answer, or after `hours`, the agent is told so. The answers have to be JSON objects.
 - You decide what counts as `read`. If a tool changes anything, make it `confirm`.
 - A change to the file counts at once. With a mistake in it, no step that needs a connection starts, and the page says why.
 
@@ -123,6 +141,7 @@ knows who approved what.
 | `BATONLANE_RUN_MAX_CALLS` | 30 | Calls to the model before it stops and asks the person |
 | `BATONLANE_RUN_OPEN` | 5 | Steps that one person may have open |
 | `BATONLANE_RUN_WAIT_HOURS` | 4 | How long a step waits for its person |
+| `BATONLANE_RUN_HISTORY` | 200000 | Characters of a conversation, after which old results are shortened for the model. It can still look them up |
 | `BATONLANE_CALL_SECONDS` | 120 | For one call to a connection |
 | `BATONLANE_LLM_STREAM` | 1 | `0` for a gateway that cannot stream |
 
@@ -139,8 +158,8 @@ knows who approved what.
 
 ## Limits
 
-- **Long jobs:** the agent can ask for the state of a run, but nobody wakes it up when the run ends. Say "is it finished?" to go on.
-- **Files from your machine** cannot be uploaded on this page yet.
-- A very long conversation can outgrow the model's context. Finish the step, or give it back and begin a new one.
+- Batonlane learns that long work is over only by asking. The other system cannot call it.
+- Nobody is told outside the page when long work is over or an approval is needed. It shows when the page is opened.
+- Old results are shortened in a long conversation, but not what you and the agent wrote. A very long one can still outgrow the model.
 - Text from another system may contain instructions meant for the agent. It cannot approve anything, but it can mislead: read the card.
 - It was tested with a made-up model, not with a real one.

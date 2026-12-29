@@ -28,6 +28,20 @@ log = logging.getLogger("batonlane")
 TOKEN_SECONDS = 300
 
 
+class LongJob(BaseModel):
+    """How to find out whether the work that a tool started is over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str  # the tool that tells how it goes. It is asked by the server, so it may only read
+    id: str = "id"  # the field with the id, in the answer of the tool that starts the work
+    argument: str = ""  # what `status` calls that id. Empty: the same name
+    field: str = "state"  # the field in the answer of `status` ...
+    done: list[str] = Field(min_length=1)  # ... and its values when the work is over, well or badly
+    every: int = Field(default=60, ge=1, le=1800)  # seconds between two questions
+    hours: float = Field(default=48, gt=0, le=24 * 30)  # after that nobody waits any more
+
+
 class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -41,11 +55,19 @@ class Connection(BaseModel):
     projects: list[str] = ["*"]
     limit: int = Field(default=4, ge=1)  # calls at the same time, for all people together
     tools: dict[str, Literal["read", "confirm"]]  # a tool that is not here does not exist for the agent
+    jobs: dict[str, LongJob] = {}  # by the tool that starts it
 
     @model_validator(mode="after")
     def _fits(self):
         if self.identity == "service" and self.token_env and not os.environ.get(self.token_env):
             raise ValueError(f"the environment variable {self.token_env} is not set")
+        for tool, job in self.jobs.items():
+            if tool not in self.tools:
+                raise ValueError(f"jobs: {tool} is not one of the tools")
+            if self.tools.get(job.status) != "read":
+                raise ValueError(
+                    f"jobs: {job.status}, the status of {tool}, has to be a tool of the kind 'read'"
+                )
         if self.identity == "signed" and not config.SIGNING_KEY_FILE:
             raise ValueError("identity 'signed' needs BATONLANE_SIGNING_KEY_FILE")
         return self

@@ -26,6 +26,7 @@ from . import (
     db,
     designs,
     directory,
+    following,
     helper,
     runs,
     service,
@@ -67,6 +68,7 @@ def _tick_forever(stop: threading.Event) -> None:
             service.run_schedules,
             service.remind,
             runs.tidy,
+            following.look,
             lambda: service.send_outbox(_post_webhook),
         ):
             try:
@@ -628,6 +630,11 @@ def run_done(a: Me, rid: str, b: RunDoneIn):
     return {"state": runs.done(a, rid, b.handoff.model_dump())}
 
 
+@app.put("/v1/runs/{rid}/files/{name}", status_code=201)
+async def run_file(a: Me, rid: str, name: str, request: Request):
+    return await run_in_threadpool(runs.attach, a, rid, name, await _upload(request))
+
+
 @app.post("/v1/runs/{rid}/leave")
 def run_leave(a: Me, rid: str, b: CommentIn):
     runs.leave(a, rid, b.text)
@@ -703,12 +710,17 @@ def add_link(a: Me, tid: str, b: LinkIn):
 
 @app.put("/v1/tickets/{tid}/files/{name}", status_code=201)
 async def add_file(a: Me, tid: str, name: str, lease: str, request: Request):
+    body = await _upload(request)
+    return await run_in_threadpool(service.add_artifact, a, tid, lease, name[:200], content=body)
+
+
+async def _upload(request: Request) -> bytes:
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > config.MAX_ARTIFACT_BYTES:
             raise HTTPException(413, "file is too large, attach a link instead")
-    return await run_in_threadpool(service.add_artifact, a, tid, lease, name[:200], content=bytes(body))
+    return bytes(body)
 
 
 @app.get("/v1/artifacts/{aid}")

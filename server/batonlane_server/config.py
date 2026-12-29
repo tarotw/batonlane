@@ -95,6 +95,9 @@ RUN_OPEN = int(os.environ.get("BATONLANE_RUN_OPEN", "5"))  # steps one person ma
 RUN_WAIT_HOURS = float(
     os.environ.get("BATONLANE_RUN_WAIT_HOURS", "4")
 )  # for the person, then the step is given back
+RUN_HISTORY = int(
+    os.environ.get("BATONLANE_RUN_HISTORY", "200000")
+)  # characters before old results are shortened
 CALL_SECONDS = float(os.environ.get("BATONLANE_CALL_SECONDS", "120"))  # for one call to a connection
 
 # A folder with your own guides for Batonlane's agent: interview/NAME/SKILL.md and workstation/NAME/SKILL.md. One with

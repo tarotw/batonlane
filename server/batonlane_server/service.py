@@ -13,6 +13,7 @@ Locking rules, which the correctness of the scheduler depends on:
 import hashlib
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
@@ -352,6 +353,10 @@ _BUSY = """SELECT r.name FROM resources r WHERE r.name = ANY(t.resources)
   AND r.capacity <= (SELECT count(*) FROM tickets x WHERE x.state='running' AND r.name = ANY(x.resources))"""
 
 
+# Told about a ticket that its holder moves somewhere else: (transaction, ticket, the lease that ends).
+on_takeover: list[Callable[[object, dict, object], None]] = []
+
+
 def claim(
     actor: Actor, *, capabilities: list[str], ttl: int, ticket_id: str | None = None, case_id: str | None = None,
     takeover: bool = False,
@@ -387,11 +392,13 @@ def claim(
         ).fetchone()
         if not t and takeover and ticket_id:
             t = c.execute(
-                """SELECT id, case_id FROM tickets WHERE id=%s AND state='running' AND lease_owner=%s FOR UPDATE""",
+                """SELECT id, case_id, lease_id FROM tickets WHERE id=%s AND state='running' AND lease_owner=%s FOR UPDATE""",
                 (ticket_id, actor.name),
             ).fetchone()
             if t:
                 c.execute("UPDATE tickets SET attempts=attempts-1 WHERE id=%s", (t["id"],))
+                for tell in on_takeover:
+                    tell(c, t, t["lease_id"])
         if not t:
             if ticket_id:
                 raise Conflict(_why_not(c, actor, ticket_id))
