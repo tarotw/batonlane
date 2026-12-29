@@ -44,7 +44,7 @@ def interview(*said, draft=None):
     )
 
 
-def reply(message="Who runs it?", changes=(), options=()):
+def reply(message="Who runs it?", changes=(), options=({"label": "Me", "suggested": True},)):
     return [("reply", {"message": message, "changes": list(changes), "options": list(options)})]
 
 
@@ -64,7 +64,7 @@ def test_it_looks_things_up_before_it_asks(tool_model, monkeypatch):
         [("search_skills", {"words": "bench"}), ("read_skill", {"name": "test-planner"})],
         [("read_skill", {"name": "planner"}), ("read_skill", {"name": "bench-runner"})],
         [("read_workflows", {"words": "regression"}), ("load_capability", {"id": "hand-over"})],
-        reply("Does the plan name the build?", [PLAN], [{"label": "Yes"}]),
+        reply("Does the plan name the build?", [PLAN], [{"label": "Yes", "suggested": True}]),
     ]
     turn = interviewer.ask(interview(), Shelf())
     assert turn.reply.message == "Does the plan name the build?" and turn.reply.options[0].label == "Yes"
@@ -120,7 +120,7 @@ def test_a_change_that_does_not_fit_goes_back_with_the_reason(tool_model):
     ],
 )
 def test_a_model_without_tools_still_interviews(tool_model, refusal):
-    plain = {"message": "Who runs it?", "changes": [PLAN]}
+    plain = {"message": "Who runs it?", "options": [{"label": "Me", "suggested": True}], "changes": [PLAN]}
     tool_model.answers = [*refusal, plain, plain]
     assert interviewer.ask(interview(), Shelf()).reply.message == "Who runs it?"
     assert "tools" not in tool_model.asked[-1][2]
@@ -132,7 +132,8 @@ def test_a_model_without_tools_still_interviews(tool_model, refusal):
 def test_a_model_that_never_stops_looking_is_stopped(tool_model, monkeypatch):
     monkeypatch.setattr(config, "LLM_MAX_CALLS", 3)
     look = [("search_skills", {"words": "bench"})]
-    tool_model.answers = [look, look, look, {"message": "Who runs it?"}]
+    plain = {"message": "Who runs it?", "options": [{"label": "Me", "suggested": True}]}
+    tool_model.answers = [look, look, look, plain]
     assert interviewer.ask(interview(), Shelf()).reply.message == "Who runs it?"
     assert len(tool_model.asked) == 4 and agent.usable()  # it does have tools, so the next turn uses them
 
@@ -223,3 +224,10 @@ def test_the_model_check_interviews_with_tools(tool_model):
     shelf = llm_check.Shelf(SKILLS)
     draft, n = llm_check.interview(scenario, 1, ask=lambda iv: interviewer.ask(iv, shelf))
     assert draft.steps[0].skill == "test-planner" and n["looked"] == 1
+
+
+def test_a_missing_suggestion_is_asked_for_once(tool_model):
+    tool_model.answers = [reply(options=[]), reply(options=[])]
+    turn = interviewer.ask(interview(), Shelf())
+    assert turn.repairs == 1 and turn.reply.message == "Who runs it?" and len(tool_model.asked) == 2
+    assert "no suggested answer" in json.dumps(tool_model.asked[1][2]["messages"])

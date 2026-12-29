@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from batonlane_server import catalog, config, designs
+from batonlane_server import catalog, config, designs, grill
 
 
 def skill_md(name, description="Does things", extra=""):
@@ -185,7 +185,7 @@ def finished(w, did):
     raise AssertionError("still thinking")
 
 
-PLAN = {"message": "Who runs it?", "options": [{"label": "bob"}],
+PLAN = {"message": "Who runs it?", "options": [{"label": "bob", "suggested": True}],
         "changes": [{"op": "step", "title": "Plan {{build}}", "skill": "test-planner"}]}  # fmt: skip
 
 
@@ -271,6 +271,10 @@ def test_a_turn_that_was_cut_off_can_be_repeated(folder, user, model, monkeypatc
     monkeypatch.undo()
 
 
+TOPICS = list(grill.TOPICS)
+WHOLE = {"key": "a", "title": "A", "by": "agent", "assignee": "@starter"}
+
+
 def draft(name, *steps, **kw):
     return {"name": name, "description": "d", "steps": list(steps), **kw}
 
@@ -278,16 +282,22 @@ def draft(name, *steps, **kw):
 def test_publishing_and_what_the_next_person_sees(api, user, admin):
     alice, bob = user(scopes=["work", "approve"]), user()
     d = alice("POST", "/designs", {}, 201)
+    unfinished = [{"key": "a", "title": "A"}]
     steps = [
         {"key": "plan", "title": "Plan {{build}}", "skill": "test-planner", "by": "agent", "assignee": "@starter", "deliver": "The plan for {{build}}"},
-        {"key": "call", "title": "Call the lab", "by": "person", "needs": ["plan"], "assignee": bob.name, "gap": "Booking"},
-        {"key": "end", "title": "End", "needs": ["call"], "assignee": "@anyone"},
+        {"key": "call", "title": "Call the lab", "by": "person", "needs": ["plan"], "assignee": bob.name, "gap": "Booking", "deliver": "The slot"},
+        {"key": "end", "title": "End", "by": "agent", "needs": ["call"], "assignee": "@anyone"},
     ]  # fmt: skip
     name = "wf-" + alice.name
-    d = alice(
-        "PUT", f"/designs/{d['id']}", {"rev": d["rev"], "draft": draft(name, *steps), "settled": ["gates"]}
+    path = f"/designs/{d['id']}"
+    d = alice("PUT", path, {"rev": d["rev"], "draft": draft(name, *unfinished), "settled": ["gates"]})
+    assert (
+        d["settled"] == ["gates"]
+        and "how of step 'a'" in alice("POST", path + "/publish", status=422)["detail"]
     )
-    assert d["settled"] == ["gates"]
+    d = alice("PUT", path, {"rev": d["rev"], "draft": draft(name, *steps), "settled": ["gates", "rework"]})
+    assert "confidential" in alice("POST", path + "/publish", status=422)["detail"]
+    d = alice("PUT", path, {"rev": d["rev"], "draft": draft(name, *steps), "settled": TOPICS})
     # A token is not a person at the page, so this stays a draft until someone activates it.
     assert alice("POST", f"/designs/{d['id']}/publish") == {"name": name, "version": 1, "state": "draft"}
     alice("GET", f"/designs/{d['id']}", status=404)
@@ -316,7 +326,7 @@ def test_publishing_and_what_the_next_person_sees(api, user, admin):
 
     # Someone else may take the workflow as a start, but not its name.
     d = bob("POST", "/designs", {}, 201)
-    d = bob("PUT", f"/designs/{d['id']}", {"rev": d["rev"], "draft": draft(name, {"key": "a", "title": "A"})})
+    d = bob("PUT", f"/designs/{d['id']}", {"rev": d["rev"], "draft": draft(name, WHOLE), "settled": TOPICS})
     bob("POST", f"/designs/{d['id']}/publish", status=409)
     d = bob("POST", "/designs", {"base": name}, 201)
     assert len(d["draft"]["steps"]) == 3 and d["messages"][0]["asked"] == ""
@@ -331,7 +341,7 @@ def test_people_activate_their_own_workflow_and_no_other(api, company, user):
     web.post("/v1/auth/session", json={"username": "alice", "password": "alice-demo"})  # may not approve
     d = web.post("/v1/designs", json={}).json()
     d = web.put(
-        f"/v1/designs/{d['id']}", json={"rev": d["rev"], "draft": draft("alices", {"key": "a", "title": "A"})}
+        f"/v1/designs/{d['id']}", json={"rev": d["rev"], "draft": draft("alices", WHOLE), "settled": TOPICS}
     ).json()
     assert web.post(f"/v1/designs/{d['id']}/publish").json()["state"] == "active"
     other = user()
@@ -357,3 +367,45 @@ def test_a_draft_that_makes_no_sense_is_refused(user):
         w("PUT", f"/designs/{d['id']}", {"rev": d["rev"], "draft": bad}, 422)
     w("POST", f"/designs/{d['id']}/publish", status=422)
     w("DELETE", f"/designs/{d['id']}")
+
+
+def test_what_the_model_understood_waits_for_the_person(folder, user, model):
+    w = user()
+    path = "/designs/" + w("POST", "/designs", {}, 201)["id"]
+
+    def turn(*changes):
+        model.answers = [{**PLAN, "changes": list(changes)}]
+        w("POST", path + "/say", {"text": "ok"})
+        return finished(w, path.rpartition("/")[2])
+
+    step = {"op": "step", "key": "a", "title": "Plan", "skill": "test-planner", "assignee": "@starter"}
+    says = {"gates": "Nowhere", "confidential": "Only on the file server"}
+    d = turn({"op": "workflow", "name": "wf-" + w.name, "description": "d"}, step,
+             *({"op": "settle", "topic": k, "summary": v} for k, v in says.items()))  # fmt: skip
+    assert d["proposed"] == says and d["settled"] == [] and {p["kind"] for p in d["open"]} == set(says)
+    w("POST", path + "/publish", status=422)
+
+    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["gates", "confidential"]})
+    assert d["proposed"] == {} and d["open"] == []
+    d = turn({**step, "approve_before": True})  # the model changes what was confirmed
+    assert d["settled"] == ["confidential"]
+    w("POST", path + "/publish", status=422)
+    d = turn({"op": "settle", "topic": "gates", "summary": "Before the plan"})
+    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["confidential", "gates"]})
+    assert w("POST", path + "/publish")["name"] == "wf-" + w.name
+
+
+def test_without_a_model_the_suggested_answers_lead_to_a_published_workflow(folder, user):
+    w = user()
+    d = w("POST", "/designs", {"lang": "en"}, 201)
+    path = f"/designs/{d['id']}"
+    answers = ["Check every new build", "Write a test plan\nPhone the customer"]
+    while d["open"]:
+        text = (
+            answers.pop(0)
+            if answers
+            else next(o["label"] for o in d["messages"][-1]["options"] if o["suggested"])
+        )
+        d = w("POST", path + "/say", {"text": text})
+        assert len(d["messages"]) < 30 and not d["proposed"]
+    assert w("POST", path + "/publish")["name"] == "check-every-new-build"

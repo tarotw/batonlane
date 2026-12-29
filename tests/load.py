@@ -52,7 +52,14 @@ class Model:
         self.now -= 1
         if messages[-1]["role"] == "tool":
             me = set(re.findall(r"I am (u\w+)", json.dumps(messages)))
-            name, args = "reply", {"message": f"Hello {' '.join(me)}", "options": [], "changes": []}
+            name, args = (
+                "reply",
+                {
+                    "message": f"Hello {' '.join(me)}",
+                    "options": [{"label": "Yes", "suggested": True}],
+                    "changes": [],
+                },
+            )
         else:
             name, args = "read_skill", {"name": "test-planner"}
         call = {

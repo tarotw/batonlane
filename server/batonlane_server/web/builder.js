@@ -17,7 +17,7 @@ const BUILDER_ZH = {
   "The last answer was interrupted.": "上一次回答中斷了。",
   "Short name": "英文短名", "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
   "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
-  "{n} things are still open. Publish anyway?": "還有 {n} 件事沒決定，仍要發布嗎？", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
+  "{n} things are still open. Decide them, then publish.": "還有 {n} 件事沒決定，決定後才能發布。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審查。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
   "{id} is published. You can start it now.": "{id} 已發布，現在就可以開始。", "{id} is saved. Someone with approve rights has to activate it.": "{id} 已儲存，需要有核准權限的人啟用。",
   "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "gates": "哪裡需要人核准或審查", "rework": "出錯時退回哪一步", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
   "That is settled": "已確認", "Steps appear here as you talk. You can also add them yourself.": "步驟會隨著對話出現在這裡，你也可以自己加。", "Add a step": "加一個步驟", "New step": "新的步驟",
@@ -162,7 +162,7 @@ function watch() {
   }, 1000);
 }
 function accept(d) {
-  const talked = d.doing !== B.d.doing || d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
+  const talked = JSON.stringify(unconfirmed(d)) !== JSON.stringify(unconfirmed(B.d)) || d.doing !== B.d.doing || d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
   B.d = d;
   if (B.selected && !d.draft.steps.some((s) => s.key === B.selected)) B.selected = null;
   if (talked) later(drawChat);
@@ -213,6 +213,19 @@ async function send(path, body) {
   }
 }
 
+/* What the interviewer understood, for the person to confirm. Approvals are read from the workflow itself, so what is
+   confirmed is what will happen, and not what the model says about it. */
+function unconfirmed(d) {
+  return d.open.filter((p) => p.kind in d.proposed).map(({ kind }) => {
+    if (kind !== "gates") return [kind, d.proposed[kind]];
+    const lines = d.draft.steps.flatMap((s, i) => [["before", "Approval before"], ["after", "Review after"]].filter(([when]) => s.gate[when]).map(([, label]) =>
+      t("{step}: {gate}, decided by {who}", { step: i + 1 + ". " + s.title, gate: t(label), who: !s.reviewer ? t("anyone who may approve") : s.reviewer === OTHER ? t("someone other than its author") : s.reviewer })));
+    return [kind, lines.join("\n") || t("No step needs an approval or a review.")];
+  });
+}
+/* If the page was behind, the text may have changed under the button. Then the new text has to be confirmed. */
+const confirmed = (kind, said) => change((d, settled) => { if (unconfirmed(B.d).some(([k, now]) => k === kind && now === said)) settled.add(kind); });
+
 function drawChat() {
   const d = B.d, last = d.messages[d.messages.length - 1];
   const failed = last && last.error, idle = !d.thinking;
@@ -227,12 +240,18 @@ function drawChat() {
     d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text),
       m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
     d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: d.doing }) : t("Thinking…")));
+  const label = (kind) => t(TOPICS.find(([k]) => k === kind)[1]);
+  const wrong = (kind) => { box.value = t("{topic} is not right: ", { topic: label(kind) }) + box.value; box.focus(); };
   document.getElementById("chat").replaceChildren(
     h("div", { class: "bar-top" }, t("Interview")),
     d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.")) || "",
     log,
     idle && last && last.options && last.options.length > 0 ? h("div", { class: "options" }, last.options.map((o) =>
-      h("button", { type: "button", onclick: () => send("/say", { text: o.label }) }, o.label, o.note && h("span", { class: "soft small" }, o.note)))) : "",
+      h("button", { type: "button", class: o.suggested && "suggested", onclick: () => send("/say", { text: o.label }) }, o.suggested && [h("span", { class: "tag" }, t("Suggested")), " "], o.label, o.note && h("span", { class: "soft small" }, o.note)))) : "",
+    unconfirmed(d).length ? h("div", { class: "confirms" }, unconfirmed(d).map(([kind, said]) => h("div", { class: "confirm", role: "group", "aria-label": label(kind) },
+      h("b", {}, label(kind)), " ", h("span", { class: "soft small" }, t("Did I understand this correctly?")), text(said),
+      h("div", { class: "row" }, h("button", { type: "button", class: "small-button", onclick: () => confirmed(kind, said) }, t("Yes, that is right")),
+        d.mode === "llm" && h("button", { type: "button", class: "link small", onclick: () => wrong(kind) }, t("No, change it")))))) : "",
     idle && (failed || d.stuck) ? h("div", { class: "actions" }, d.stuck && h("span", { class: "soft" }, t("The last answer was interrupted.")), again("Try again", null), d.mode === "llm" && again("Go on without the model", "guided")) : "",
     idle && d.model && d.mode === "guided" ? h("button", { type: "button", class: "link small", onclick: () => send("/again", { mode: "llm" }) }, t("Use the model again")) : "",
     h("form", { onsubmit: (e) => { e.preventDefault(); submit(); } }, box, h("div", { class: "row" }, h("button", { class: "go", disabled: d.thinking }, t("Send")), h("span", { class: "soft small" }, t("Enter sends, Shift+Enter starts a new line.")))));
@@ -253,7 +272,8 @@ function drawDraft() {
   const points = open.map((p) => {
     const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
     return h("li", {}, p.step ? h("button", { type: "button", class: "link", onclick: () => edit.select(p.step) }, i + 1 + ". " + draft.steps[i].title + ": " + label) : label,
-      ["gates", "rework", "confidential"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
+      p.kind in B.d.proposed ? h("span", { class: "soft small" }, " " + t("Waiting for you to confirm"))
+        : ["gates", "rework", "confidential"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
   });
   // Until there are steps, nothing about steps can be settled, and what to hand on depends on who comes next.
   const left = new Set(open.map((p) => p.kind));
@@ -361,7 +381,12 @@ async function publish() {
   const { draft, open, id } = B.d;
   if (!draft.steps.length) return note(t("Add at least one step first."), true);
   if (!draft.name) { note(t("Give it a short name first."), true); return document.getElementById("wf-name").focus(); }
-  if (open.length && !confirm(t("{n} things are still open. Publish anyway?", { n: open.length }))) return;
+  if (open.length) {
+    const todo = document.querySelector("#draft details.todo");
+    todo.open = true;
+    todo.scrollIntoView({ block: "center" });
+    return note(t("{n} things are still open. Decide them, then publish.", { n: open.length }), true);
+  }
   await guard(async () => {
     const r = await (await api("POST", "/designs/" + id + "/publish")).json();
     flash = t(r.state === "active" ? "{id} is published. You can start it now." : "{id} is saved. Someone with approve rights has to activate it.", { id: r.name });

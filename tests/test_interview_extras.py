@@ -28,7 +28,7 @@ def test_equipment_progress_and_confidential_data(folder, user, tool_model, monk
     def third(body):
         assert "bench-a" in results(body)[-1]
         assert "confidential" in body["messages"][0]["content"]
-        return reply("ok?", [PLAN, {"op": "settle", "topic": "confidential"}])
+        return reply("ok?", [PLAN, {"op": "settle", "topic": "confidential", "summary": "None of them"}])
 
     tool_model.answers = [[("read_skill", {"name": "test-planner"})], second, third]
     w = user()
@@ -39,8 +39,8 @@ def test_equipment_progress_and_confidential_data(folder, user, tool_model, monk
     assert now["thinking"] and now["doing"] == "test-planner"
     go.set()
     done = finished(w, d)
-    assert done["doing"] is None and "confidential" in done["settled"], done["messages"]
-    assert "confidential" not in [p["kind"] for p in done["open"]]
+    assert done["doing"] is None and done["proposed"] == {"confidential": "None of them"}, done["messages"]
+    assert "confidential" in [p["kind"] for p in done["open"]]  # until the person confirms it
 
 
 def test_the_fixed_questions_ask_about_confidential_data():
@@ -66,7 +66,7 @@ def test_the_page_says_what_is_being_read(folder, page_as, tool_model):  # noqa:
 
     def second(body):
         go.wait(15)
-        return reply("Bob 上機前需要 build 編號嗎？", [PLAN], [{"label": "需要"}])
+        return reply("Bob 上機前需要 build 編號嗎？", [PLAN], [{"label": "需要", "suggested": True}])
 
     tool_model.answers = [[("read_skill", {"name": "test-planner"})], second]
     page = page_as("alice", lang="zh-TW")

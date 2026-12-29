@@ -218,6 +218,7 @@ CREATE TABLE IF NOT EXISTS designs (
 CREATE INDEX IF NOT EXISTS designs_owner ON designs(owner, updated_at DESC);
 
 ALTER TABLE designs ADD COLUMN IF NOT EXISTS doing text;  -- what the interviewer looks at right now
+ALTER TABLE designs ADD COLUMN IF NOT EXISTS proposed jsonb NOT NULL DEFAULT '{}';  -- topic: what the person has yet to confirm
 
 -- --- keeping the relay moving ---
 

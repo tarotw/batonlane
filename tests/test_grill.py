@@ -21,10 +21,13 @@ SKILLS = [
 def talk(answers, lang="en", skills=SKILLS):
     """Answer the guided questions in order and return the workflow and the last thing Batonlane said."""
     iv = grill.Interview(Draft(), skills, set(), [{"who": "batonlane", "text": "", "asked": "goal"}], lang)
+    iv.suggested = []
     for a in answers:
         iv.messages.append({"who": "person", "text": a})
         turn = grill.guided(iv)
-        iv.draft, iv.settled = grill.apply(iv.draft, iv.settled, turn.reply.changes, skills)
+        iv.draft, iv.settled, iv.proposed = grill.advance(iv.draft, iv.settled, iv.proposed, turn, skills)
+        assert not iv.proposed  # nobody has to confirm what they answered themselves
+        iv.suggested += [(turn.asked, o.label) for o in turn.reply.options if o.suggested]
         iv.messages.append({"who": "batonlane", "text": turn.reply.message, "asked": turn.asked})
     return iv, turn
 
@@ -72,7 +75,7 @@ def change(**kw):
 
 
 def test_changes_are_checked_against_the_catalog_and_the_graph():
-    draft, _ = grill.apply(Draft(), set(), [change(op="step", title="Plan it"), change(op="step", title="Run on {{build}}")], SKILLS)  # fmt: skip
+    draft = grill.apply(Draft(), [change(op="step", title="Plan it"), change(op="step", title="Run on {{build}}")], SKILLS)  # fmt: skip
     assert [(s.key, s.needs) for s in draft.steps] == [("plan-it", []), ("run-on-build", ["plan-it"])]
     assert draft.inputs == ["build"]
     for bad, reason in [
@@ -85,9 +88,9 @@ def test_changes_are_checked_against_the_catalog_and_the_graph():
         (change(op="workflow", name="Not A Slug"), "name"),
     ]:
         with pytest.raises(Invalid, match=reason):
-            grill.apply(draft, set(), [bad], SKILLS)
-    three, _ = grill.apply(draft, set(), [change(op="step", key="end", title="End")], SKILLS)
-    two, _ = grill.apply(three, set(), [change(op="remove", key="run-on-build")], SKILLS)
+            grill.apply(draft, [bad], SKILLS)
+    three = grill.apply(draft, [change(op="step", key="end", title="End")], SKILLS)
+    two = grill.apply(three, [change(op="remove", key="run-on-build")], SKILLS)
     assert two.steps[1].needs == ["plan-it"]  # the chain closes over the gap
 
 
@@ -103,7 +106,11 @@ def model(*answers):
     return chat
 
 
-GOOD = {"message": "Who runs it?", "changes": [{"op": "step", "title": "Plan", "skill": "test-planner"}]}
+GOOD = {
+    "message": "Who runs it?",
+    "options": [{"label": "Me", "suggested": True}],
+    "changes": [{"op": "step", "title": "Plan", "skill": "test-planner"}],
+}
 
 
 @pytest.mark.parametrize(
@@ -122,9 +129,7 @@ def test_wrapping_around_the_json_is_ignored(text):
 
 
 def test_a_wrong_answer_goes_back_once_with_the_reason():
-    invented = json.dumps(
-        {"message": "ok", "changes": [{"op": "step", "title": "Plan", "skill": "super-planner"}]}
-    )
+    invented = json.dumps({**GOOD, "changes": [{"op": "step", "title": "Plan", "skill": "super-planner"}]})
     chat = model(invented, json.dumps(GOOD))
     assert grill.ask_model(grill.Interview(Draft(), SKILLS), chat).repairs == 1
     assert "no skill 'super-planner'" in chat.asked[1][-1]["content"]
@@ -164,13 +169,73 @@ def test_the_model_check_tells_good_from_bad():
         {"op": "workflow", "name": "x", "description": "d"},
         {"op": "step", "title": "Plan", "skill": "plan", "assignee": "@starter", "deliver": "a file"},
         {"op": "step", "title": "Run", "skill": "run", "assignee": "bob", "approve_before": True},
-        {"op": "settle", "topic": "gates"}, {"op": "settle", "topic": "rework"},
-        {"op": "settle", "topic": "confidential"},
+        *({"op": "settle", "topic": t, "summary": "None."} for t in grill.TOPICS),
     ]  # fmt: skip
     draft, n = llm_check.interview(
         scenario, 5, chat=model(json.dumps({"message": "Done.", "changes": changes}))
     )
     assert n["finished"] and n["turns"] == 1 and all(ok for _, ok in llm_check.judge(draft, expect))
     lazy = json.dumps({"message": "Next?", "changes": []})
-    draft, n = llm_check.interview(scenario, 2, chat=model(lazy, "Yes.", lazy, "Yes."))
+    draft, n = llm_check.interview(scenario, 2, chat=model(lazy, lazy, "Yes.", lazy, lazy, "Yes."))
+    assert (n["asked"], n["suggested"], n["repairs"]) == (2, 0, 2)
     assert not n["finished"] and not all(ok for _, ok in llm_check.judge(draft, expect))
+
+
+def test_every_fixed_question_after_the_first_two_suggests_an_answer():
+    """And each suggestion is an answer that the next question accepts."""
+    for lang, steps in (("en", "Write the test plan\nPhone a friend"), ("zh", "撰寫測試計畫\n打電話給客戶")):
+        say = grill.SAY[lang]
+        iv, turn = talk(["新 build 要測試", steps], lang)
+        while kinds(iv):
+            label = next(o.label for o in turn.reply.options if o.suggested)
+            assert turn.reply.options[0].label == label
+            iv, turn = talk([m["text"] for m in iv.messages if m["who"] == "person"] + [label], lang)
+        assert turn.reply.message == say["done"]
+        assert [k for k, _ in iv.suggested] == ["match", "how:phone-a-friend" if lang == "en" else "how:step-2", "who", *grill.TOPICS, "name"]  # fmt: skip
+        plan, call = iv.draft.steps
+        assert plan.skill == "test-planner" and call.by == "person" and call.gate.after
+        assert plan.title in call.instructions and iv.draft.name == "test-planner-flow"
+        assert plan.instructions and call.instructions.count("\n") == 1  # confidential, for every step
+
+
+def test_a_question_without_a_suggestion_goes_back_once_and_then_counts():
+    bare = json.dumps({**GOOD, "options": [{"label": "Me"}]})
+    chat = model(bare, json.dumps(GOOD))
+    turn = grill.ask_model(grill.Interview(Draft(), SKILLS), chat)
+    assert turn.repairs == 1 and turn.reply.options[0].suggested
+    assert "no suggested answer" in chat.asked[1][-1]["content"]
+    assert grill.ask_model(grill.Interview(Draft(), SKILLS), model(bare, bare)).reply.message
+    two = {"message": "?", "options": [{"label": "a"}, {"label": "b", "suggested": True}, {"label": "c", "suggested": True}]}  # fmt: skip
+    assert [(o.label, o.suggested) for o in grill.Reply.model_validate(two).options] == [("b", True), ("a", False), ("c", False)]  # fmt: skip
+
+
+def settle(topic, summary="None."):
+    return change(op="settle", topic=topic, summary=summary)
+
+
+def test_only_the_person_settles_a_topic():
+    draft = grill.apply(Draft(), [change(op="step", title="Plan"), change(op="step", title="Run")], SKILLS)
+
+    def after(settled, proposed, *changes, draft=draft):
+        turn = grill.Turn(grill.Reply(message="ok", changes=list(changes)))
+        return grill.advance(draft, set(settled), dict(proposed), turn, SKILLS)
+
+    _, settled, proposed = after([], {}, settle("gates", "Nowhere"))
+    assert settled == set() and proposed == {"gates": "Nowhere"}
+    assert "gates" in [p["kind"] for p in grill.open_points(draft, settled)]
+    assert "gates" not in [p["kind"] for p in grill.to_ask(draft, settled, proposed)]
+    text = grill.situation(grill.Interview(draft, SKILLS, proposed=proposed))
+    assert "WAITING FOR CONFIRMATION\n- gates: Nowhere" in text and "- gates: which steps" not in text
+
+    # What was confirmed counts only as long as it is still true.
+    everything, gate = grill.TOPICS, change(op="step", key="run", approve_before=True)
+    assert after(everything, {}, change(op="step", key="run", instructions="x"))[1] == set(everything)
+    assert after(everything, {}, settle("gates"))[1:] == (set(everything), {})
+    assert after(everything, {}, gate)[1] == {"rework", "confidential"}
+    assert after(["rework"], {"gates": "Nowhere"}, gate)[1:] == ({"rework"}, {})
+    assert after(everything, {}, change(op="step", title="New"))[1] == set()
+    assert after(everything, {}, gate, settle("gates", "Before run"))[1:] == ({"rework", "confidential"}, {"gates": "Before run"})  # fmt: skip
+
+    with pytest.raises(llm.ModelError, match="needs a summary"):
+        silent = json.dumps({**GOOD, "changes": [{"op": "settle", "topic": "rework"}]})
+        grill.ask_model(grill.Interview(draft, SKILLS), model(silent, silent))

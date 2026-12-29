@@ -157,9 +157,12 @@ ol.flow { list-style: none; margin: 0 0 16px; padding: 0; }
 .bubble .key { display: block; margin-bottom: 2px; font-weight: 600; }
 .bubble.person { align-self: flex-end; background: var(--accent-tint); border-radius: 8px; padding: 8px 12px; }
 .bubble.bad { background: var(--bad-tint); color: var(--bad); border-radius: 8px; padding: 8px 12px; }
-.options { display: flex; flex-wrap: wrap; gap: 6px; max-height: 38%; overflow-y: auto; padding-block: 2px 12px; flex: none; }
+.options { display: flex; flex-wrap: wrap; gap: 6px; max-height: 38%; overflow-y: auto; padding-block: 2px 12px; flex: 0 1 auto; min-height: 48px; }
 .options button { display: block; font-weight: 550; text-align: left; padding: 5px 12px; min-height: 32px; color: var(--accent); } .options button:hover { background: var(--accent-tint); border-color: var(--accent); }
 .options button span { display: block; font-weight: 400; font-size: 12.5px; }
+.options button.suggested { flex-basis: 100%; border-color: var(--accent); background: var(--accent-tint); } .options button .tag { display: inline; margin-right: 8px; font-weight: 600; }
+.confirms { flex: 0 1 auto; min-height: 90px; max-height: 40%; overflow-y: auto; padding-block: 2px 12px; }
+.confirm { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; } .confirm + .confirm { margin-top: 8px; } .confirm p { margin: 4px 0 8px; }
 #chat > .actions { margin: 0; padding-block: 0 12px; align-items: center; } #chat > button.link { padding-block: 0 10px; }
 #chat form { border-top: 1px solid var(--line); padding-block: 12px; } #chat form .row { margin-top: 8px; flex-direction: row-reverse; justify-content: space-between; } #chat textarea { min-height: 60px; }
 .thinking { animation: pulse 1.4s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .45; } }

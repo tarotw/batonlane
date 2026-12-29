@@ -1,7 +1,7 @@
 """Who takes the next turn of an interview: Batonlane's agent, or the same model without tools.
 
 The agent reads the skills it is about to propose, looks at the workflows that exist, and opens an interview
-guide when it needs one. It can only read. What it wants to change is part of its answer, and `grill.apply`
+guide when it needs one. It can only read. What it wants to change is part of its answer, and `grill.review`
 checks that like any other answer.
 """
 
@@ -107,8 +107,12 @@ def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
             catalog.match(words, equipment)[:5] or f"None of the {len(equipment)} pieces of equipment fits."
         )
 
+    tries = 0
+
     def check(reply: grill.Reply) -> None:
-        grill.apply(iv.draft, iv.settled, reply.changes, iv.skills)
+        nonlocal tries
+        tries += 1
+        grill.review(iv, reply, insist=tries == 1)
 
     tools, answer = [search_skills, read_skill, read_workflows], ANSWER
     if equipment:  # a tool that never finds anything would only distract the model

@@ -80,9 +80,17 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
 
     page.get_by_label("英文短名").fill("Page Flow")
     page.get_by_role("button", name="發布", exact=True).click()
-    expect(page.get_by_role("status")).to_contain_text(
-        "page-flow 已發布"
-    )  # though some things are still open
+    expect(page.locator("#flash")).to_contain_text("件事沒決定，決定後才能發布")
+    settled = page.locator("#draft .settled")
+    while not settled.count():  # every question that is left comes with an answer to click on
+        n = page.locator(".bubble").count()
+        assert n < 40
+        page.locator(".options .suggested").click()
+        expect(page.locator(".bubble")).to_have_count(n + 2)
+    expect(cards.nth(3)).to_contain_text("完成後審查")
+    expect(settled).to_have_text("都決定好了。")
+    page.get_by_role("button", name="發布", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("page-flow 已發布")
     page.get_by_label("build", exact=True).fill("B42")
     page.get_by_role("button", name="在這裡開始").click()
     expect(page.locator("h1")).to_contain_text("page-flow B42")
@@ -96,7 +104,11 @@ def test_the_model_answers_later(folder, page_as, model):  # noqa: F811
     page.get_by_role("button", name="New workflow").click()
     step = {"op": "step", "key": "a", "title": NASTY, "skill": "test-planner"}
     model.answers = [
-        {"message": NASTY, "options": [{"label": "Me", "note": "most likely"}], "changes": [step]}
+        {
+            "message": NASTY,
+            "options": [{"label": "Me", "note": "most likely", "suggested": True}],
+            "changes": [step],
+        }
     ]
     expect(page.locator(".bubble")).to_have_count(1)
     page.locator("#answer").fill("half a wor")
@@ -109,7 +121,7 @@ def test_the_model_answers_later(folder, page_as, model):  # noqa: F811
     expect(page.locator(".card")).to_contain_text("onerror")
     assert page.locator("main img").count() == 0 and "owned" not in page.title()
     model.answers = [500]
-    page.get_by_role("button", name="Me most likely").click()
+    page.get_by_role("button", name="Suggested Me most likely").click()
     expect(page.locator(".bubble.bad")).to_contain_text("HTTP 500")
     page.get_by_role("button", name="Go on without the model").click()
     expect(page.locator(".bubble").last).to_contain_text("Who takes each step?")
@@ -161,7 +173,7 @@ def test_the_catalog_page(folder, page_as):  # noqa: F811
 def test_the_page_says_what_was_looked_up(folder, page_as, tool_model):  # noqa: F811
     tool_model.answers = [
         [("read_skill", {"name": "test-planner"})],
-        [("reply", {"message": "Who plans?", "changes": [{"op": "step", "title": "Plan", "skill": "test-planner"}]})],
+        [("reply", {"message": "Who plans?", "options": [{"label": "Me", "suggested": True}], "changes": [{"op": "step", "title": "Plan", "skill": "test-planner"}]})],
     ]  # fmt: skip
     page = page_as("alice", lang="zh-TW")
     page.get_by_role("link", name="工作流", exact=True).click()
@@ -169,3 +181,29 @@ def test_the_page_says_what_was_looked_up(folder, page_as, tool_model):  # noqa:
     answer(page, "新 build 要測試")
     expect(page.locator(".bubble").last).to_contain_text("查閱了：test-planner")
     expect(page.locator(".card").first).to_contain_text("test-planner")
+
+
+def test_the_person_confirms_what_the_model_understood(folder, page_as, model):  # noqa: F811
+    page = page_as("bob", "workflows")
+    page.get_by_role("button", name="New workflow").click()
+    step = {"op": "step", "key": "a", "title": "Plan", "skill": "test-planner", "assignee": "@starter"}
+    settle = [{"op": "settle", "topic": k, "summary": NASTY} for k in ("gates", "confidential")]
+    gate = {**step, "approve_before": True, "reviewer": "alice"}
+    model.answers = [{"message": "Please confirm.", "changes": [{"op": "workflow", "name": "bobs", "description": "d"}, gate, *settle]}]  # fmt: skip
+    expect(page.locator(".bubble")).to_have_count(1)
+    answer(page, "I plan")
+    gates, secret = (page.get_by_role("group", name=n) for n in ("Approval", "Confidential data"))
+    expect(gates).to_contain_text("1. Plan: Approval before, decided by alice")  # read from the workflow
+    expect(gates).not_to_contain_text("onerror")
+    expect(secret).to_contain_text("onerror")
+    assert page.locator("main img").count() == 0
+    page.get_by_role("button", name="Publish", exact=True).click()
+    expect(page.locator("#flash")).to_contain_text("2 things are still open")
+    secret.get_by_role("button", name="No, change it").click()
+    expect(page.locator("#answer")).to_have_value("Confidential data is not right: ")
+    secret.get_by_role("button", name="Yes, that is right").click()
+    expect(secret).to_have_count(0)
+    gates.get_by_role("button", name="Yes, that is right").click()
+    expect(page.locator("#draft .settled")).to_have_text("Everything is decided.")
+    page.get_by_role("button", name="Publish", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("bobs is published")

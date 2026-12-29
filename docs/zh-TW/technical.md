@@ -222,7 +222,7 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409 |
 | `POST /consults`、`GET /consults/{id}?wait=` | work，限本人 | `text`、`ticket`：向 server 的 agent 提問；取得答案，最多等 25 秒 |
 | `POST /tickets/{id}/check` | 持有者 | `lease`、`handoff`：在 `done` 之前先讀過。結果從 `/consults/{id}` 取得，沒有 `id` 代表不用等 |
-| `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布 |
+| `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布，`open` 還有東西時回 422 |
 
 不需登入：`/healthz`、`/readyz`、`/metrics`、`/`（dashboard）、`/install.py`、`/skill.tar.gz`、`/docs`。
 
@@ -276,7 +276,7 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 
 | 檔案 | 做什麼 | 能改什麼 |
 |---|---|---|
-| `interviewer.py` | 訪談使用者怎麼做事 | 草稿，而且要先通過 `grill.apply` 的檢查 |
+| `interviewer.py` | 訪談使用者怎麼做事 | 草稿，而且要先通過 `grill.review` 的檢查 |
 | `helper.py` | 回答 `consult`，並在 `done` 之前讀過交接內容 | 都不能改 |
 
 **agent 給建議，上面的規則做決定。** 認領、租約、關卡和狀態不會等模型，也不會聽模型的。檢查交接時，client 最多等 60 秒，之後就直接完成步驟。
