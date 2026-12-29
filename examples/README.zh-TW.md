@@ -11,6 +11,8 @@
 | [regression](workflows/regression.yaml) | 較長的測試流程，需要有特定能力的 worker | plan → cases → run → report |
 
 [`skills/`](skills) 是虛構的團隊 skill，也就是試用環境「Skill 目錄」頁面上看到的那些。
+[`equipment.yaml`](equipment.yaml) 是虛構的設備清單，示範[讓訪談者查設備](../docs/zh-TW/builder.md#教訪談者怎麼問)的檔案格式。
+[`pydantic_ai_steps.py`](pydantic_ai_steps.py) 用七個小步驟介紹 Batonlane 的 agent 所用的套件，不需要模型，說明在[技術文件](../docs/zh-TW/harness.md#8-pydantic-ai從零開始到我們的-agent)。
 
 ## 怎麼使用
 

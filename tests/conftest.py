@@ -25,6 +25,12 @@ os.environ.update(
 )
 
 
+def pytest_collection_modifyitems(items):
+    """Tests that call the agent directly come first: it starts an event loop of its own, and once a browser test has
+    run, Playwright keeps one running in the main thread."""
+    items.sort(key=lambda i: "tool_model" not in i.fixturenames or "browser" in i.fixturenames)
+
+
 @pytest.fixture(scope="session")
 def api():
     from batonlane_server.main import app

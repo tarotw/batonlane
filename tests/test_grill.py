@@ -37,7 +37,7 @@ def test_a_whole_interview_without_a_model():
     say = grill.SAY["zh"]
     iv, turn = talk(
         ["新 build 出來要回歸測試", "1. 撰寫測試計畫\n2. 上機執行測試\n3. 打電話給客戶\n4. 產生測試報告", say["match_yes"],
-         say["hand"], "2 bob", "計畫檔案", "log 連結", "2 前，4 後", "2 退回 1，計畫漏了項目", "Build regression"],
+         say["hand"], "2 bob", "計畫檔案", "log 連結", "2 前，4 後", "2 退回 1，計畫漏了項目", say["confidential_none"], "Build regression"],
         lang="zh",
     )  # fmt: skip
     assert kinds(iv) == [] and turn.reply.message == say["done"]
@@ -62,9 +62,9 @@ def test_a_missing_skill_is_written_down_and_nonsense_is_asked_again():
 def test_what_is_open_depends_on_who_goes_on():
     step = {"by": "agent", "title": "x"}
     same = Draft(description="d", name="n", steps=[{**step, "key": "a", "assignee": "bob"}, {**step, "key": "b", "needs": ["a"], "assignee": "bob"}])  # fmt: skip
-    assert grill.open_points(same, {"gates", "rework"}) == []
+    assert grill.open_points(same, {"gates", "rework", "confidential"}) == []
     same.steps[1].assignee = "@anyone"
-    assert grill.open_points(same, {"gates", "rework"}) == [{"kind": "deliver", "step": "a"}]
+    assert grill.open_points(same, {"gates", "rework", "confidential"}) == [{"kind": "deliver", "step": "a"}]
 
 
 def change(**kw):
@@ -165,6 +165,7 @@ def test_the_model_check_tells_good_from_bad():
         {"op": "step", "title": "Plan", "skill": "plan", "assignee": "@starter", "deliver": "a file"},
         {"op": "step", "title": "Run", "skill": "run", "assignee": "bob", "approve_before": True},
         {"op": "settle", "topic": "gates"}, {"op": "settle", "topic": "rework"},
+        {"op": "settle", "topic": "confidential"},
     ]  # fmt: skip
     draft, n = llm_check.interview(
         scenario, 5, chat=model(json.dumps({"message": "Done.", "changes": changes}))

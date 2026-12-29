@@ -20,6 +20,12 @@ PLAN = {"op": "step", "title": "Plan", "skill": "test-planner"}
 
 
 class Shelf:
+    def looking(self, what):
+        pass
+
+    def equipment(self):
+        return []
+
     def skill(self, name):
         if name == "bench-runner":
             raise NotFound("gone")
@@ -69,7 +75,13 @@ def test_it_looks_things_up_before_it_asks(tool_model, monkeypatch):
     assert path == "/v1/chat/completions" and sent(headers)["authorization"] == "Bearer k"
     assert sent(headers)["x-team"] == "t" and body["temperature"] == 0
     names = {t["function"]["name"] for t in body["tools"]}
-    assert names == {"search_skills", "read_skill", "read_workflows", "load_capability", "reply"}
+    assert names == {
+        "search_skills",
+        "read_skill",
+        "read_workflows",
+        "load_capability",
+        "reply",
+    }
     system = " ".join(m["content"] for m in body["messages"] if m["role"] == "system")
     assert "hand-over" in system and "Compare that with what" not in system  # guides are opened on demand
     assert "I test builds" in body["messages"][-1]["content"]

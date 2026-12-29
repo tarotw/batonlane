@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -44,3 +45,17 @@ def test_the_script_worker_finishes_its_ticket(case, batonlane, tmp_path):  # no
     )
     out = me("next")
     assert f"You now hold {ids['judge']}" in out and re.search(r"A-\d+ disk\.txt", out)
+
+
+def test_the_steps_of_pydantic_ai_run_without_a_model():
+    env = {k: v for k, v in os.environ.items() if k != "BATONLANE_LLM_URL"}
+    done = subprocess.run(
+        [sys.executable, EXAMPLES / "pydantic_ai_steps.py"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "There is no skill 'bench-robot'" in done.stdout and "50 of 50 got their own answer" in done.stdout

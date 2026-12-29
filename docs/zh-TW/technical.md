@@ -285,6 +285,8 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 答案保留 30 天，只有提問的人看得到。case 的歷史只顯示問題，不顯示答案，因為答案可能引用了其他人看不到的 project。
 交接檢查只會讀該 case 所屬的 project。
 
+逐層的說明和修改方法見[訪談 AI harness 技術文件](harness.md)。
+
 ## 參考 Paperclip 的觀念
 
 [Paperclip](https://github.com/paperclipai/paperclip)（MIT 授權）是管理 AI agent 團隊的平台。以下觀念來自它的文件，**沒有使用它的程式碼**。
@@ -347,10 +349,13 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | 用真的 OpenLDAP 登入、TLS、群組、連接 agent |
 | `tests/test_grill.py` | 訪談、prompt 與檢查，不需要 server 和資料庫 |
 | `tests/test_interviewer.py` | agent 的工具、指南、上限、沒有工具時的退路、30 人同時訪談 |
+| `tests/test_interview_extras.py` | 機密資料的問題、查設備的工具、顯示正在查閱什麼 |
 | `tests/test_helper.py` | 協助工作站：權限、建議的檢查、交接、沒有模型時照常運作 |
 | `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
 | `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
 | `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |
+
+`tests/load.py` 不在 `pytest` 裡，用來測很多人同時接受訪談，見[多人同時使用](harness.md#9-多人同時使用從單人-agent-到-web-service)。
 
 目前還沒有 CI。這些測試都不使用真的模型，檢查真的模型請見[語言模型](builder.md#語言模型)。

@@ -12,6 +12,9 @@ and `bob` used below.
 | [regression](workflows/regression.yaml) | A longer test cycle that needs a worker with a certain ability | plan → cases → run → report |
 
 [`skills/`](skills) holds the made-up team skills that you see on the *Skills* page of the demo.
+[`equipment.yaml`](equipment.yaml) is a made-up list of equipment. It shows the format of the file that
+[lets the interviewer look up equipment](../docs/en/builder.md#teaching-the-interviewer).
+[`pydantic_ai_steps.py`](pydantic_ai_steps.py) shows the library behind Batonlane's agent in seven small steps, without a model.
 
 ## Use one
 

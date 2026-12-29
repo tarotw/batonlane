@@ -179,6 +179,11 @@ Changes count from the next question on. Guides are instructions to the intervie
 to write there. The skills that departments contribute belong in the [catalog](#the-skill-catalog); to the interviewer, those are
 information, not instructions. Scripts in a guide are not run.
 
+**Let it look up equipment.** Set `BATONLANE_EQUIPMENT_FILE` to a YAML file with names and descriptions, and the interviewer
+can see which equipment exists and whether it has to be booked. Without the setting there is no such tool. With Compose, put
+the file into `./guides` and use `/guides/equipment.yaml`. The format is in
+[`examples/equipment.yaml`](../../examples/equipment.yaml), **whose equipment is made up**.
+
 ## Trying and testing it without a model
 
 There are three levels, and only the last one needs the real model:
@@ -225,8 +230,10 @@ sequenceDiagram
 
 - **Batonlane decides what is still open, not the model.** So a weak model can ask clumsily, but it cannot forget to ask who
   takes a step, or declare a half-finished workflow complete.
+- **Every new workflow is asked about confidential data:** which steps handle it, and where it may be stored. If none do, one
+  click settles it.
 - **The agent can only read.** It has no shell, no files and no network, and never runs a skill. People run the skills in
-  their own agent. The page shows what it looked at for each question.
+  their own agent. The page shows what it is reading, and afterwards what it looked at.
 - **The model never writes the workflow.** It proposes changes. One that names a skill that does not exist, or makes a
   circle, is refused.
 - **Every turn sends the whole state.** Nothing depends on the model's memory, so any server and any model can continue.
