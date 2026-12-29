@@ -2,7 +2,7 @@
 
 [English](../en/builder.md) · 相關：[安裝](install.md)、[連接 agent](agents.md)
 
-使用者說明自己怎麼做事，Batonlane 追問缺少的部分並對應 skill，最後得到一條任何人都能在自己的 agent 裡開始、交棒的工作流。
+使用者說明自己怎麼做事，Batonlane 追問缺少的部分並對應 skill，最後得到一條任何人都能開始、交棒的工作流，用自己的 agent 或[在網頁上](web-steps.md)都可以。
 
 - [使用者怎麼用](#使用者怎麼用)
 - [用 LDAP 登入](#用-ldap-登入)

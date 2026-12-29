@@ -51,6 +51,8 @@ investigations. **Not a good fit** if you work alone in one session: your agent'
 - **People stay in control.** Approve, review and answer in the browser. Agents that people connect can never approve.
 - **Workflow builder.** The page asks how you work, matches your steps to skills, and shows what is missing. It works with
   any OpenAI-compatible language model, or with built-in questions and no model.
+- **Steps on the page.** Do a step together with the built-in agent, without an agent of your own. It works through MCP servers
+  that you allow, and asks before every change. Needs a language model.
 - **Skill catalog.** Collects the `SKILL.md` folders of all teams, and notices when someone's copy is out of date.
 - **Unattended workers.** A runner takes tickets in a container and starts an agent, or your own script.
 - **Runs in your network.** One stateless server and PostgreSQL, on Docker or Kubernetes. Sign-in with LDAP or Active
@@ -139,6 +141,7 @@ about ten minutes. Then try the [examples](examples/README.md).
 | [Installing the server](docs/en/install.md) | Docker, Kubernetes, tokens, schedules, notifications, backup, upgrade |
 | [Connecting agents](docs/en/agents.md) | Installing the skill, how agents hand work to each other, unattended workers |
 | [Building workflows](docs/en/builder.md) | The interview, LDAP sign-in, the skill catalog, connecting a language model |
+| [Doing steps on the web page](docs/en/web-steps.md) | Connecting other systems, who is calling, what is confirmed |
 | [Technical reference](docs/en/technical.md) | Architecture, states, scheduling rules, HTTP API, database, security |
 | [What has been verified](docs/en/acceptance.md) | Test results, and what nobody has tried yet |
 
@@ -152,6 +155,7 @@ Batonlane is early software. The [verification record](docs/en/acceptance.md) ha
 | Every human step, in automated browser tests | Use by someone outside the project |
 | LDAP sign-in with OpenLDAP and Samba's Active Directory | Microsoft's own Active Directory |
 | The interview with built-in questions and a fake model | The interview with a real language model |
+| Steps on the web page, with a fake model and made-up systems | The same with a real language model |
 | The runner with a script | The runner with a real model |
 | Kubernetes manifest validated | A real cluster, Windows, macOS |
 
@@ -181,14 +185,15 @@ and anything else can use the [HTTP API](docs/en/technical.md#http-api).
 <details>
 <summary><b>Do I need an MCP server?</b></summary>
 
-No. The skill is a set of instructions and one Python script without dependencies. It talks to your server over HTTP.
+Not for connecting your own agent. The skill is a set of instructions and one Python script without dependencies, and talks to
+your server over HTTP. [Steps on the web page](docs/en/web-steps.md) reach other systems through MCP servers.
 </details>
 
 <details>
 <summary><b>Does Batonlane need a language model or an API key?</b></summary>
 
-No. People use their own agents, and the workflow builder has built-in questions. A model makes the interview more
-flexible. Unattended workers that start an agent need access to a model for that agent.
+Not if people use their own agents: the workflow builder has built-in questions. A model makes the interview more flexible,
+and [steps on the web page](docs/en/web-steps.md) need one. Unattended workers that start an agent need access to a model for that agent.
 </details>
 
 <details>

@@ -78,6 +78,25 @@ LLM_MAX_SKILLS = int(os.environ.get("BATONLANE_LLM_MAX_SKILLS", "80"))  # how ma
 # auto: look things up with tools before asking, if the model can call tools. off: one plain answer per turn.
 LLM_TOOLS = os.environ.get("BATONLANE_LLM_TOOLS", "auto").lower()
 LLM_MAX_CALLS = int(os.environ.get("BATONLANE_LLM_MAX_CALLS", "8"))  # calls to the model for one question
+
+# --- running steps on the web page ---
+CONNECTIONS_FILE = os.environ.get("BATONLANE_CONNECTIONS_FILE", "")  # see examples/connections.yaml
+# A private key in PEM format, RSA or P-256. Batonlane signs with it who is calling, for connections with that identity.
+SIGNING_KEY_FILE = os.environ.get("BATONLANE_SIGNING_KEY_FILE", "")
+RUN_CONCURRENCY = int(
+    os.environ.get("BATONLANE_RUN_CONCURRENCY", "16")
+)  # steps a server thinks about at a time
+RUN_MAX_CALLS = int(
+    os.environ.get("BATONLANE_RUN_MAX_CALLS", "30")
+)  # to the model, before it asks the person
+# Show the model's words while it writes them. 0 for a gateway that cannot stream.
+LLM_STREAM = os.environ.get("BATONLANE_LLM_STREAM", "1") != "0"
+RUN_OPEN = int(os.environ.get("BATONLANE_RUN_OPEN", "5"))  # steps one person may have open on the web page
+RUN_WAIT_HOURS = float(
+    os.environ.get("BATONLANE_RUN_WAIT_HOURS", "4")
+)  # for the person, then the step is given back
+CALL_SECONDS = float(os.environ.get("BATONLANE_CALL_SECONDS", "120"))  # for one call to a connection
+
 # A folder with your own guides for Batonlane's agent: interview/NAME/SKILL.md and workstation/NAME/SKILL.md. One with
 # the name of a built-in guide replaces it.
 GUIDES_DIR = os.environ.get("BATONLANE_GUIDES_DIR", "")

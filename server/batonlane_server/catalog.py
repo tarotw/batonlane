@@ -50,6 +50,13 @@ def parse(body: str) -> dict:
     return {"name": name, "description": description[:2000], "owner": owner[:100]}
 
 
+def connections(body: str) -> list[str]:
+    """What a skill needs to run on the web page: metadata `batonlane-connections: "lab tracker"`."""
+    head = yaml.safe_load(re.match(r"\ufeff?---\s*\n(.*?)\n---\s*(\n|$)", body, re.DOTALL)[1])
+    extra = head.get("metadata") if isinstance(head.get("metadata"), dict) else {}
+    return list(dict.fromkeys(str(extra.get("batonlane-connections") or "").replace(",", " ").split()))
+
+
 def _scan(root: Path) -> tuple[dict[str, dict], list[str]]:
     found, problems = {}, []
     for folder, dirs, files in os.walk(root):
@@ -272,6 +279,39 @@ def archive(name: str) -> bytes:
                 raise Invalid(f"'{name}' is too large to install from here")
             tar.add(file, str(file.relative_to(folder)), recursive=False)
     return buf.getvalue()
+
+
+def _folder(s: dict) -> Path | None:
+    """Where the files of a skill are on this server. None for a published one, which has only its text."""
+    root = _root()
+    if s["source"] != "folder" or not root:
+        return None
+    folder = (root / s["path"]).resolve()
+    return folder if folder.is_relative_to(root) and folder.is_dir() else None
+
+
+def files(s: dict) -> list[str]:
+    """The files next to a SKILL.md."""
+    folder = _folder(s)
+    if not folder:
+        return []
+    with _files:
+        found = [
+            f
+            for f in folder.rglob("*")
+            if f.is_file() and not f.is_symlink() and "__pycache__" not in f.parts
+        ]
+        return sorted(str(f.relative_to(folder)) for f in found if f != folder / "SKILL.md")[:500]
+
+
+def read_file(s: dict, path: str) -> str:
+    if path not in files(s):
+        raise NotFound(f"'{s['name']}' has no file {path}")
+    with _files:
+        file = _folder(s) / path
+        if file.stat().st_size > MAX_BODY * 5:
+            raise Invalid(f"{path} is too large to read")
+        return file.read_text(encoding="utf-8", errors="replace")
 
 
 # --- finding a skill for a step ---

@@ -11,6 +11,7 @@
 <div id="app"></div>
 <noscript>The dashboard needs JavaScript.</noscript>
 <script src="/builder.js"></script>
+<script src="/run.js"></script>
 <script>
 "use strict";
 /* Everything on this page that came from the server is written with textContent. Never use innerHTML here. */
@@ -240,9 +241,9 @@ async function show(force) {
   const found = PAGES.find((p) => p[0] === (page === "connect" ? "agents" : page)) || PAGES[0];
   const mine = ++visit;
   clearTimeout(timer);
-  if (page === "build" && id) { // it looks after itself
+  if (["build", "run"].includes(page) && id) { // they look after themselves
     seen = "";
-    try { await count(); return await build(id); } catch (e) { return e instanceof Gone ? undefined : frame(PAGES[1], h("p", { class: "message bad", role: "alert" }, e.message)); }
+    try { await count(); return await (page === "run" ? runPage(id) : build(id)); } catch (e) { return e instanceof Gone ? undefined : frame(PAGES[1], h("p", { class: "message bad", role: "alert" }, e.message)); }
   }
   let data, content;
   try {
@@ -382,7 +383,7 @@ inbox.load = async () => {
 function yours(list) {
   return list.length > 0 && [h("h2", {}, t("Your steps")), h("div", { class: "panel" }, list.map((x) => h("div", { class: "step", "data-mine": x.id },
     h("div", { class: "row" }, h("b", {}, x.title), h("a", { class: "small soft", href: "#/cases/" + x.case_id }, x.case_id + " " + x.case_title), h("span", { class: "push row" }, x.state === "ready" && waited(x), state(x.state))),
-    x.skill && h("p", {}, h("span", { class: "chip skill" }, x.skill)), h("p", { class: "key" }, t("Say this to your agent to go on:")), say(t("Use Batonlane to take {id}", { id: x.id })))))];
+    x.skill && h("p", {}, h("span", { class: "chip skill" }, x.skill)), runButton(x), h("p", { class: "key" }, t(me.human && x.not_here === "" ? "Or say this to your own agent:" : "Say this to your agent to go on:")), say(t("Use Batonlane to take {id}", { id: x.id })))))];
 }
 function begin() {
   return [h("h2", {}, t("How to begin")), h("ol", { class: "panel table begin" }, [["agents", "Connect your agent, once per machine."], ["workflows", "Build a workflow out of how you already work."], ["workflows", "Start it, and go on in your own agent."]].map(([page, label]) => h("li", {}, h("a", { href: "#/" + page }, t(label)))))];
@@ -458,7 +459,7 @@ function casePage({ c, log }) {
     x.state === "failed" && !x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(lastFailure(x.id) || t("Nothing was written down."))),
     x.outputs.length > 0 && !x.handoff && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
     x.deliver && !x.handoff && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver),
-    x.state === "ready" && (!x.assignee || x.assignee === me.name) && say(t("Use Batonlane to take {id}", { id: x.id })),
+    runButton(x), x.state === "ready" && (!x.assignee || x.assignee === me.name) && say(t("Use Batonlane to take {id}", { id: x.id })),
     x.handoff && handoff(x.handoff), files(c.artifacts.filter((a) => a.ticket_id === x.id)),
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),
       q.answer ? [h("p", { class: "small soft" }, t("ticket.answered") + " · " + q.answered_by), text(q.answer)] : h("p", { class: "soft" }, t("Not answered yet")))),
@@ -512,7 +513,7 @@ function diff(before, after) {
 }
 
 addEventListener("hashchange", () => { show(true); scrollTo({ top: 0 }); });
-addEventListener("visibilitychange", () => { if (!document.hidden && me && !location.hash.startsWith("#/build/")) refresh(); });
+addEventListener("visibilitychange", () => { if (!document.hidden && me && !/^#\/(build|run)\//.test(location.hash)) refresh(); });
 show(true);
 </script>
 </body>

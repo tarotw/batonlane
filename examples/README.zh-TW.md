@@ -9,8 +9,10 @@
 | [release](workflows/release.yaml) | 同時進行的步驟、有按鈕的提問、核准、由人動手的步驟 | notes + tests + docs → publish |
 | [disk-report](workflows/disk-report.yaml) | 用一支程式當無人值守的 worker，不需要 AI | measure → judge |
 | [regression](workflows/regression.yaml) | 較長的測試流程，需要有特定能力的 worker | plan → cases → run → report |
+| [build-check](workflows/build-check.yaml) | 每一步都能[在網頁上執行](../docs/zh-TW/web-steps.md)，搭配三個虛構的系統。需要語言模型 | run → triage → report |
 
 [`skills/`](skills) 是虛構的團隊 skill，也就是試用環境「Skill 目錄」頁面上看到的那些。
+[`connections.yaml`](connections.yaml) 和 [`made_up_systems.py`](made_up_systems.py) 是 demo 裡供網頁步驟使用的虛構系統。
 [`equipment.yaml`](equipment.yaml) 是虛構的設備清單，示範[讓訪談者查設備](../docs/zh-TW/builder.md#教訪談者怎麼問)的檔案格式。
 [`pydantic_ai_steps.py`](pydantic_ai_steps.py) 用七個小步驟介紹 Batonlane 的 agent 所用的套件，不需要模型，說明在[技術文件](../docs/zh-TW/harness.md#8-pydantic-ai從零開始到我們的-agent)。
 

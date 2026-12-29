@@ -19,14 +19,22 @@ spec:
             - { name: BATONLANE_ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: batonlane, key: ADMIN_TOKEN } } }
             - { name: BATONLANE_PUBLIC_URL, value: "https://batonlane.example.com" }
             # - { name: BATONLANE_CATALOG_GIT, value: "https://git.example.com/ai/skills.git" }   # the token goes into batonlane-settings
+            # For steps on the web page, together with the volume below:
+            # - { name: BATONLANE_CONNECTIONS_FILE, value: /connections/connections.yaml }
+            # - { name: BATONLANE_SIGNING_KEY_FILE, value: /connections/key.pem }
           envFrom: [{ secretRef: { name: batonlane-settings, optional: true } }]   # BATONLANE_LDAP_* and BATONLANE_LLM_*
           readinessProbe: { httpGet: { path: /readyz, port: 8080 } }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 } }
           resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 768Mi } }
           securityContext:
             { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
-          volumeMounts: [{ name: tmp, mountPath: /tmp }]
-      volumes: [{ name: tmp, emptyDir: {} }]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            # - { name: connections, mountPath: /connections, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        # kubectl create secret generic batonlane-connections --from-file=connections.yaml --from-file=key.pem
+        # - { name: connections, secret: { secretName: batonlane-connections } }
 ---
 apiVersion: v1
 kind: Service

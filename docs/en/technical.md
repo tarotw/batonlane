@@ -234,8 +234,13 @@ The server also publishes an interactive description at `/docs`.
 | `POST /consults`, `GET /consults/{id}?wait=` | work, own | `text`, `ticket`: a question to the server's agent; the answer, waiting up to 25 seconds |
 | `POST /tickets/{id}/check` | holder | `lease`, `handoff`: have it read before `done`. The answer comes from `/consults/{id}`; no `id` means nothing to wait for |
 | `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish, which answers 422 while something is `open` |
+| `POST /tickets/{id}/run` | person | `takeover`, `lang`: do the step [on the web page](web-steps.md), or go on with it. 422 with the reason if that is not possible |
+| `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/calls/{n}` | person, own | What you have open; one with its messages, calls and `live` text; the whole result of one call |
+| `POST /runs/{id}/say`, `/stop`, `/again` | person, own | `text`, also while it works; stop it; try again after a problem |
+| `POST /runs/{id}/decide` | person, own | `decisions`: for every waiting call `n`, `do` (`yes`, `no`, or `already` after an unknown outcome) and `reason` |
+| `POST /runs/{id}/done`, `/leave` | person, own | `handoff`: finish the step; `text`: give it back |
 
-Without a login: `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
+Without a login: `/.well-known/jwks.json`, `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
 
 Errors are `{"detail": "…"}`, written so that an agent knows what to do next.
 
@@ -273,24 +278,26 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `designs` | Unfinished workflows with their conversation. Deleted when published |
 | `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
 | `consults` | Questions to the server's agent and its answers, for 30 days |
+| `runs`, `run_calls` | Steps on the web page: the conversation, and every call to another system with its state |
 | `jobs` | Work for the model that waits or is being done, for all servers. See below |
 | `outbox` | Notifications that have not been delivered |
 
 ## Dashboard
 
-Two files without a build step or outside resources. It uses the same API as everyone else. It refreshes every 15
+A few files without a build step or outside resources. It uses the same API as everyone else. It refreshes every 15
 seconds, but not while you are writing. English or Traditional Chinese follows the browser and can be switched.
 
 ## The server's own agent
 
 `agent.py` runs a model with tools, guides (`SKILL.md` files opened on demand) and a checked answer. It knows nothing about
 interviews, and keeps nothing between two runs: the state is in PostgreSQL, so many people can be served by any number of
-servers. It has two uses:
+servers. It has three uses:
 
 | File | Does | May change |
 |---|---|---|
 | `interviewer.py` | Interviews people about their work | A draft, after `grill.apply` checked the change |
 | `helper.py` | Answers `consult`, and reads a handoff before `done` | Nothing |
+| `runs.py` | Does steps on the web page | What a person approves, in the systems listed in `connections.yaml` |
 
 **The helper advises, and the rules above decide.** Claims, leases, gates and states never wait for a model or listen to one.
 The client gives a handoff check 60 seconds and then finishes the step. The model does not write commands either: it picks an
@@ -302,6 +309,12 @@ and holds a `claim`, which its server renews. If a server dies, another one star
 in one transaction, and only under the current claim, so a late answer from a server that was believed dead changes nothing.
 After three servers it is given up with a message. Each person has at most `BATONLANE_LLM_PER_PERSON` places, and whoever has
 none in use goes first. `/metrics` has the number of waiting and working jobs and the age of the oldest waiting one.
+
+**A step on the web page** (`runs.py`) is one more worker: it holds the ticket under a lease with the `work` scope, and all rules above
+apply to it. The conversation is saved before and after every call to the model. Each call to another system is a row in
+`run_calls`, written before it is sent. After a crash the next server therefore knows what was done, repeats what only
+reads, and asks the person about a change without an answer. These steps wait in the same queue, in places of their own
+(`BATONLANE_RUN_CONCURRENCY`), so that they do not hold up interviews.
 
 Answers are kept for 30 days for the person who asked. The history of the case shows the question, but not the answer, because
 it may rest on projects that other readers of the case cannot see. A handoff check reads only the project of the case.
@@ -344,6 +357,8 @@ Left out on purpose:
 | An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or publish |
 | Hostile text in the interview or a skill | The interviewer's tools only read what everyone who signs in may read. Otherwise it can only propose changes to a draft, which a person sees and publishes |
 | Hostile text in a ticket or file that the helper reads | It has no tool that changes anything, and reads with the rights of whoever asks. Commands it proposes are checked and quoted. Its advice may still be wrong, which is why the skill tells agents to check it |
+| Hostile text in a ticket, a skill or another system misleads the agent on the web page | It reaches only the tools an administrator listed. Every change waits for a person who sees exactly what is sent. A skill cannot name an address |
+| Another system gets a token and uses it elsewhere | A signed token is for one system and five minutes. Redirects are not followed |
 | A changed skill | It comes only from your own server, over HTTPS |
 | A runner can do too much | Its container is the boundary: not root, no capabilities, no service account, limited network |
 
@@ -372,6 +387,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
 | `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
 | `tests/test_interviewer.py` | The agent: tools, guides, limits, going on without tools, 30 interviews at once |
+| `tests/test_runs.py` | Steps on the web page: identity, confirming, stopping, crashes, the page itself, and the example from start to end |
 | `tests/test_interview_extras.py` | The question about confidential data, the equipment tool, showing what is being read |
 | `tests/test_helper.py` | Help for workstations: rights, checked proposals, handoffs, going on without a model |
 | `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |

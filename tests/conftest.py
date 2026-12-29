@@ -224,6 +224,8 @@ def model(monkeypatch):
             if self.path.endswith("/responses"):
                 good = as_response(message)
             data = json.dumps(good if status == 200 else {"error": error})
+            if status == 200 and body.get("stream"):
+                return self.write_slowly(good)
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -232,11 +234,32 @@ def model(monkeypatch):
             except OSError:
                 pass  # the client gave up waiting
 
+        def write_slowly(self, good):
+            """In pieces, the way a model writes. Between two pieces it waits for `server.pace` seconds."""
+            said = good["choices"][0]["message"]
+            pieces = [{"role": "assistant", "content": ""}]
+            pieces += [{"content": w + " "} for w in (said["content"] or "").split(" ") if w]
+            pieces += [{"tool_calls": [{"index": i, **c}]} for i, c in enumerate(said.get("tool_calls", []))]
+            chunk = {**good, "object": "chat.completion.chunk"}
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for piece in [*pieces, None]:
+                    end = None if piece else "tool_calls" if said.get("tool_calls") else "stop"
+                    chunk["choices"] = [{"index": 0, "delta": piece or {}, "finish_reason": end}]
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.flush()
+                    time.sleep(self.server.pace)
+                self.wfile.write(b"data: [DONE]\n\n")
+            except OSError:
+                pass
+
         def log_message(self, *_):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.answers, server.asked = [], []
+    server.answers, server.asked, server.pace = [], [], 0
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(config, "LLM_URL", f"http://127.0.0.1:{server.server_port}/v1")
     monkeypatch.setattr(config, "LLM_MODEL", "fake")

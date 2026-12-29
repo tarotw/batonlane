@@ -277,3 +277,45 @@ ALTER TABLE consults ADD COLUMN IF NOT EXISTS projects text[] NOT NULL DEFAULT '
 ALTER TABLE consults ADD COLUMN IF NOT EXISTS platform text;
 ALTER TABLE consults DROP COLUMN IF EXISTS busy_until;
 ALTER TABLE designs DROP COLUMN IF EXISTS busy_until;
+
+-- Steps that people do on the web page together with Batonlane's agent. The ticket itself is held with a lease, like
+-- everywhere else. This is the conversation, which outlives a lease.
+CREATE SEQUENCE IF NOT EXISTS run_seq;
+CREATE TABLE IF NOT EXISTS runs (
+  id          text PRIMARY KEY DEFAULT 'R-' || nextval('run_seq'),
+  ticket_id   text NOT NULL REFERENCES tickets(id),
+  owner       text NOT NULL,
+  projects    text[] NOT NULL,           -- what the owner could see when they last acted
+  lease_id    uuid,                      -- the owner's current one. Another one on the ticket: it went on elsewhere
+  state       text NOT NULL CHECK (state IN ('thinking','asking','confirming','review','problem','left','done')),
+  lang        text NOT NULL DEFAULT 'en',
+  skill       jsonb,                     -- the text and version it began with
+  history     jsonb NOT NULL DEFAULT '[]',  -- for the model
+  messages    jsonb NOT NULL DEFAULT '[]',  -- for the person
+  live        text NOT NULL DEFAULT '',  -- what the model is writing right now
+  queued      text[] NOT NULL DEFAULT '{}',  -- what the person said meanwhile
+  handoff     jsonb,                     -- the draft
+  usage       jsonb NOT NULL DEFAULT '{"calls": 0, "input": 0, "output": 0}',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (ticket_id, owner)
+);
+-- Every tool the agent used. For a call that changes something elsewhere, 'started' is written before it goes out, so
+-- a server that dies in between leaves a trace, and nobody repeats the call without asking.
+CREATE TABLE IF NOT EXISTS run_calls (
+  n           bigserial PRIMARY KEY,
+  run_id      text NOT NULL REFERENCES runs(id),
+  key         text NOT NULL,             -- which call of which answer of the model
+  connection  text,                      -- NULL: a tool of Batonlane itself
+  tool        text NOT NULL,
+  kind        text NOT NULL CHECK (kind IN ('read','confirm')),
+  args        jsonb NOT NULL,
+  state       text NOT NULL CHECK (state IN ('asked','approved','denied','started','unknown','done','failed')),
+  result      text,
+  decided_by  text,
+  started_at  timestamptz,
+  ended_at    timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (run_id, key)
+);
+CREATE INDEX IF NOT EXISTS run_calls_busy ON run_calls (connection) WHERE state='started';

@@ -49,6 +49,7 @@ Batonlane 让人和 AI 编程 agent 一起完成耗时较长的工作。一个�
 - **决定权在人。** 在浏览器里批准、审查、回答问题。用户连接的 agent 永远不能批准。
 - **工作流创建页面。** 网页会问你怎么做事，为步骤找到对应的 skill，并指出还缺什么。可以接入任何兼容 OpenAI 接口的语言模型，
   没有模型时就用内置的问题。
+- **在网页上执行步骤。** 没有自己的 agent，也能和内置的 agent 一起完成步骤。它通过你允许的 MCP 服务器工作，每次更改前都会先问你。需要语言模型。
 - **Skill 目录。** 收集各团队的 `SKILL.md` 文件夹，有人的版本过期时会提醒。
 - **无人值守的 worker。** runner 在容器里领取 ticket，启动 agent 或你自己的脚本。
 - **在自己的网络里运行。** 一个无状态的服务器加上 PostgreSQL，可用 Docker 或 Kubernetes 部署，通过 LDAP 或 Active Directory
@@ -137,6 +138,7 @@ Alice 交给 Bob 再交回来。接着可以试试[示例](examples/README.md)�
 | [安装服务器](docs/en/install.md) | Docker、Kubernetes、token、定时、通知、备份、升级 |
 | [连接 agent](docs/en/agents.md) | 安装 skill、agent 之间如何交接、无人值守的 worker |
 | [创建工作流](docs/en/builder.md) | 访谈、LDAP 登录、skill 目录、接入语言模型 |
+| [在网页上执行步骤](docs/en/web-steps.md) | 连接其他系统、身份、确认 |
 | [技术参考](docs/en/technical.md) | 架构、状态、调度规则、HTTP API、数据库、安全 |
 | [验证记录](docs/en/acceptance.md) | 测试结果，以及还没有人试过的部分 |
 
