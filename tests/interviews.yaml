@@ -1,0 +1,541 @@
+# What eight interviews ended with (see docs/en/builder.md). The people, their work and the model were all played by
+# Claude, on the real page and with the 127 skills of llm_check_hard.yaml. test_interviews.py runs each of them.
+- about: 'Verify each new build: two different ways back'
+  name: modem-build-verification
+  title: modem 新版驗證
+  description: 每次有新版 modem build 出來時，跑一輪驗證。
+  inputs:
+  - build
+  - spec
+  - customer
+  steps:
+  - key: read-spec
+    title: 整理可測需求
+    instructions: 看 {{customer}} 這次的規格 {{spec}}，整理出可以測的需求。
+    assignee: '@starter'
+    skill: spec-reader
+    by: agent
+    deliver: 可以測的需求清單
+  - key: write-plan
+    title: 寫測試計畫
+    instructions: 依可以測的需求清單，寫 {{build}} 的測試計畫。
+    needs:
+    - read-spec
+    assignee: '@starter'
+    skill: test-planner
+    by: agent
+    deliver: 完整版測試計畫：範圍、優先順序、開始測試的條件
+    reviewers:
+    - mia
+    gate:
+      after: true
+  - key: generate-cases
+    title: 產生測試案例
+    instructions: 照通過審核的測試計畫，產生 {{build}} 的測試案例。
+    needs:
+    - write-plan
+    assignee: '@starter'
+    skill: case-generator
+    by: agent
+    deliver: 測試案例
+  - key: run-bench
+    title: 上機執行測試
+    instructions: 用產生的測試案例，在測試台上測 {{build}}。紀錄裡有客戶資料，只能放公司內部的檔案伺服器。
+    needs:
+    - generate-cases
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: log 的連結和 results.csv（log 只放公司內部檔案伺服器）
+    approvers:
+    - leo
+    gate:
+      before: true
+  - key: triage-logs
+    title: 分析紀錄、分類失敗
+    instructions: 讀上機的測試紀錄，把失敗依原因分類。紀錄裡有客戶資料，只能放公司內部的檔案伺服器。
+    needs:
+    - run-bench
+    assignee: '@starter'
+    skill: log-triage
+    by: agent
+    deliver: 依原因分類的失敗清單，以及建議的負責人
+    results:
+    - 有失敗
+    - 全部通過
+    rework:
+    - to: generate-cases
+      when: 失敗原因是測試案例寫錯
+    - to: run-bench
+      when: 失敗原因是設備環境問題（案例不用改）
+  - key: open-issues
+    title: 開問題單給相關團隊
+    instructions: 把失敗開成問題單，指派給相關團隊。不要把客戶資料貼進問題單；需要附紀錄時，只給公司內部檔案伺服器上的位置。
+    needs:
+    - triage-logs
+    assignee: '@starter'
+    skill: issue-router
+    by: agent
+    deliver: 問題單連結
+    only_if:
+      step: triage-logs
+      results:
+      - 有失敗
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依測試結果和失敗分類，寫 {{build}} 的測試報告；有問題單就一併列出。報告不要放客戶資料；紀錄只能放公司內部的檔案伺服器。
+    needs:
+    - triage-logs
+    - open-issues
+    assignee: '@starter'
+    skill: report-writer
+    by: agent
+    deliver: 測試報告：通過率、風險和未解問題
+    reviewers:
+    - mia
+    gate:
+      after: true
+- about: Who approves and who reviews are different people
+  name: bench-test-gates
+  title: 上機測試前後把關
+  description: 上機測試前後要做的檢查與把關。
+  inputs:
+  - build
+  steps:
+  - key: prepare-cases
+    title: 準備測試案例
+    instructions: 針對 {{build}}，照已經寫好的測試計畫產生測試案例。
+    assignee: sam
+    skill: case-generator
+    by: agent
+    deliver: 依測試計畫產生的測試案例
+  - key: run-bench
+    title: 上機執行測試
+    instructions: 用準備好的測試案例，在測試台上測 {{build}}。
+    needs:
+    - prepare-cases
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和紀錄檔
+    approvers:
+    - leo
+    reviewers:
+    - nina
+    rework:
+    - to: prepare-cases
+      when: Nina 審核測試結果不滿意
+    gate:
+      before: true
+      after: true
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依上機的測試結果和紀錄，寫 {{build}} 的測試報告。
+    needs:
+    - run-bench
+    assignee: joy
+    skill: report-writer
+    by: agent
+    deliver: 測試報告：通過率、風險和未解問題
+    reviewers:
+    - nina
+    - mia
+    gate:
+      after: true
+- about: What comes next depends on the result
+  name: nightly-regression
+  title: 每晚回歸
+  description: 每晚的 build 出來後，由 Sam 上機跑回歸。全過就寫報告；有掛就由 Ken 找原因、開 issue 再寫報告；掛超過三成就通知送 build 的人並停止。
+  inputs:
+  - build
+  steps:
+  - key: run-regression
+    title: 上機跑回歸
+    instructions: 每晚 build 出來後，在實驗室測試台上對 {{build}} 執行回歸測試。
+    assignee: sam
+    skill: bench-runner
+    by: agent
+    deliver: results.csv 和 log 連結
+    outputs:
+    - results.csv
+    results:
+    - 全過
+    - 有掛（三成以內）
+    - 掛超過三成
+  - key: triage-log
+    title: 看 log 找原因
+    instructions: 看失敗項目的 log，依原因分類，找出可能的負責人。
+    needs:
+    - run-regression
+    assignee: ken
+    skill: log-triage
+    by: agent
+    deliver: 失敗原因分類和建議的負責人
+    only_if:
+      step: run-regression
+      results:
+      - 有掛（三成以內）
+  - key: notify-build
+    title: 通知 build 壞了
+    instructions: 通知送 {{build}} 的人：回歸掛超過三成，build 可能壞了。
+    needs:
+    - run-regression
+    assignee: '@anyone'
+    skill: build-notifier
+    by: agent
+    deliver: 已通知送 build 的人
+    only_if:
+      step: run-regression
+      results:
+      - 掛超過三成
+  - key: open-issue
+    title: 開 issue
+    instructions: 依找到的原因開 issue，並指派給負責的團隊。
+    needs:
+    - triage-log
+    - run-regression
+    assignee: ken
+    skill: issue-router
+    by: agent
+    deliver: issue 編號和連結
+    only_if:
+      step: run-regression
+      results:
+      - 有掛（三成以內）
+  - key: write-report
+    title: 寫報告
+    instructions: 依回歸結果寫測試報告；有失敗時要寫上 issue 編號。
+    needs:
+    - run-regression
+    - open-issue
+    assignee: joy
+    skill: report-writer
+    by: agent
+    deliver: 測試報告
+    only_if:
+      step: run-regression
+      results:
+      - 全過
+      - 有掛（三成以內）
+- about: Three places at the same time
+  name: three-lab-test
+  title: 三實驗室同步測試
+  description: 拿到要驗的新版本後，三個實驗室同時測試。
+  inputs:
+  - build
+  - 頻段
+  steps:
+  - key: write-plan
+    title: 寫測試計畫
+    instructions: 為 {{build}} 寫測試計畫，頻段是 {{頻段}}。
+    assignee: '@starter'
+    by: person
+    deliver: 測試計畫
+  - key: bench-bob
+    title: Bob 台北上機測試
+    instructions: 照測試計畫對 {{build}} 在頻段 {{頻段}} 上機測試。
+    needs:
+    - write-plan
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和 log 連結
+    outputs:
+    - log 連結
+  - key: bench-eva
+    title: Eva 新竹上機測試
+    instructions: 照測試計畫對 {{build}} 在頻段 {{頻段}} 上機測試。
+    needs:
+    - write-plan
+    assignee: eva
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和 log 連結
+    outputs:
+    - log 連結
+  - key: road-test
+    title: Sam 路測
+    instructions: 照測試計畫對 {{build}} 在頻段 {{頻段}} 路測，結束後收集裝置的 log 和 GPS 軌跡。路測錄音是機密，只能放在內部硬碟。
+    needs:
+    - write-plan
+    assignee: sam
+    by: person
+    deliver: log 連結和 route.gpx；錄音只放內部硬碟
+    outputs:
+    - log 連結
+    - route.gpx
+  - key: analyze-logs
+    title: 分析全部 log
+    instructions: 分析三邊的全部 log（兩邊上機和路測）。若用到路測錄音，只能放在內部硬碟，不可複製到別處。
+    needs:
+    - bench-bob
+    - bench-eva
+    - road-test
+    assignee: '@starter'
+    by: person
+    deliver: 分析結果
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依三邊的測試結果和分析，寫 {{build}} 的測試報告。不可附上路測錄音，錄音只放內部硬碟。
+    needs:
+    - analyze-logs
+    assignee: '@starter'
+    by: person
+    deliver: 測試報告
+    reviewers:
+    - amy
+    rework:
+    - to: bench-bob
+      when: Amy 審報告時認為台北上機測得不夠
+    - to: bench-eva
+      when: Amy 審報告時認為新竹上機測得不夠
+    - to: road-test
+      when: Amy 審報告時認為路測測得不夠
+    gate:
+      after: true
+- about: The person changed their mind four times
+  name: weekly-test-report
+  title: 每週測試報告
+  description: 每週一次，整理測試結果並寫成測試報告。
+  inputs:
+  - week
+  - build
+  steps:
+  - key: run-tests
+    title: 上機跑測試
+    instructions: 在 {{build}} 上機跑 {{week}} 這週的測試，並收集 log。
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和 log
+  - key: analyze-log
+    title: 分析 log
+    instructions: 分析這次測試的 log，依原因整理失敗項目。
+    needs:
+    - run-tests
+    assignee: ken
+    skill: log-triage
+    by: agent
+    deliver: 依原因分組的失敗項目
+    rework:
+    - to: run-tests
+      when: log 不完整
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依 {{week}} 這週、{{build}} 的測試結果和 log 分析寫測試報告，包含通過率、風險和未解問題。
+    needs:
+    - analyze-log
+    assignee: eva
+    skill: report-writer
+    by: agent
+    deliver: 測試報告
+    reviewers:
+    - dana
+    gate:
+      after: true
+- about: Told out of order, with a customer log
+  name: customer-issue-repro
+  title: 客戶回報問題重現與驗證
+  description: 客戶問題單進來時開始：確認不是重複後，重現問題，重現出來就分析 log 並開 issue。
+  inputs:
+  - ticket
+  - customer
+  steps:
+  - key: check-duplicate
+    title: 確認是否重複
+    instructions: 看 {{customer}} 的問題單 {{ticket}} 是不是重複的。重複就直接把單關掉，後面的步驟都不用做。
+    assignee: joy
+    by: person
+    deliver: 是否重複的判斷
+    results:
+    - 重複
+    - 不是重複
+  - key: request-log
+    title: 向客戶要 log
+    instructions: 自己寄信向 {{customer}} 要 log，等客戶回覆（常常要好幾天）。log 含客戶個資，收到後只能放在內部檔案伺服器。
+    needs:
+    - check-duplicate
+    assignee: sam
+    by: person
+    deliver: 客戶 log 在內部檔案伺服器上的位置
+    only_if:
+      step: check-duplicate
+      results:
+      - 不是重複
+  - key: read-spec
+    title: 讀規格確認預期行為
+    instructions: 讀規格，找出問題單 {{ticket}} 相關功能的預期行為。
+    needs:
+    - request-log
+    assignee: sam
+    by: person
+    deliver: 預期行為與可測試的需求清單
+  - key: write-cases
+    title: 寫測試案例
+    instructions: 依預期行為和客戶的 log 寫幾個用來重現問題的測試案例。客戶 log 含個資，只能放在內部檔案伺服器。
+    needs:
+    - read-spec
+    assignee: sam
+    by: person
+    deliver: 測試案例
+  - key: reproduce
+    title: 上機重現
+    instructions: 拿測試案例和客戶的 log 上機重現問題，並收集 log。哪一台機台都可以。客戶 log 含個資，只能放在內部檔案伺服器。
+    needs:
+    - write-cases
+    assignee: '@anyone'
+    by: person
+    deliver: 重現成功的案例與上機收到的 log
+    rework:
+    - to: write-cases
+      when: 重現不出來，要改案例再試
+  - key: analyze-log
+    title: 分析 log
+    instructions: 分析重現時收到的 log，找出失敗原因。用到客戶 log 時，只能放在內部檔案伺服器。
+    needs:
+    - reproduce
+    assignee: sam
+    by: person
+    deliver: 失敗原因分析
+  - key: open-issue
+    title: 開 issue
+    instructions: 依分析結果開 issue，只開單不指派。ken 不同意時，依他的意見決定要回頭補哪裡。不能把客戶 log 或個資貼到 issue 裡；客戶 log 只能放在內部檔案伺服器。
+    needs:
+    - analyze-log
+    assignee: sam
+    by: person
+    deliver: issue 連結
+    approvers:
+    - ken
+    gate:
+      before: true
+- about: A hotfix that may be rejected
+  name: hotfix-verification
+  title: Hotfix verification
+  description: Verify a hotfix before it ships. Starts when a hotfix build arrives with a change request.
+  inputs:
+  - build
+  - change_request
+  steps:
+  - key: spec-compare
+    title: Compare the spec before and after
+    instructions: Compare the spec before and after the change in {{change_request}} and list what changed.
+    assignee: '@starter'
+    skill: spec-diff
+    by: agent
+    deliver: List of what changed in the spec
+  - key: pick-cases
+    title: Pick old test cases the change touches
+    instructions: Pick the existing test cases to run again for the change in {{change_request}}.
+    assignee: ken
+    skill: regression-selector
+    by: agent
+    deliver: List of old test cases to run again
+  - key: test-plan
+    title: Write a small test plan
+    instructions: Write a short test plan for hotfix build {{build}} from the spec changes and the picked test cases.
+    needs:
+    - spec-compare
+    - pick-cases
+    assignee: '@starter'
+    skill: test-plan-lite
+    by: agent
+    deliver: Short test plan for Bob to run on hotfix build {{build}}
+  - key: bench-run
+    title: Run the plan on the bench
+    instructions: Run the test plan on the bench with hotfix build {{build}} and collect the logs. You need the
+      test plan and the build number.
+    needs:
+    - test-plan
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: results.csv and a link to the logs
+    outputs:
+    - results.csv
+  - key: triage
+    title: Triage the failures
+    instructions: Go through the failures in the test logs and group them by cause. Decide whether the hotfix itself
+      is broken.
+    needs:
+    - bench-run
+    assignee: '@starter'
+    skill: log-triage
+    by: agent
+    deliver: Failures grouped by cause, with a suggested owner
+    results:
+    - hotfix is broken
+    - hotfix is fine
+    rework:
+    - to: pick-cases
+      when: A test case was wrong
+    - to: bench-run
+      when: The bench was flaky
+  - key: report
+    title: Write the report
+    instructions: Write the test report for hotfix build {{build}} and {{change_request}}. The report must not mention
+      customer names.
+    needs:
+    - triage
+    assignee: '@starter'
+    skill: report-writer
+    by: agent
+    deliver: Test report with pass rate, risks and open issues
+    reviewers:
+    - dana
+    - leo
+    only_if:
+      step: triage
+      results:
+      - hotfix is fine
+    gate:
+      after: true
+- about: Somebody in a hurry who takes every suggestion
+  name: requirement-testing
+  title: 新需求測試流程
+  description: 有新的需求或規格時，比對新舊規格、寫測試計畫、上機測試，最後寫報告送審。
+  inputs:
+  - old_spec
+  - new_spec
+  steps:
+  - key: spec-compare
+    title: 比對新舊規格
+    instructions: 比對 {{old_spec}} 和 {{new_spec}}，列出改了什麼。
+    assignee: '@starter'
+    skill: spec-diff
+    by: agent
+    deliver: 規格差異清單
+  - key: test-plan
+    title: 寫測試計畫
+    instructions: 依照 {{new_spec}} 和規格差異清單寫測試計畫，包含測試範圍、優先順序和進入條件。
+    needs:
+    - spec-compare
+    assignee: '@starter'
+    skill: test-planner
+    by: agent
+    deliver: 測試計畫
+  - key: bench-run
+    title: 上機測試
+    instructions: 依照測試計畫上機跑測試，收集記錄檔。
+    needs:
+    - test-plan
+    assignee: bob
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和記錄檔
+    rework:
+    - to: test-plan
+      when: 測試計畫漏了東西
+  - key: report
+    title: 寫測試報告
+    instructions: 依照上機的測試結果寫測試報告。有測試沒過也照樣寫，並把沒過的項目列出來。
+    needs:
+    - bench-run
+    assignee: '@starter'
+    skill: report-writer
+    by: agent
+    deliver: 測試報告，含通過率、風險和未解問題
+    reviewers:
+    - dana
+    gate:
+      after: true

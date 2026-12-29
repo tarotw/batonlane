@@ -198,6 +198,11 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
                     s["only_if"] = None
         else:
             _step(steps, c, known, skills, wrong)
+    for s in steps.values():  # a step that depends on how another one ends has to wait for it
+        asked = (s["only_if"] or {}).get("step")
+        if asked in steps and asked != s["key"] and asked not in _before(steps, s["key"]):
+            if s["key"] not in _before(steps, asked):
+                s["needs"] = [*s["needs"], asked]
     data["steps"] = list(steps.values())
     if wrong:
         raise Invalid("; ".join(wrong))
@@ -205,6 +210,16 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
         return Draft.model_validate(data)
     except ValidationError as e:
         raise Invalid(problems(e)) from None
+
+
+def _before(steps: dict, key: str) -> set[str]:
+    """All steps that are finished before this one starts."""
+    found, left = set(), list(steps[key]["needs"])
+    while left:
+        if (k := left.pop()) in steps and k not in found:
+            found.add(k)
+            left += steps[k]["needs"]
+    return found
 
 
 def outdated(before: Draft, after: Draft) -> set[str]:
@@ -380,11 +395,14 @@ How to interview:
   say that it is wrong, correct the workflow and settle it again. What is under CONFIRMED needs nothing more.
 - If the person already told you something that the fields below can hold, write it there at once, also when it is not the
   topic of your question. If something cannot be written down in any field, say so openly in your message.
-- When you add a step for the person's own words "I do it", ask whether the agent may do it with the skill, or tell them
-  that you chose the skill for it.
+- Someone who says "I read it" or "bob runs it" has not said whether an agent does it. Choose the skill, and say so in the
+  same message: "I noted that the agent does it with ... Is it by hand?" Once they say by hand, a call, a mail, a drive or
+  a look with their own eyes, it is "by": "person", and you do not offer a skill for that step again.
+- Before you say that the workflow is complete, check that you know what differs each time, what each colleague has to
+  leave behind, and which files or links the next one cannot do without.
 - The person never sees field names, step keys or English words such as "rework". Say "go back to", and name steps by title.
 - When OPEN POINTS is empty, say in one or two sentences what the workflow does. If something still waits for
-  confirmation, ask them to confirm it with the button. Otherwise say that it can be published.
+  confirmation, ask them to confirm it with the buttons on the page, and give no options. Otherwise say that it can be published.
 - Write in {language}. Write like a helpful colleague: short sentences, no jargon.
 """
 
@@ -412,7 +430,10 @@ Each change is one of these. Leave out the fields that stay the same.
 About the fields:
 - A new step without "needs" comes after the last one. Use "needs": [] or the same needs twice for parallel steps.
 - "by": "agent" without a skill means the agent does it with its own tools. Set it only if the person agrees.
-- "{starter}" is whoever starts the workflow. "{anyone}" is whoever is free. For a named colleague you need their account.
+- To take a skill away from a step, use "skill": "" or "by": "person". To take anything else away, send it empty.
+- "{starter}" is whoever starts the workflow. Use it for the person you talk to only if they start it themselves, and say
+  once that this means them. "{anyone}" is whoever is free, out of everyone. If only a few may do it, ask for their names.
+  For a named colleague you need their account. Nothing runs without a person: if something should happen by itself, say so.
 - Write {{{{name}}}} in a title or instructions for what differs each time, such as {{{{build}}}}.
 - "inputs": what whoever starts it has to fill in, such as the build. Names have no spaces. Settle "inputs" only if
   nothing differs from one time to the next.

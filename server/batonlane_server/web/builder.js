@@ -11,13 +11,13 @@ const BUILDER_ZH = {
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
   "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that your colleagues can go on with.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條同事都能接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
-  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
+  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "The model did not answer within {n} seconds.": "語言模型在 {n} 秒內沒有回答。你可以再試一次，流程都還在。", "The model server cannot be reached.": "現在連不上語言模型。流程都還在，請稍後再試。", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "Waiting for a free place, {n} before you…": "排隊中，前面還有 {n} 個…",
   "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
   "Publish": "發布", "Finish building": "完成", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
-  "{n} things are still open. Decide them first.": "還有 {n} 件事沒決定，決定後才能完成。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審核。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a name first.": "請先取個名稱。", "Add at least one step first.": "請先加入至少一個步驟。",
+  "{n} things are still open. Decide them first.": "還有 {n} 件事沒決定，決定後才能完成。", "If a reviewer says no, whoever did the step does it again.": "審核不通過時，由做這一步的人重做。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審核。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a name first.": "請先取個名稱。", "Add at least one step first.": "請先加入至少一個步驟。",
   "{id} is ready. Try it yourself before others use it.": "{id} 建好了。開放給別人之前，先自己試跑一次。",
   "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "inputs": "每次開始時要填什麼", "gates": "哪裡需要人核准或審核", "rework": "結果不同時怎麼走", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
   "Mark as settled": "標記為確認過", "Steps appear here as you talk. You can also add them yourself.": "步驟會隨著對話出現在這裡，你也可以自己加。", "Add a step": "加一個步驟", "New step": "新的步驟",
@@ -30,7 +30,7 @@ const BUILDER_ZH = {
   "Ways this can turn out": "可能的結果", "One per line, at least two, if what comes next depends on it. Whoever does the step picks one.": "後面要做什麼會看結果時才填。一行一種，至少兩種，做這一步的人會選一種。", "Write at least two results, one per line.": "至少要寫兩種結果，一行一種。",
   "Only done when": "什麼情況下才做", "Nothing ticked: it is always done.": "都不勾就是一定會做。", "“{step}” ended with: {results}": "「{step}」的結果是：{results}",
   "Goes back to an earlier step": "退回較早的步驟", "Add a way back": "加一條退回線", "Back to": "退回到", "When": "什麼情況", "if the result is not right": "結果不對", "Remove this way back": "移除這條退回線", "When something is wrong here, the work can go back and is done again from there.": "在這一步發現問題時，可以退回那一步，從那裡重做。",
-  "“{step}” goes back to “{to}”: {when}": "「{step}」發現「{when}」時，退回「{to}」", "“{step}” is only done when “{asked}” ended with: {results}": "「{asked}」的結果是「{results}」，才做「{step}」", "“{step}” ends with “{results}”: nothing more follows from that": "「{step}」的結果是「{results}」時，後面沒有專屬的步驟",
+  "“{step}” goes back to “{to}”: {when}": "「{step}」發現「{when}」時，退回「{to}」", "“{step}” is only done when “{asked}” ended with: {results}": "「{asked}」的結果是「{results}」，才做「{step}」", "“{step}” ends with “{results}”: “{next}” comes next, as always": "「{step}」的結果是「{results}」時，照常接著做「{next}」", "“{step}” ends with “{results}”: nothing is done after it": "「{step}」的結果是「{results}」時，後面都不做，到此結束",
   "Nothing goes back, and every step is always done.": "沒有退回，也沒有分路，每一步都會做。", "Comes at the end": "最後一起確認", "people": "同事名單", "equipment": "設備清單", "workflows": "現有的工作流", "Who approves": "由誰核准", "Who reviews": "由誰審核", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
   "Start it": "開始這條工作流", "Title": "標題", "Start here": "開始執行", "Copy": "複製", "Copied": "已複製",
   "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}",
@@ -69,7 +69,8 @@ function turnsOut(s, steps) {
   const name = (key) => steps.find((x) => x.key === key)?.title || key, out = (s.rework || []).map((r) => t("“{step}” goes back to “{to}”: {when}", { step: s.title, when: r.when, to: name(r.to) }));
   if (s.only_if) out.push(t("“{step}” is only done when “{asked}” ended with: {results}", { step: s.title, asked: name(s.only_if.step), results: s.only_if.results.join(" / ") }));
   const free = (s.results || []).filter((r) => !steps.some((x) => x.only_if?.step === s.key && x.only_if.results.includes(r)));
-  if (free.length) out.push(t("“{step}” ends with “{results}”: nothing more follows from that", { step: s.title, results: free.join(" / ") }));
+  const next = steps.filter((x) => x.needs.includes(s.key) && x.only_if?.step !== s.key).map((x) => x.title).join(t(", "));
+  if (free.length) out.push(next ? t("“{step}” ends with “{results}”: “{next}” comes next, as always", { step: s.title, results: free.join(" / "), next }) : t("“{step}” ends with “{results}”: nothing is done after it", { step: s.title, results: free.join(" / ") }));
   return out;
 }
 /* All steps that are finished before this one starts. */
@@ -264,11 +265,18 @@ function unconfirmed(d) {
     if (kind !== "gates") return [kind, d.proposed[kind]];
     const lines = d.draft.steps.flatMap((s, i) => [["before", "Approval before", s.approvers], ["after", "Review after", s.reviewers]].filter(([when]) => s.gate[when]).map(([, label, list]) =>
       t("{step}: {gate}, decided by {who}", { step: i + 1 + ". " + s.title, gate: t(label), who: judges(list) })));
+    if (d.draft.steps.some((s) => s.gate.after)) lines.push(t("If a reviewer says no, whoever did the step does it again."));
     return [kind, lines.join("\n") || t("No step needs an approval or a review.")];
   });
 }
 /* If the page was behind, the text may have changed under the button. Then the new text has to be confirmed. */
 const confirmed = (kind, said) => change((d, settled) => { if (unconfirmed(B.d).some(([k, now]) => k === kind && now === said)) settled.add(kind); });
+
+/* The two things that go wrong most often, in the language of the page. */
+function inWords(text) {
+  const slow = text.match(/^The model did not answer within (\S+) seconds\.$/);
+  return slow ? t("The model did not answer within {n} seconds.", { n: slow[1] }) : text.startsWith("The model server cannot be reached") ? t("The model server cannot be reached.") : text;
+}
 
 function drawChat() {
   const d = B.d, last = d.messages[d.messages.length - 1];
@@ -281,7 +289,7 @@ function drawChat() {
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } });
   const again = (label, mode) => h("button", { type: "button", onclick: () => send("/again", { mode }) }, t(label));
   const log = h("div", { class: "talk", role: "log" },
-    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text),
+    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.error ? inWords(m.text) : m.text),
       m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
     d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: t(d.doing) }) : d.ahead ? t("Waiting for a free place, {n} before you…", { n: d.ahead }) : t("Thinking…")));
   const label = (kind) => t(TOPICS.find(([k]) => k === kind)[1]);
@@ -290,7 +298,7 @@ function drawChat() {
     h("div", { class: "bar-top" }, t("Interview")),
     d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.")) || "",
     log,
-    idle && last && last.options && last.options.length > 0 ? h("div", { class: "options" }, last.options.map((o) =>
+    idle && !unconfirmed(d).length && last && last.options && last.options.length > 0 ? h("div", { class: "options" }, last.options.map((o) =>
       h("button", { type: "button", class: o.suggested && "suggested", onclick: () => send("/say", { text: o.label }) }, o.suggested && [h("span", { class: "tag" }, t("Suggested")), " "], o.label, o.note && h("span", { class: "soft small" }, o.note)))) : "",
     unconfirmed(d).length ? h("div", { class: "confirms" }, unconfirmed(d).map(([kind, said]) => h("div", { class: "confirm", role: "group", "aria-label": label(kind) },
       h("b", {}, label(kind)), " ", h("span", { class: "soft small" }, t("Did I understand this correctly?")), text(said),
