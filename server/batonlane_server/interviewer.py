@@ -21,10 +21,15 @@ You have tools. Use them before you ask, so that you never ask what you can look
 Look up only what the next question needs. Then call `reply` once, with your message, the options and the changes.
 """
 
+EQUIPMENT = """- find_equipment shows the equipment that exists, and whether it has to be booked. Use it when a step needs some.
+"""
+
 
 class Library(Protocol):
     def skill(self, name: str) -> str: ...
     def workflows(self) -> list[dict]: ...
+    def looking(self, what: str) -> None: ...
+    def equipment(self) -> list[dict]: ...
 
 
 def longest() -> float:
@@ -45,6 +50,7 @@ def ask(iv: grill.Interview, library: Library) -> grill.Turn:
 
 def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
     known, read = {s["name"] for s in iv.skills}, []
+    equipment = library.equipment()
 
     def search_skills(words: str) -> list[dict]:
         """Find skills by what they do.
@@ -67,6 +73,7 @@ def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
                 ", ".join(s["name"] for s in catalog.match(name.replace("-", " "), iv.skills)[:3]) or "none"
             )
             return f"There is no skill '{name}'. Closest: {near}"
+        library.looking(name)
         try:
             text = library.skill(name)
         except NotFound:  # it left the catalog a moment ago
@@ -80,6 +87,7 @@ def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
         Args:
             words: What the workflow is for, in a few words.
         """
+        library.looking("workflows")
         have = library.workflows()
         found = catalog.match(
             words,
@@ -88,14 +96,29 @@ def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
         read.extend(w["name"] for w in found)
         return [w["whole"] for w in found] or f"None of the {len(have)} workflows is close to that."
 
+    def find_equipment(words: str) -> list[dict] | str:
+        """Equipment such as test benches, and whether it has to be booked.
+
+        Args:
+            words: What the equipment is for, in a few words.
+        """
+        library.looking("equipment")
+        return (
+            catalog.match(words, equipment)[:5] or f"None of the {len(equipment)} pieces of equipment fits."
+        )
+
     def check(reply: grill.Reply) -> None:
         grill.apply(iv.draft, iv.settled, reply.changes, iv.skills)
 
+    tools, answer = [search_skills, read_skill, read_workflows], ANSWER
+    if equipment:  # a tool that never finds anything would only distract the model
+        tools.append(find_equipment)
+        answer = ANSWER.replace("- load_capability", EQUIPMENT + "- load_capability")
     done = agent.run(
-        grill.rules(iv, ANSWER),
+        grill.rules(iv, answer),
         grill.situation(iv),
         grill.Reply,
-        [search_skills, read_skill, read_workflows],
+        tools,
         agent.guides("interview"),
         check,
     )

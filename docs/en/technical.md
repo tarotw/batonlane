@@ -364,6 +364,7 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_accounts.py` | Signing in with a real OpenLDAP, TLS, groups, connecting agents |
 | `tests/test_grill.py` | The interview, the prompt and the checks, without server or database |
 | `tests/test_interviewer.py` | The agent: tools, guides, limits, going on without tools, 30 interviews at once |
+| `tests/test_interview_extras.py` | The question about confidential data, the equipment tool, showing what is being read |
 | `tests/test_helper.py` | Help for workstations: rights, checked proposals, handoffs, going on without a model |
 | `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |
 | `tests/test_builder_page.py` | Building and starting a workflow in a real browser |

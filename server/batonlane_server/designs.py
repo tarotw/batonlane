@@ -5,11 +5,13 @@ changes are applied to the draft as it is when the answer arrives, so editing me
 """
 
 import logging
+from pathlib import Path
 
+import yaml
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import agent, catalog, db, grill, interviewer, llm, workflow
+from . import agent, catalog, config, db, grill, interviewer, llm, workflow
 from .errors import Conflict, Invalid, NotFound
 from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
@@ -22,6 +24,27 @@ WAIT_SECONDS = 600
 
 class Library:
     """What the interviewer may look up. Everyone who can sign in may read these, so it needs no actor."""
+
+    def __init__(self, design_id: str, turn: int):
+        self.design_id, self.turn = design_id, turn
+
+    def looking(self, what: str) -> None:
+        """Tell the page what the interviewer reads right now."""
+        with db.tx() as c:
+            c.execute(
+                "UPDATE designs SET doing=%s WHERE id=%s AND turn=%s", (what, self.design_id, self.turn)
+            )
+
+    def equipment(self) -> list[dict]:
+        """The equipment in the administrator's file. To ask a live system instead, change only this method."""
+        if not config.EQUIPMENT_FILE:
+            return []
+        try:
+            rows = yaml.safe_load(Path(config.EQUIPMENT_FILE).read_text(encoding="utf-8")) or []
+            return [{"name": str(r["name"]), "description": str(r["description"])} for r in rows]
+        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
+            log.warning("the equipment file cannot be used: %s", e)  # the interview goes on without it
+            return []
 
     def skill(self, name: str) -> str:
         return catalog.get(name)["body"]
@@ -42,7 +65,7 @@ def _row(c, actor: Actor, design_id: str, lock: bool = False) -> dict:
 
 def _show(row: dict) -> dict:
     draft = Draft.model_validate(row["draft"])
-    keep = ("id", "base", "lang", "mode", "messages", "rev", "thinking", "updated_at")
+    keep = ("id", "base", "lang", "mode", "messages", "rev", "thinking", "doing", "updated_at")
     return {
         **{k: row[k] for k in keep},
         "draft": draft.model_dump(),
@@ -153,7 +176,7 @@ def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None)
         # Time to wait for a free thread. `_think` sets the time for the work itself.
         seconds = WAIT_SECONDS if mode == "llm" else 30
         row = c.execute(
-            """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, busy_until=now()+make_interval(secs => %s),
+            """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, doing=NULL, busy_until=now()+make_interval(secs => %s),
                  updated_at=now() WHERE id=%s RETURNING *, true AS thinking""",
             (Jsonb(messages), mode, seconds, design_id),
         ).fetchone()
@@ -179,7 +202,9 @@ def _think(row: dict) -> None:
     iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"])
     turn = None
     try:
-        turn = interviewer.ask(iv, Library()) if row["mode"] == "llm" else grill.guided(iv)
+        turn = (
+            interviewer.ask(iv, Library(row["id"], row["turn"])) if row["mode"] == "llm" else grill.guided(iv)
+        )
         said = {
             "who": "batonlane",
             "text": turn.reply.message,
@@ -206,7 +231,7 @@ def _think(row: dict) -> None:
             except Invalid as e:  # the person edited the page meanwhile, and the changes no longer fit
                 said = {"who": "batonlane", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
         c.execute(
-            """UPDATE designs SET draft=%s, settled=%s, messages=%s, rev=rev+1, busy_until=NULL, updated_at=now()
+            """UPDATE designs SET draft=%s, settled=%s, messages=%s, rev=rev+1, busy_until=NULL, doing=NULL, updated_at=now()
                WHERE id=%s""",
             (Jsonb(draft.model_dump()), sorted(settled), Jsonb([*now["messages"], said]), row["id"]),
         )

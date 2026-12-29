@@ -217,6 +217,8 @@ CREATE TABLE IF NOT EXISTS designs (
 );
 CREATE INDEX IF NOT EXISTS designs_owner ON designs(owner, updated_at DESC);
 
+ALTER TABLE designs ADD COLUMN IF NOT EXISTS doing text;  -- what the interviewer looks at right now
+
 -- --- keeping the relay moving ---
 
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS outputs text[] NOT NULL DEFAULT '{}';  -- must be attached before 'done'

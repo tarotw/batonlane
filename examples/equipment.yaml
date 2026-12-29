@@ -1,0 +1,6 @@
+# EXAMPLE DATA. None of this equipment exists. It shows the format of the file behind BATONLANE_EQUIPMENT_FILE.
+# With such a file, the interviewer can look up equipment while it asks someone how they work.
+- name: bench-a
+  description: 5G test bench. Book it one day ahead with the lab team.
+- name: bench-b
+  description: Power measurement bench. Free to use, no booking.

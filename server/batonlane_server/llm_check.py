@@ -40,6 +40,12 @@ class Shelf:
     def workflows(self) -> list[dict]:
         return []
 
+    def looking(self, what: str) -> None:
+        pass
+
+    def equipment(self) -> list[dict]:
+        return []
+
 
 def interview(
     scenario: dict, limit: int, show=lambda *_: None, chat=llm.chat, ask=None

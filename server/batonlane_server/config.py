@@ -74,5 +74,8 @@ LLM_MAX_CALLS = int(os.environ.get("BATONLANE_LLM_MAX_CALLS", "8"))  # calls to 
 # A folder with your own guides for Batonlane's agent: interview/NAME/SKILL.md and workstation/NAME/SKILL.md. One with
 # the name of a built-in guide replaces it.
 GUIDES_DIR = os.environ.get("BATONLANE_GUIDES_DIR", "")
+# Equipment that the interviewer may look up: a YAML list of `name` and `description`, see examples/equipment.yaml.
+# Without it, the interviewer has no such tool.
+EQUIPMENT_FILE = os.environ.get("BATONLANE_EQUIPMENT_FILE", "")
 # Before a step is finished, read its handoff once for what the next step would miss. 0 turns it off.
 CHECK_HANDOFFS = os.environ.get("BATONLANE_CHECK_HANDOFFS", "1") != "0"

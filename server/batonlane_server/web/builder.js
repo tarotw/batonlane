@@ -11,7 +11,7 @@ const BUILDER_ZH = {
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
   "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
-  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
+  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "The last answer was interrupted.": "上一次回答中斷了。",
@@ -19,7 +19,7 @@ const BUILDER_ZH = {
   "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
   "{n} things are still open. Publish anyway?": "還有 {n} 件事沒決定，仍要發布嗎？", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
   "{id} is published. You can start it now.": "{id} 已發布，現在就可以開始。", "{id} is saved. Someone with approve rights has to activate it.": "{id} 已儲存，需要有核准權限的人啟用。",
-  "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "gates": "哪裡需要人核准或審查", "rework": "出錯時退回哪一步", "name": "名稱",
+  "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "gates": "哪裡需要人核准或審查", "rework": "出錯時退回哪一步", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
   "That is settled": "已確認", "Steps appear here as you talk. You can also add them yourself.": "步驟會隨著對話出現在這裡，你也可以自己加。", "Add a step": "加一個步驟", "New step": "新的步驟",
   "Hand over to {who}": "交棒給 {who}", "whoever starts it": "啟動的人", "anyone who is free": "有空的人", "Not decided": "未決定",
   "By hand": "人工", "By hand, a skill is missing": "人工，缺 skill", "The agent itself": "agent 自己做", "Approval before": "開始前核准", "Review after": "完成後審查",
@@ -46,10 +46,10 @@ const BUILDER_ZH = {
   "Sign in with your company account to do this.": "請用公司帳號登入後再操作。",
 };
 const BUILDER_EN = {
-  goal: "What it is for", steps: "Which steps there are", how: "How it is done", who: "Who does it", deliver: "What the next person must find", gates: "Where a person approves or reviews", rework: "Where it goes back to when it fails", name: "A name",
+  goal: "What it is for", steps: "Which steps there are", how: "How it is done", who: "Who does it", deliver: "What the next person must find", gates: "Where a person approves or reviews", rework: "Where it goes back to when it fails", confidential: "Which steps handle confidential data", name: "A name",
 };
 
-const TOPICS = [["goal", "Goal"], ["steps", "Steps"], ["how", "Skill"], ["who", "Owners"], ["deliver", "Handoff"], ["gates", "Approval"], ["rework", "Rework"], ["name", "Name"]];
+const TOPICS = [["goal", "Goal"], ["steps", "Steps"], ["how", "Skill"], ["who", "Owners"], ["deliver", "Handoff"], ["gates", "Approval"], ["rework", "Rework"], ["confidential", "Confidential data"], ["name", "Name"]];
 
 const STARTER = "@starter", ANYONE = "@anyone", OTHER = "@other";
 const who = (a) => (!a ? t("Not decided") : a === STARTER ? t("whoever starts it") : a === ANYONE ? t("anyone who is free") : a);
@@ -155,13 +155,14 @@ function watch() {
     let d;
     try { d = await get("/designs/" + id); } catch (e) { if (!(e instanceof Gone) && here(id)) watch(); return; }
     if (!here(id)) return;
+    if (d.thinking && d.doing !== B.d.doing) { B.d.doing = d.doing; later(drawChat); }
     if (!d.thinking && !B.busy) accept(d);
     else if (!d.thinking) B.d.thinking = true;
     watch();
   }, 1000);
 }
 function accept(d) {
-  const talked = d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
+  const talked = d.doing !== B.d.doing || d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
   B.d = d;
   if (B.selected && !d.draft.steps.some((s) => s.key === B.selected)) B.selected = null;
   if (talked) later(drawChat);
@@ -225,7 +226,7 @@ function drawChat() {
   const log = h("div", { class: "talk", role: "log" },
     d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text),
       m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
-    d.thinking && h("p", { class: "soft thinking" }, t("Thinking…")));
+    d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: d.doing }) : t("Thinking…")));
   document.getElementById("chat").replaceChildren(
     h("div", { class: "bar-top" }, t("Interview")),
     d.mode === "guided" && !d.model && h("p", { class: "hint" }, t("No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.")) || "",
@@ -252,7 +253,7 @@ function drawDraft() {
   const points = open.map((p) => {
     const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
     return h("li", {}, p.step ? h("button", { type: "button", class: "link", onclick: () => edit.select(p.step) }, i + 1 + ". " + draft.steps[i].title + ": " + label) : label,
-      ["gates", "rework"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
+      ["gates", "rework", "confidential"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
   });
   // Until there are steps, nothing about steps can be settled, and what to hand on depends on who comes next.
   const left = new Set(open.map((p) => p.kind));
