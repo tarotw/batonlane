@@ -1,0 +1,247 @@
+# Harder made-up employees for `llm_check --hard`, with the catalog of a whole company: many departments, skills that
+# overlap, thin descriptions, two languages. Each one is about something that real work has and simple examples lack.
+# A step in `expect` is named by its skill ("a|b": either is right), or by "~words" that its title or text contains.
+skills:
+  - {name: spec-reader, owner: requirements, description: "Read a specification or change request and list the requirements that can be tested.", body: "Read a specification or change request and list the requirements that can be tested.\nNeeds: the spec file or its link. Leaves: requirements.md, one row per requirement."}
+  - {name: spec-diff, owner: requirements, description: "Compare two versions of a specification and list what changed.", body: "Compare two versions of a specification and list what changed.\nNeeds: both versions. Leaves: changes.md."}
+  - {name: requirement-tracer, owner: requirements, description: "Link requirements to the test cases that cover them and list the gaps."}
+  - {name: standard-lookup, owner: requirements, description: "Find the clause of an industry standard that applies to a requirement."}
+  - {name: change-request-summary, owner: requirements, description: "Summarise a change request for people who did not read it."}
+  - {name: spec-glossary, owner: requirements, description: "Explain abbreviations used in a specification."}
+  - {name: feature-list, owner: requirements, description: "Get the feature list of a customer project."}
+  - {name: customer-requirement-parser, owner: requirements, description: "解析客戶需求單，轉成內部需求編號。"}
+  - {name: risk-ranking, owner: requirements, description: "Rank requirements by how likely and how bad a failure would be."}
+  - {name: meeting-to-requirements, owner: requirements, description: "Turn meeting notes into draft requirements."}
+  - {name: test-planner, owner: planning, description: "Write a test plan from requirements, with scope, priorities and entry criteria.", body: "Write a test plan from requirements, with scope, priorities and entry criteria.\nNeeds: requirements.md. Leaves: plan.md."}
+  - {name: test-plan-lite, owner: planning, description: "Short test plan for hotfixes and small changes, one page."}
+  - {name: test-plan-reviewer, owner: planning, description: "Check a test plan against the checklist of the planning team."}
+  - {name: test-estimator, owner: planning, description: "Estimate how long a test round takes and how many people it needs."}
+  - {name: schedule-builder, owner: planning, description: "Lay out test rounds on a calendar."}
+  - {name: regression-selector, owner: planning, description: "Choose which existing test cases to run again after a change, from the files that changed."}
+  - {name: plan-translator, owner: planning, description: "Translate a test plan between Chinese and English."}
+  - {name: coverage-goal, owner: planning, description: "Set coverage goals for a release."}
+  - {name: resource-planner, owner: planning, description: "人力與設備的排程試算。"}
+  - {name: milestone-tracker, owner: planning, description: "Track milestones."}
+  - {name: case-generator, owner: test-design, description: "Generate test cases from a test plan.", body: "Generate test cases from a test plan.\nNeeds: plan.md. Leaves: cases/*.yaml."}
+  - {name: case-generator-v2, owner: test-design, description: "Generate test cases, new template (pilot, only for the audio team)."}
+  - {name: case-reviewer, owner: test-design, description: "Review test cases for missing steps and unclear expected results."}
+  - {name: case-importer, owner: test-design, description: "Import test cases from a spreadsheet into the test case system."}
+  - {name: case-cleaner, owner: test-design, description: "Find duplicate and outdated test cases."}
+  - {name: boundary-values, owner: test-design, description: "Suggest boundary values and equivalence classes for an input."}
+  - {name: negative-cases, owner: test-design, description: "Write negative test cases."}
+  - {name: field-test-route, owner: test-design, description: "Plan the route and the check points of a field test."}
+  - {name: exploratory-charter, owner: test-design, description: "Write charters for exploratory testing."}
+  - {name: script-from-case, owner: test-design, description: "Turn a written test case into an automated test script."}
+  - {name: performance-scenarios, owner: test-design, description: "Design load and performance scenarios."}
+  - {name: case-translator, owner: test-design, description: "把測試案例翻成英文。"}
+  - {name: script-runner, owner: automation, description: "Run an automated test script on the CI server."}
+  - {name: script-fixer, owner: automation, description: "Repair automated test scripts that broke after an interface change."}
+  - {name: flaky-finder, owner: automation, description: "Find tests that sometimes pass and sometimes fail."}
+  - {name: ci-trigger, owner: automation, description: "Start a CI pipeline."}
+  - {name: ci-status, owner: automation, description: "Show the state of the latest CI pipelines."}
+  - {name: ui-recorder, owner: automation, description: "Record clicks and turn them into a UI test."}
+  - {name: api-tester, owner: automation, description: "Send requests to an API and check the answers."}
+  - {name: mock-server, owner: automation, description: "Start a mock of an external service."}
+  - {name: test-data-maker, owner: automation, description: "Generate made-up test data."}
+  - {name: nightly-runner, owner: automation, description: "Start the nightly regression on the CI server and wait for it. Software-in-the-loop only, no hardware."}
+  - {name: bench-runner, owner: lab-ops, description: "Run a test suite on the lab bench and collect the logs.", body: "Run a test suite on the lab bench and collect the logs.\nNeeds: the cases and the build number. Leaves: results.csv and a link to the logs. Runs on the main lab bench."}
+  - {name: bench-runner-north, owner: lab-ops, description: "Run a test suite on the benches of the north lab. Needs a booking number."}
+  - {name: bench-runner-south, owner: lab-ops, description: "South lab bench runs."}
+  - {name: bench-booking, owner: lab-ops, description: "Book a bench in the shared lab calendar."}
+  - {name: bench-health, owner: lab-ops, description: "Check whether a bench is calibrated and free of errors."}
+  - {name: firmware-flasher, owner: lab-ops, description: "Flash a firmware build onto a device."}
+  - {name: device-inventory, owner: lab-ops, description: "List devices in the lab and who has them."}
+  - {name: power-cycler, owner: lab-ops, description: "Power cycle a device from remote."}
+  - {name: instrument-control, owner: lab-ops, description: "Control the signal generator and the spectrum analyser."}
+  - {name: chamber-control, owner: lab-ops, description: "溫箱控制與溫度曲線設定。"}
+  - {name: cable-check, owner: lab-ops, description: "Cable and connector checklist."}
+  - {name: bench-reserve, owner: lab-ops, description: "Reserve equipment (deprecated, use bench-booking)."}
+  - {name: sample-shipping, owner: lab-ops, description: "Send samples to an outside lab."}
+  - {name: field-log-collector, owner: lab-ops, description: "Collect logs and GPS tracks from the devices after a field test."}
+  - {name: test-executor, owner: execution, description: "Execute tests."}
+  - {name: manual-test-recorder, owner: execution, description: "Guide a person through manual test cases and record the results."}
+  - {name: rerun-failed, owner: execution, description: "Run only the failed cases of the last round again."}
+  - {name: smoke-test, owner: execution, description: "Ten minute smoke test of a new build on one device."}
+  - {name: build-fetcher, owner: execution, description: "Download a build by its number and check the checksum."}
+  - {name: build-notifier, owner: execution, description: "Tell the people who submitted a build that it is broken or was rejected.", body: "Tell the people who submitted a build that it is broken or was rejected.\nNeeds: the build number and the reason. Sends a mail."}
+  - {name: result-merger, owner: execution, description: "Merge result files of several labs into one."}
+  - {name: result-uploader, owner: execution, description: "Upload results to the test case system."}
+  - {name: kpi-extractor, owner: execution, description: "Get throughput and latency numbers from a test run."}
+  - {name: long-run-monitor, owner: execution, description: "Watch a soak test over several days and warn when it stops."}
+  - {name: log-triage, owner: analysis, description: "Read test logs, group the failures by cause and suggest an owner for each.", body: "Read test logs, group the failures by cause and suggest an owner for each.\nNeeds: results.csv and a link to the logs. Leaves: failures.md."}
+  - {name: log-parser, owner: analysis, description: "Parse logs."}
+  - {name: log-anonymizer, owner: analysis, description: "Remove names, phone numbers and addresses from logs."}
+  - {name: crash-decoder, owner: analysis, description: "Decode a crash dump into function names."}
+  - {name: root-cause, owner: analysis, description: "Find the root cause of one failure by comparing it with older ones."}
+  - {name: failure-trend, owner: analysis, description: "Show how failures changed over the last builds."}
+  - {name: trace-viewer, owner: analysis, description: "Open a protocol trace."}
+  - {name: power-analysis, owner: analysis, description: "耗電量分析，找出異常喚醒。"}
+  - {name: screenshot-compare, owner: analysis, description: "Compare screenshots with a reference."}
+  - {name: memory-leak-finder, owner: analysis, description: "Find memory leaks in a long run."}
+  - {name: log-splitter, owner: analysis, description: "Split large log files."}
+  - {name: kpi-compare, owner: analysis, description: "Compare KPI numbers with the last release and mark what got worse."}
+  - {name: issue-router, owner: defects, description: "Open an issue for a failure and assign it to the right team.", body: "Open an issue for a failure and assign it to the right team.\nNeeds: failures.md. Leaves: the issue numbers. The owner gets a mail at once."}
+  - {name: issue-opener, owner: defects, description: "Create a ticket in the issue tracker. No assignment."}
+  - {name: issue-summary, owner: defects, description: "Summarise the open issues of a project."}
+  - {name: issue-closer, owner: defects, description: "Close issues whose fix was verified."}
+  - {name: issue-reminder, owner: defects, description: "Remind owners of overdue issues."}
+  - {name: bug-report-template, owner: defects, description: "Bug report template."}
+  - {name: fix-verifier, owner: defects, description: "Check on a new build whether an issue is really fixed."}
+  - {name: customer-reply, owner: defects, description: "Draft an answer to a customer about a reported problem."}
+  - {name: issue-translator, owner: defects, description: "Translate issues."}
+  - {name: severity-advisor, owner: defects, description: "Suggest the severity of an issue."}
+  - {name: report-writer, owner: reporting, description: "Write a test report from results, with pass rate, risks and open issues.", body: "Write a test report from results, with pass rate, risks and open issues.\nNeeds: results.csv, failures.md. Leaves: report.md."}
+  - {name: report-writer-exec, owner: reporting, description: "One page management summary of a test report."}
+  - {name: weekly-report, owner: reporting, description: "Collect what a team did this week."}
+  - {name: report-checker, owner: reporting, description: "Check a test report for missing sections and customer names."}
+  - {name: report-mailer, owner: reporting, description: "Send a finished report by mail to a distribution list."}
+  - {name: dashboard-refresh, owner: reporting, description: "Refresh the quality dashboard."}
+  - {name: slide-maker, owner: reporting, description: "Turn a text into presentation slides."}
+  - {name: chart-maker, owner: reporting, description: "Draw charts from a table."}
+  - {name: certification-report, owner: reporting, description: "認證實驗室用的測試報告格式。"}
+  - {name: kpi-report, owner: reporting, description: "KPI report."}
+  - {name: minutes-writer, owner: reporting, description: "Write meeting minutes."}
+  - {name: release-notes, owner: release, description: "Write release notes from the merged changes."}
+  - {name: release-checklist, owner: release, description: "Go through the release checklist and list what is missing."}
+  - {name: release-approver, owner: release, description: "Collect the signatures for a release."}
+  - {name: version-tagger, owner: release, description: "Tag a version in git."}
+  - {name: rollback-guide, owner: release, description: "Steps to take a release back."}
+  - {name: delivery-packager, owner: release, description: "Pack a build and its documents for a customer."}
+  - {name: license-check, owner: release, description: "Check open source licences."}
+  - {name: hotfix-branch, owner: release, description: "Create a hotfix branch."}
+  - {name: disk-cleaner, owner: infra, description: "Clean up disk space on test machines."}
+  - {name: account-request, owner: infra, description: "Request accounts and access rights."}
+  - {name: server-restart, owner: infra, description: "Restart a test server."}
+  - {name: backup-logs, owner: infra, description: "Copy logs to the internal file server."}
+  - {name: vpn-help, owner: infra, description: "VPN help."}
+  - {name: network-check, owner: infra, description: "Check the network of a test machine."}
+  - {name: container-builder, owner: infra, description: "Build container images."}
+  - {name: db-migrator, owner: infra, description: "Write and check database schema migrations."}
+  - {name: secret-scanner, owner: security, description: "Find passwords and keys in a repository."}
+  - {name: fuzz-runner, owner: security, description: "Run fuzz tests against an interface."}
+  - {name: threat-model, owner: security, description: "Write a threat model for a feature."}
+  - {name: privacy-check, owner: security, description: "檢查文件或檔案是否含有個人資料。"}
+  - {name: doc-translator, owner: documents, description: "Translate documents between Chinese and English."}
+  - {name: doc-formatter, owner: documents, description: "Format a document with the company template."}
+  - {name: wiki-publisher, owner: documents, description: "Publish a page to the wiki."}
+  - {name: diagram-maker, owner: documents, description: "Draw a diagram from a description."}
+  - {name: summarizer, owner: documents, description: "Summarise a long text."}
+  - {name: mail-writer, owner: documents, description: "Draft a mail."}
+  - {name: table-extractor, owner: documents, description: "Get tables out of PDF files."}
+  - {name: training-material, owner: documents, description: "Make training material for new colleagues."}
+
+scenarios:
+  - name: 完整的一輪驗證，有兩種不同的退回
+    lang: zh
+    opening: 每次新版 build 出來，我們就要跑一輪驗證，很繁瑣。
+    facts: |
+      新的 build 出來時開始，大約每週一次。每次 build 編號和客戶都不同。
+      我自己讀規格整理可以測的需求，寫測試計畫，計畫要 mia 看過才能往下，然後產生測試案例。
+      bob 上機執行。設備很貴，所以 bob 開始之前要 leo 核准。bob 需要案例檔和 build 編號，做完留下 log 連結和 results.csv。
+      接著我分析 log 把失敗分類，開 issue 指派給相關團隊，最後寫報告，報告給 mia 看過才算完成。
+      分析 log 時發現是案例寫錯，就退回重做案例。如果是設備環境的問題，就退回請 bob 重跑，案例不用動。這是兩種不同的退回。
+      log 裡有客戶資料，只能放公司內部的檔案伺服器。
+    expect:
+      skills: [spec-reader, test-planner, case-generator, bench-runner, log-triage, issue-router, report-writer]
+      assignee: {bench-runner: bob, log-triage: "@starter"}
+      approvers: {bench-runner: [leo]}
+      reviewers: {test-planner: [mia], report-writer: [mia]}
+      back: [[log-triage, case-generator], [log-triage, bench-runner]]
+
+  - name: 同一步由不同的人先後把關
+    lang: zh
+    opening: 我要把上機測試前後的把關寫成流程。
+    facts: |
+      我是 leo。sam 根據已經寫好的計畫產生測試案例。bob 上機執行。
+      bob 開始之前要我（leo）核准，因為設備排程歸我管。跑完的結果要 nina 審核，因為她負責品質。這是兩個不同的人。
+      nina 不滿意結果時，不是叫 bob 重跑，而是退回給 sam 重做案例。
+      最後 joy 寫報告。報告要兩個人都同意，先 nina，再 mia。
+      每次不同的是 build 編號。沒有機密資料。
+    expect:
+      skills: [case-generator, bench-runner, report-writer]
+      assignee: {case-generator: sam, bench-runner: bob, report-writer: joy}
+      approvers: {bench-runner: [leo]}
+      reviewers: {bench-runner: [nina], report-writer: [nina, mia]}
+      back: [[bench-runner, case-generator]]
+
+  - name: 看結果決定後面做什麼
+    lang: zh
+    opening: 每晚的 build 出來要跑回歸，後面看情況。
+    facts: |
+      build 出來後由我啟動，每次編號不同。sam 上機跑回歸測試，留下 results.csv 和 log 連結。
+      全部通過的話，直接由 joy 寫報告，不用分析也不用開 issue。
+      有失敗的話，ken 分析 log 找原因，然後 ken 開 issue 指派給負責的團隊，開完之後 joy 還是要寫報告。
+      失敗超過三成，通常是 build 壞了，整輪停掉，不寫報告，由我通知送 build 的人。
+      沒有人需要審核或核准。沒有步驟會退回重做。沒有機密資料。
+    expect:
+      skills: [bench-runner, "log-triage|root-cause", issue-router, report-writer, build-notifier]
+      ordered: false
+      assignee: {bench-runner: sam, issue-router: ken, report-writer: joy}
+      results: {bench-runner: 3}
+      ends:
+        bench-runner:
+          "全部|全過|通過": [report-writer]
+          "三成|停|壞|30": [build-notifier]
+
+  - name: 三個地方同時做，有一個是人工
+    lang: zh
+    opening: 三個實驗室同時測。
+    facts: |
+      我是 nina，回答很短。我寫測試計畫。計畫好了以後三件事同時進行，彼此不用等：
+      bob 在本地實驗室上機測，eva 在北部的實驗室上機測（那邊有自己的機台），sam 在外場做路測，路測是人工開車去測。
+      三邊都做完以後，我分析全部的 log，然後寫報告，amy 審核報告。
+      每一邊要交出 log 的連結，路測另外要交 GPS 軌跡檔 route.gpx。
+      每次不同的是 build 編號和頻段。amy 發現報告少測東西時，退回缺的那個實驗室補測。
+      路測的錄音有路人聲音，算機密，只能放內部硬碟。其他不機密。
+    expect:
+      skills: [test-planner, bench-runner, bench-runner-north, log-triage, report-writer]
+      may: [field-log-collector]
+      ordered: false
+      parallel: [[bench-runner, bench-runner-north, "~路測"]]
+      assignee: {bench-runner: bob, bench-runner-north: eva, "~路測": sam}
+      reviewers: {report-writer: [amy]}
+      back: [[report-writer, bench-runner]]
+
+  - name: 重複的就結束，而且五個人都可以做
+    lang: zh
+    opening: 我們團隊負責客戶回報問題的重現，流程有點亂。
+    facts: |
+      客戶問題單進來就開始，每次的問題單號碼和客戶不同。joy 先用眼睛看是不是重複的問題，沒有工具，很希望有一個。
+      如果是重複的，就直接關掉，後面都不用做。不是的話，我寄信跟客戶要 log，這是人工，常常要等好幾天。
+      然後我讀規格確認預期行為，寫測試案例，然後上機重現。
+      上機有五個人可以做，bob、eva、leo、mia、sam，誰有空誰做。
+      重現不出來就退回去改案例。重現出來就由我分析 log，然後開 issue。開 issue 之前要 ken 核准，因為通知寄出去收不回來。
+      客戶的 log 有個資，只能放內部檔案伺服器，不能貼到 issue 裡。
+    expect:
+      skills: [spec-reader, "case-generator|case-reviewer", bench-runner, "log-triage|root-cause", "issue-router|issue-opener"]
+      may: [mail-writer, customer-reply, log-anonymizer]
+      assignee: {bench-runner: "bob, eva, leo, mia, sam", "~重複": joy}
+      approvers: {"issue-router|issue-opener": [ken]}
+      back: [[bench-runner, "case-generator|case-reviewer"]]
+      results: {"~重複": 2}
+      ends:
+        "~重複":
+          "^(?!.*(不|沒|非)).*(重複|是)": []
+      gap: true
+
+  - name: A hotfix that can be rejected, and two releases of the report
+    lang: en
+    opening: I verify hotfixes before they ship.
+    facts: |
+      A hotfix build arrives with a change request. The build number and the change request number differ every time.
+      I compare the spec before and after the change. At the same time, ken (account ken) picks the existing cases that touch the change.
+      When both are ready, I write a small one-page test plan from them.
+      bob (account bob) runs it on the main lab bench. He needs the plan and the build number, and leaves results.csv and a link to the logs.
+      Then I triage the failures. If the hotfix itself is broken, it is rejected and the work is over.
+      If a case was wrong, it goes back to ken's step. If the bench was flaky, it goes back to bob's step.
+      Otherwise I write the report. First dana (quality) must agree to the report, then leo (product). dana always comes before leo.
+      Nobody else approves anything. Nothing is confidential.
+    expect:
+      skills: [spec-diff, regression-selector, test-plan-lite, bench-runner, log-triage, report-writer]
+      may: [test-planner, build-notifier, report-checker]
+      ordered: false
+      parallel: [[spec-diff, regression-selector]]
+      assignee: {regression-selector: ken, bench-runner: bob}
+      reviewers: {report-writer: [dana, leo]}
+      back: [[log-triage, regression-selector], [log-triage, bench-runner]]
+      results: {log-triage: 2}

@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -9,9 +10,11 @@ import tarfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
-from batonlane_server import catalog, config, grill
+import yaml
+from batonlane_server import catalog, config, grill, llm_check
 
 
 def skill_md(name, description="Does things", extra=""):
@@ -148,6 +151,51 @@ def test_the_catalog_from_a_git_repository(repository, folder, user, monkeypatch
     c = w("GET", "/skills")
     assert "could not be read" in c["problems"][0] and "revoked" not in c["problems"][0]
     assert c["synced_at"] == before
+
+
+def test_the_catalog_of_a_whole_company(repository, folder, user, admin):
+    """Over 100 skills of many departments in one repository, some of them broken, and a week of changes."""
+    data = yaml.safe_load(Path(llm_check.__file__).with_name("llm_check_hard.yaml").read_text())["skills"]
+    for i, s in enumerate(data):  # departments keep them in different places
+        at = folder / s["owner"] / ("skills" if i % 3 else "") / s["name"]
+        at.mkdir(parents=True)
+        (at / "SKILL.md").write_text(skill_md(s["name"], json.dumps(s["description"], ensure_ascii=False)))
+    broken = {
+        "lab-ops/no-text": "---\nname: no-text\n---\n",
+        "lab-ops/no-head": "# Just a page\n",
+        "tools/twice": skill_md("report-writer", "Another department has this name too"),
+        "tools/bad-yaml": "---\nname: [\n---\n",
+    }
+    for path, text in broken.items():
+        (folder / path).mkdir(parents=True)
+        (folder / path / "SKILL.md").write_text(text)
+
+    def commit():
+        repository("add", "-A")
+        repository("commit", "-qm", "x")
+        catalog.sync()
+        c = user()("GET", "/skills")
+        return {s["name"]: s for s in c["skills"]}, c
+
+    found, c = commit()
+    assert set(found) == {s["name"] for s in data} | ({"test-planner", "bench-runner"} & set(found))
+    assert found["bench-booking"]["owner"] == "lab-ops" and found["report-writer"]["owner"] == "reporting"
+    assert sum(any(b in p for p in c["problems"]) for b in broken) == len(broken)
+
+    # A workflow uses a skill, and then its department renames it, and another one says better what it does.
+    steps = [{"key": "a", "title": "Book", "by": "agent", "skill": "bench-booking"}]
+    text = yaml.safe_dump({"name": "books-a-bench", "steps": steps})
+    saved = admin.api.post("/v1/workflows", content=text, headers=admin.headers).json()
+    admin("POST", f"/workflows/books-a-bench/{saved['version']}/activate")
+    moved = folder / "lab-ops/bench-calendar"
+    shutil.move(next(folder.glob("lab-ops/**/bench-booking")), moved)
+    (moved / "SKILL.md").write_text(skill_md("bench-calendar", "Book a bench in the lab calendar"))
+    better = skill_md("log-parser", "Turn raw device logs into a table of events")
+    (next(folder.glob("analysis/**/log-parser")) / "SKILL.md").write_text(better)
+    found, c = commit()
+    assert c["missing"] == ["bench-booking"] and "bench-calendar" in found
+    assert found["log-parser"]["description"] == "Turn raw device logs into a table of events"
+    assert catalog.match("raw logs into a table", list(found.values()))[0]["name"] == "log-parser"
 
 
 def test_a_folder_that_disappears_does_not_empty_the_catalog(folder, user, monkeypatch):

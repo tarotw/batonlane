@@ -365,7 +365,9 @@ How to interview:
 - When the person says "it depends", "if", "unless" or "otherwise", ask for every way it can turn out, and what happens then.
 - Match every step to a skill from SKILLS by what its description says. Say which skill you chose, so that the person
   can object. Never invent a skill name. If nothing fits, ask whether a person does it by hand, and put what is
-  missing in "gap".
+  missing in "gap" if a skill would help. A call, a meeting or a decision needs none: leave "gap" out.
+- When two skills fit equally well, for example the same work for two labs, ask which one. Never take one that says it is
+  deprecated or meant for another team. If a description is too short to tell, say so and ask.
 - With EVERY question, offer the answer you would recommend: an option with "suggested": true, and the reason in its
   "note". Word the question so that this answer fits it. An option is an answer the person could give, word for word.
 - Base the recommendation on what the person said, the skills and the workflow. If only the person can know the answer,
@@ -464,6 +466,19 @@ def rules(iv: Interview, answer: str = ANSWER_JSON) -> str:
     )
 
 
+def _others(skills: list[dict], shown: set[str], brief: int, most: int = 1000) -> str:
+    """The rest of a large catalog, in short. The words of the person and of a skill can differ, so a skill that does
+    not look related may still be the right one, and only the model can tell."""
+    rest = [s for s in skills if s["name"] not in shown]
+    lines = [f"- {s['name']} ({s['owner'] or 'others'}): {_clip(s['description'], 90)}" for s in rest[:brief]]
+    names = ", ".join(s["name"] for s in rest[brief:most])
+    if names:
+        lines.append(f"Only by name: {names}")
+    if len(rest) > most:
+        lines.append(f"({len(rest) - most} more are not shown. Search for them.)")
+    return "\n".join(["MORE SKILLS, in short", *lines])
+
+
 def situation(iv: Interview) -> str:
     """Where the interview stands. Every turn sends all of it, so nothing depends on the model remembering."""
     recent = iv.messages[-30:]
@@ -479,7 +494,7 @@ def situation(iv: Interview) -> str:
         for s in shown
     )
     if len(shown) < len(iv.skills):
-        skills += f"\n({len(iv.skills) - len(shown)} more are not shown, because they look unrelated so far)"
+        skills += "\n" + _others(iv.skills, {s["name"] for s in shown}, 5 * config.LLM_MAX_SKILLS)
     points = "\n".join(
         f"- {p['kind']}" + (f", step '{p['step']}'" if p["step"] else "") + f": {KINDS[p['kind']]}"
         for p in to_ask(iv.draft, iv.settled, iv.proposed)

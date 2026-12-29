@@ -1,6 +1,7 @@
 """Is this model good enough to interview people? Run it once the model's address is set:
 
     docker compose exec server python -m batonlane_server.llm_check
+    docker compose exec server python -m batonlane_server.llm_check --hard --show
 
 It checks the connection, and then interviews made-up employees. The same model plays the employee, who
 knows their work from llm_check.yaml and only answers what is asked. At the end, plain code compares the
@@ -8,6 +9,7 @@ workflow with what the employee does. Nothing is stored, and no real person or s
 """
 
 import argparse
+import re
 import sys
 import time
 from importlib.resources import files
@@ -100,20 +102,86 @@ def interview(
     return draft, numbers
 
 
+def _is(step, ref: str) -> bool:
+    """Whether a step is the one that `ref` means: by its skill, or by words in its text."""
+    if ref.startswith("~"):
+        return ref[1:].lower() in f"{step.title} {step.instructions} {step.gap}".lower()
+    return step.skill in ref.split("|")
+
+
+def left_after(draft: Draft, key: str, result: str) -> set[str]:
+    """The steps after `key` that are still done when it ends with this result."""
+    gone, after = set(), set()
+    for s in draft.steps:  # in the order of the work
+        if key in s.needs or after & set(s.needs):
+            after.add(s.key)
+        if (s.only_if and s.only_if.step == key and result not in s.only_if.results) or (
+            s.needs and set(s.needs) <= gone
+        ):
+            gone.add(s.key)
+    return after - gone
+
+
 def judge(draft: Draft, expect: dict) -> list[tuple[str, bool]]:
     """What the workflow got right, one line per thing that is known about the employee's work."""
-    by_skill = {s.skill: s for s in draft.steps if s.skill}
-    wanted = expect["skills"]
-    order = [s.skill for s in draft.steps if s.skill in wanted]
-    checks = [(f"uses the skill {name}", name in by_skill) for name in wanted]
-    checks.append(("uses no skill that does not belong", not set(by_skill) - set(wanted)))
-    checks.append(("has the steps in the right order", order == wanted))
-    for name, account in expect.get("assignee", {}).items():
-        checks.append((f"gives {name} to {account}", name in by_skill and by_skill[name].assignee == account))
-    for name in expect.get("approve_before", []):
-        checks.append((f"asks for approval before {name}", name in by_skill and by_skill[name].gate.before))
-    for name in expect.get("review_after", []):
-        checks.append((f"has the result of {name} reviewed", name in by_skill and by_skill[name].gate.after))
+    wanted, may = expect["skills"], expect.get("may", [])
+    steps = {s.key: s for s in draft.steps}
+
+    def find(ref):
+        """The steps that `ref` means. Work that is done by hand can be told from more than one text, so any will do."""
+        return [s for s in draft.steps if _is(s, ref)]
+
+    def has(ref, test):
+        return any(test(s) for s in find(ref))
+
+    def before(s):
+        return set(s.needs).union(*(before(steps[n]) for n in s.needs))
+
+    fits = [ref for s in draft.steps if s.skill for ref in wanted if _is(s, ref)]
+    odd = [s for s in draft.steps if s.skill and not any(_is(s, ref) for ref in [*wanted, *may])]
+    checks = [(f"uses the skill {ref}", bool(find(ref))) for ref in wanted]
+    checks.append(("uses no skill that does not belong", not odd))
+    if expect.get("ordered", True):
+        checks.append(("has the steps in the right order", fits == wanted))
+    for ref, account in expect.get("assignee", {}).items():
+        checks.append((f"gives {ref} to {account}", has(ref, lambda s, a=account: s.assignee == a)))
+    for ref in expect.get("approve_before", []):
+        checks.append((f"asks for approval before {ref}", has(ref, lambda s: s.gate.before)))
+    for ref in expect.get("review_after", []):
+        checks.append((f"has the result of {ref} reviewed", has(ref, lambda s: s.gate.after)))
+    for ref, who in expect.get("approvers", {}).items():
+        checks.append((f"{ref} waits for {', then '.join(who)}", has(ref, lambda s, w=who: s.approvers == w)))
+    for ref, who in expect.get("reviewers", {}).items():
+        label = f"the result of {ref} goes to {', then '.join(who)}"
+        checks.append((label, has(ref, lambda s, w=who: s.reviewers == w)))
+    for start, end in expect.get("back", []):
+        there = {s.key for s in find(end)}
+        checks.append(
+            (f"{start} can go back to {end}", has(start, lambda s, t=there: any(r.to in t for r in s.rework)))
+        )
+    for ref, n in expect.get("results", {}).items():
+        checks.append((f"{ref} can turn out in {n} ways", has(ref, lambda s, n=n: len(s.results) >= n)))
+    for ref, ways in expect.get("ends", {}).items():
+        for words, then in ways.items():
+
+            def right(s, words=words, then=then):
+                found = [r for r in s.results if re.search(words, r)]
+                left = [steps[k] for k in left_after(draft, s.key, found[0])] if found else []
+                return (
+                    bool(found) and len(left) == len(then) and all(any(_is(x, t) for x in left) for t in then)
+                )
+
+            checks.append(
+                (
+                    f"after {ref} ended with /{words}/, only this is left: {', '.join(then) or 'nothing'}",
+                    has(ref, right),
+                )
+            )
+    for group in expect.get("parallel", []):
+        one_each = [find(ref)[:1] for ref in group]
+        keys = {s.key for x in one_each for s in x}
+        ok = all(one_each) and len(keys) == len(group) and not any(before(steps[k]) & keys for k in keys)
+        checks.append((f"does these at the same time: {', '.join(group)}", ok))
     if "gap" in expect:
         checks.append(
             (
@@ -128,6 +196,9 @@ def main() -> int:
     p = argparse.ArgumentParser(prog="python -m batonlane_server.llm_check", description=__doc__)
     p.add_argument("--runs", type=int, default=1, help="how often to do each interview (default 1)")
     p.add_argument("--turns", type=int, default=25, help="give up after this many questions (default 25)")
+    p.add_argument(
+        "--hard", action="store_true", help="work as it really is, with a catalog of over 100 skills"
+    )
     p.add_argument("--file", help="your own scenarios, in the format of llm_check.yaml")
     p.add_argument("--show", action="store_true", help="print the conversations and the workflows")
     p.add_argument("--need", type=float, default=0.8, help="share of checks that must pass (default 0.8)")
@@ -149,7 +220,11 @@ def main() -> int:
         print(f"[--]   cannot call tools, so it answers without looking anything up: {problem}")
     else:
         print("[ok]   can call tools, so it can read skills before it asks")
-    file = Path(args.file) if args.file else files(__package__).joinpath("llm_check.yaml")
+    file = (
+        Path(args.file)
+        if args.file
+        else files(__package__).joinpath("llm_check_hard.yaml" if args.hard else "llm_check.yaml")
+    )
     source = file.read_text(encoding="utf-8")
     data = yaml.safe_load(source)
     good = total = 0

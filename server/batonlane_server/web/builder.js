@@ -36,7 +36,8 @@ const BUILDER_ZH = {
   "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}",
   "Versions": "版本", "Fill in {name}.": "請填寫 {name}。",
   "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonlane 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
-  "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "Skills people are missing": "大家還缺的 skill", "Written down while building a workflow. Whoever can write one of these helps the most.": "這些是建立工作流時記下的缺口，最值得先補。",
+  "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "{n} skills hardly say what they do": "有 {n} 個 skill 的說明太短，看不出能做什麼", "The interview chooses a skill by its description. One sentence about what goes in and what comes out makes these easier to find.": "訪談會依說明來挑 skill。補一句「需要什麼、產出什麼」，就更容易被挑到。",
+  "Skills people are missing": "大家還缺的 skill", "Written down while building a workflow. Whoever can write one of these helps the most.": "這些是建立工作流時記下的缺口，最值得先補。",
   "Used in a workflow, but not in the catalog: {list}": "工作流有用到、但目錄裡沒有：{list}", "{n} folders could not be read": "有 {n} 個資料夾讀不進來", "Publish a skill": "發布一個 skill",
   "Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.": "貼上整份 SKILL.md。所有人都看得到。其他檔案不會上傳，所以有腳本的 skill 請放到共用的 repo。",
   "{id} is in the catalog.": "{id} 已加入目錄。", "Remove": "移除", "{id} is removed.": "{id} 已移除。", "Remove {id} from the catalog?": "要把 {id} 從目錄移除嗎？",
@@ -645,11 +646,13 @@ function skills(c) {
     } }, h("summary", { class: "small" }, t("Show SKILL.md"))));
   const body = h("textarea", { id: "skill-body", rows: 8, placeholder: "---\nname: log-parser\ndescription: ...\n---" });
   draw();
+  const thin = c.skills.filter((s) => s.description.replace(/[\u3400-\u9fff]/g, "xxx").length < 24); // a Chinese character says about as much as three letters
   return [
     title(t("Skills"), t("What the departments have shared. The builder picks from these.")),
     c.skills.length > 0 && figures([["All skills", c.skills.length], ["Departments", new Set(c.skills.map((s) => s.owner).filter(Boolean)).size], ["Used in workflows", c.skills.filter((s) => s.used_by.length).length], ["Missing", c.gaps.length]]),
     c.skills.length ? h("div", { class: "find" }, icon("find"), search, c.folder && c.synced_at && h("span", { class: "small soft" }, t("Last read {when}", { when: when(c.synced_at) }))) : empty("skills", t("The catalog is empty."), t("An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.")),
     c.missing.length > 0 && h("p", { class: "message plain" }, t("Used in a workflow, but not in the catalog: {list}", { list: c.missing.join(", ") })),
+    thin.length > 0 && h("details", { class: "panel", "data-k": "thin" }, h("summary", {}, t("{n} skills hardly say what they do", { n: thin.length })), h("p", { class: "soft small" }, t("The interview chooses a skill by its description. One sentence about what goes in and what comes out makes these easier to find.")), h("ul", {}, thin.map((s) => h("li", { class: "text small" }, h("b", { class: "mono" }, s.name), " · " + s.owner + " · " + s.description)))),
     c.gaps.length > 0 && [h("h2", {}, t("Skills people are missing")), h("div", { class: "panel" }, h("p", { class: "soft small" }, t("Written down while building a workflow. Whoever can write one of these helps the most.")),
       h("ul", {}, c.gaps.map((g) => h("li", { class: "text" }, g.gap, h("span", { class: "small soft" }, " · " + g.workflow + ": " + g.step)))))],
     c.skills.length > 0 && list,

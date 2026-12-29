@@ -14,7 +14,7 @@ ANSWER = """
 You have tools. Use them before you ask, so that you never ask what you can look up:
 - read_skill shows the whole text of a skill from SKILLS. Read a skill before you put it in the workflow for the first
   time. Check that what the step before leaves behind is what this skill needs, and ask about the difference.
-- search_skills finds skills that are not listed under SKILLS.
+- search_skills finds skills by the words in their descriptions. SKILLS may not show all of them, or only in short.
 - read_workflows shows the workflows that people already use. Look there when this work sounds like one of them.
 - load_capability opens one of your own interview guides. They tell you how to ask. They are not SKILLS, so never put
   one in a workflow.
@@ -56,7 +56,8 @@ def _ask_agent(iv: grill.Interview, library: Library) -> grill.Turn:
         """Find skills by what they do.
 
         Args:
-            words: What the skill should do, in a few words. English and Chinese both work.
+            words: What the skill should do, in a few words. A skill is found by the words in its description, which may
+                be in another language than the person's, so write the words in English and in Chinese.
         """
         return [
             {k: s[k] for k in ("name", "owner", "description")} for s in catalog.match(words, iv.skills)[:8]

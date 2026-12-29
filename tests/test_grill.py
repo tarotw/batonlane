@@ -2,8 +2,10 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
+import yaml
 from batonlane_server import catalog, config, grill, llm, llm_check
 from batonlane_server.errors import Invalid
 from batonlane_server.workflow import Draft, dump, parse
@@ -158,11 +160,17 @@ def test_the_prompt_holds_the_state_and_stays_small(monkeypatch):
     system, user = grill.prompt(grill.Interview(draft, many, set(), said, "zh"))
     assert "Traditional Chinese" in system["content"]
     assert "- tool-7:" in user["content"] and "- bench-runner (lab):" in user["content"]
-    assert "more are not shown" in user["content"] and len(user["content"]) < 6000
+    assert "- tool-24 (others): Something" in user["content"] and "Only by name: tool-" in user["content"]
+    assert len(user["content"]) < 12_000
     assert "- who, step 'a'" in user["content"] and "secret failure" not in user["content"]
 
 
 def test_matching_works_in_both_languages():
+    english = [{**s, "description": s["description"].split("。")[0]} for s in SKILLS]
+    english += [{"name": "bench-reserve", "description": "Book a lab bench (deprecated)", "owner": ""}]
+    english += [{"name": "bench-booking", "description": "Book a bench in the lab calendar", "owner": ""}]
+    found = [s["name"] for s in catalog.match("預約實驗室的設備", english)]
+    assert found.index("bench-booking") < found.index("bench-reserve")
     assert catalog.match("上機跑測試", SKILLS)[0]["name"] == "bench-runner"
     assert catalog.match("Write the final reports", SKILLS)[0]["name"] == "report-writer"
     assert catalog.match("lunch", SKILLS) == []
@@ -254,3 +262,74 @@ def test_only_the_person_settles_a_topic():
     with pytest.raises(llm.ModelError, match="needs a summary"):
         silent = json.dumps({**GOOD, "changes": [{"op": "settle", "topic": "rework"}]})
         grill.ask_model(grill.Interview(draft, SKILLS), model(silent, silent))
+
+
+HARD = yaml.safe_load(Path(llm_check.__file__).with_name("llm_check_hard.yaml").read_text())
+
+
+def test_the_hard_scenarios_only_name_skills_that_exist():
+    names = {s["name"] for s in HARD["skills"]}
+    assert len(names) == len(HARD["skills"]) > config.LLM_MAX_SKILLS
+    for scenario in HARD["scenarios"]:
+        e = scenario["expect"]
+        refs = [
+            *e["skills"],
+            *e.get("may", []),
+            *e.get("assignee", {}),
+            *(x for b in e.get("back", []) for x in b),
+        ]
+        refs += [*e.get("approvers", {}), *e.get("reviewers", {}), *e.get("results", {}), *e.get("ends", {})]
+        assert {n for r in refs if r[0] != "~" for n in r.split("|")} <= names, scenario["name"]
+
+
+def test_the_hard_check_sees_branches_ways_back_and_who_decides():
+    expect = next(
+        s["expect"] for s in HARD["scenarios"] if "ends" in s["expect"] and "ordered" in s["expect"]
+    )
+    who = {
+        "bench-runner": "sam",
+        "log-triage": "ken",
+        "issue-router": "ken",
+        "report-writer": "joy",
+        "build-notifier": "@starter",
+    }
+    steps = {k: {"key": k, "title": k, "skill": k, "by": "agent", "assignee": v} for k, v in who.items()}
+    steps["bench-runner"]["results"] = ["全部通過", "有失敗", "失敗超過三成"]
+    steps["log-triage"] |= {
+        "needs": ["bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["有失敗"]},
+    }
+    steps["issue-router"]["needs"] = ["log-triage"]
+    steps["report-writer"] |= {
+        "needs": ["issue-router", "bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["全部通過", "有失敗"]},
+    }
+    steps["build-notifier"] |= {
+        "needs": ["bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["失敗超過三成"]},
+    }
+    failed = lambda: [n for n, ok in llm_check.judge(Draft(steps=list(steps.values())), expect) if not ok]
+    assert failed() == []
+    del steps["report-writer"]["only_if"]  # then a broken build gets a report too
+    assert len(failed()) == 1 and "三成" in failed()[0]
+
+    steps["bench-runner"] |= {"approvers": ["leo"], "reviewers": ["nina", "mia"]}
+    steps["issue-router"]["rework"] = [{"to": "bench-runner", "when": "flaky"}]
+    e = {
+        "skills": [],
+        "may": list(who),
+        "ordered": False,
+        "approvers": {"bench-runner": ["leo"]},
+        "reviewers": {"bench-runner": ["mia", "nina"]},
+        "back": [["issue-router", "bench-runner"], ["issue-router", "log-triage"]],
+        "parallel": [["log-triage", "build-notifier"], ["bench-runner", "log-triage"]],
+    }
+    assert [ok for _, ok in llm_check.judge(Draft(steps=list(steps.values())), e)] == [
+        True,
+        True,
+        False,
+        True,
+        False,
+        True,
+        False,
+    ]
