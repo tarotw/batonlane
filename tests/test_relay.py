@@ -283,7 +283,13 @@ def test_promises_and_reviewers_on_the_page(folder, page_as, model):  # noqa: F8
     page.get_by_role("button", name="New workflow").click()
     expect(page.locator(".bubble")).to_have_count(1)
     change = {"op": "step", "key": "a", "title": "Plan", "outputs": ["plan.md"], "review_after": True}
-    model.answers = [{"message": "ok?", "changes": [{**change, "reviewer": "@other"}]}]
+    model.answers = [
+        {
+            "message": "ok?",
+            "options": [{"label": "Yes", "suggested": True}],
+            "changes": [{**change, "reviewer": "@other"}],
+        }
+    ]
     page.locator("#answer").fill("I plan")
     page.locator("#answer").press("Enter")
     card = page.locator(".card")

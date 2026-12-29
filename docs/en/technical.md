@@ -230,10 +230,10 @@ The server also publishes an interactive description at `/docs`.
 | `GET /people?q=` | work | Colleagues by account or name |
 | `GET /skills`, `GET /skills/{name}`, `GET /skills/{name}/files` | any | The catalog with gaps and problems; one skill; its folder as tar.gz |
 | `POST /skills`, `DELETE /skills/{name}` | work | `body`: a SKILL.md |
-| `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old |
+| `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old. `proposed` holds what the model understood and the person has yet to confirm, by adding the topic to `settled` |
 | `POST /consults`, `GET /consults/{id}?wait=` | work, own | `text`, `ticket`: a question to the server's agent; the answer, waiting up to 25 seconds |
 | `POST /tickets/{id}/check` | holder | `lease`, `handoff`: have it read before `done`. The answer comes from `/consults/{id}`; no `id` means nothing to wait for |
-| `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish |
+| `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish, which answers 422 while something is `open` |
 
 Without a login: `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
 

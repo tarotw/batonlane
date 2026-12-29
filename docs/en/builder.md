@@ -20,7 +20,9 @@ anyone can start and hand over in their own agent.
    the page. No token is copied. Your agent may work under your name, but it can never approve.
 3. **Workflows → New workflow**: answer the questions. The steps appear next to the conversation, and everything there
    can also be changed by hand. The list *still open* shows what Batonlane will ask about.
-4. **Publish**, then **Start**. Say the sentence that the page shows to your agent, for example "Use Batonlane to take T-12".
+   Every question comes with a suggested answer and the reason: click it, or write your own. For approvals, the way back
+   when something fails, and confidential data, the page then asks whether Batonlane understood you correctly.
+4. Once everything is decided, **Publish**, then **Start**. Say the sentence that the page shows to your agent, for example "Use Batonlane to take T-12".
 5. When a step is finished, the next person sees it under *Needs you → Your steps*, with the sentence for their own agent.
 
 For every step, a workflow now records:
@@ -220,7 +222,7 @@ sequenceDiagram
     M->>A: read a skill, search skills, read workflows, open a guide
     A-->>M: the text
   end
-  M-->>A: a question, options, and small changes
+  M-->>A: a question, a suggested answer, and small changes
   A->>A: check every change against the catalog and the graph
   alt a change does not fit
     A->>M: what is wrong, once
@@ -232,6 +234,12 @@ sequenceDiagram
   takes a step, or declare a half-finished workflow complete.
 - **Every new workflow is asked about confidential data:** which steps handle it, and where it may be stored. If none do, one
   click settles it.
+- **Every question has a suggested answer.** A model that leaves it out is asked for it once. Only the opening question, and
+  the list of steps in the fixed questions, have none, because only the person knows.
+- **Approvals, rework and confidential data are settled by the person, not the model.** The model writes down what it
+  understood, and the person confirms it. If the model later changes an approval or adds a step, they confirm again.
+- **Nothing can be published while something is open.** That holds without a model too: the fixed questions, or the page
+  itself, can decide everything.
 - **The agent can only read.** It has no shell, no files and no network, and never runs a skill. People run the skills in
   their own agent. The page shows what it is reading, and afterwards what it looked at.
 - **The model never writes the workflow.** It proposes changes. One that names a skill that does not exist, or makes a

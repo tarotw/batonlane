@@ -56,7 +56,7 @@ def interview(
     """
     ask = ask or (lambda iv: grill.ask_model(iv, chat))
     lang = scenario.get("lang", "en")
-    draft, settled = Draft(), set()
+    draft, settled, proposed = Draft(), set(), {}
     messages = [
         {"who": "batonlane", "text": grill.SAY[lang]["goal"]},
         {"who": "person", "text": scenario["opening"]},
@@ -67,19 +67,25 @@ def interview(
     show("Batonlane", messages[0]["text"])
     show("PERSON", messages[1]["text"])
     numbers = {"turns": 0, "repairs": 0, "slowest": 0.0, "looked": 0, "finished": False}
+    numbers |= {"asked": 0, "suggested": 0}
     while numbers["turns"] < limit:
         began = time.monotonic()
-        turn = ask(grill.Interview(draft, scenario["skills"], settled, messages, lang))
+        turn = ask(grill.Interview(draft, scenario["skills"], settled, messages, lang, proposed))
         numbers["slowest"] = max(numbers["slowest"], time.monotonic() - began)
         numbers["turns"] += 1
         numbers["repairs"] += turn.repairs
-        draft, settled = grill.apply(draft, settled, turn.reply.changes, scenario["skills"])
+        draft, settled, proposed = grill.advance(draft, settled, proposed, turn, scenario["skills"])
+        for topic, summary in proposed.items():  # the employee presses the button at once
+            show("CONFIRMED", f"{topic}: {summary}")
+        settled, proposed = settled | proposed.keys(), {}
         numbers["looked"] += len(turn.read)
         messages.append({"who": "batonlane", "text": turn.reply.message, "read": turn.read})
         show("Batonlane", turn.reply.message)
         if not grill.open_points(draft, settled):
             numbers["finished"] = True
             break
+        numbers["asked"] += 1
+        numbers["suggested"] += any(o.suggested for o in turn.reply.options)
         talk = [{"role": "system", "content": persona}]
         talk += [
             {"role": "user" if m["who"] == "batonlane" else "assistant", "content": m["text"]}
@@ -159,6 +165,7 @@ def main() -> int:
                 print(
                     f"  {n['turns']} questions, {n['repairs']} answers had to be corrected, {n['looked']} things looked up, slowest {n['slowest']:.1f} s"
                 )
+                print(f"  {n['suggested']} of {n['asked']} questions came with a suggested answer")
                 if args.show:
                     print(dump(draft))
             except (llm.ModelError, Invalid) as e:

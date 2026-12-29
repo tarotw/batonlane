@@ -1,10 +1,12 @@
 """The interview that turns how someone works into a workflow.
 
-Three things keep it predictable, whichever model is behind it:
+Four things keep it predictable, whichever model is behind it:
 
 * Batonlane, not the model, works out what is still open (`open_points`). The model only decides how to ask.
 * The model never writes the workflow. It proposes small changes, and `apply` checks each one against
   the real skills and the graph. An answer that does not fit goes back to the model once, with the reason.
+* A topic that no field can show, such as confidential data, is settled by the person. The model says what it
+  understood (`claims`), and the page asks the person whether that is right.
 * Everything here is a plain function of its arguments: no database and no clock. So a test, or
   `python -m batonlane_server.llm_check`, can run a whole interview without a server.
 
@@ -16,13 +18,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from . import catalog, config, llm
 from .errors import Invalid
 from .workflow import ANYONE, OTHER, SLUG, STARTER, Draft, Step, problems
 
-TOPICS = ("gates", "rework", "confidential")  # asked about once for the whole workflow, then settled
+TOPICS = ("gates", "rework", "confidential")  # about the whole workflow. Only the person settles them
 
 
 @dataclass
@@ -31,16 +33,18 @@ class Interview:
 
     draft: Draft
     skills: list[dict]
-    settled: set[str] = field(default_factory=set)
+    settled: set[str] = field(default_factory=set)  # topics the person has confirmed
     messages: list[dict] = field(
         default_factory=list
     )  # {"who": "person"|"batonlane", "text", "options", "asked"}
     lang: str = "en"
+    proposed: dict[str, str] = field(default_factory=dict)  # topic: summary to be confirmed
 
 
 class Option(BaseModel):
     label: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=300)
+    suggested: bool = False  # the answer Batonlane would give
 
 
 class Change(BaseModel):
@@ -63,12 +67,22 @@ class Change(BaseModel):
     review_after: bool | None = None
     reviewer: str | None = None
     topic: Literal["gates", "rework", "confidential"] | None = None
+    summary: str | None = Field(default=None, max_length=1000)
 
 
 class Reply(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     options: list[Option] = Field(default=[], max_length=6)
     changes: list[Change] = Field(default=[], max_length=100)
+
+    @model_validator(mode="after")
+    def _one_suggestion(self):
+        """The suggested answer comes first, and there is only one."""
+        first = next((o for o in self.options if o.suggested), None)
+        if first:
+            rest = [o.model_copy(update={"suggested": False}) for o in self.options if o is not first]
+            self.options = [first, *rest]
+        return self
 
 
 # --- what is still open ---------------------------------------------------------------------------
@@ -116,12 +130,10 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40].strip("-")
 
 
-def apply(
-    draft: Draft, settled: set[str], changes: list[Change], skills: list[dict]
-) -> tuple[Draft, set[str]]:
+def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
     """The draft with the changes made, or Invalid with everything that is wrong with them."""
     data = draft.model_dump()
-    steps, settled, wrong = {s["key"]: s for s in data["steps"]}, set(settled), []
+    steps, wrong = {s["key"]: s for s in data["steps"]}, []
     known = {s["name"] for s in skills}
     for c in changes:
         if c.op == "workflow":
@@ -130,9 +142,7 @@ def apply(
             if c.description is not None:
                 data["description"] = c.description.strip()
         elif c.op == "settle":
-            if c.topic:
-                settled.add(c.topic)
-            else:
+            if not c.topic:
                 wrong.append(f"settle needs a topic: {', '.join(TOPICS)}")
         elif c.op == "remove":
             if c.key not in steps:
@@ -149,9 +159,45 @@ def apply(
     if wrong:
         raise Invalid("; ".join(wrong))
     try:
-        return Draft.model_validate(data), settled
+        return Draft.model_validate(data)
     except ValidationError as e:
         raise Invalid(problems(e)) from None
+
+
+def outdated(before: Draft, after: Draft) -> set[str]:
+    """Topics whose confirmation no longer counts, because the person confirmed a different workflow."""
+    if {s.key for s in after.steps} - {s.key for s in before.steps}:
+        return set(TOPICS)  # nobody has said anything about the new step
+    old = {s.key: (s.gate, s.reviewer) for s in before.steps}
+    return {"gates"} if any(old[s.key] != (s.gate, s.reviewer) for s in after.steps) else set()
+
+
+def claims(changes: list[Change]) -> dict[str, str]:
+    """The topics that these changes call settled, each with what was understood."""
+    return {c.topic: (c.summary or "").strip() for c in changes if c.op == "settle" and c.topic}
+
+
+def advance(
+    draft: Draft, settled: set[str], proposed: dict[str, str], turn: "Turn", skills: list[dict]
+) -> tuple[Draft, set[str], dict[str, str]]:
+    """The interview after one turn: the draft, the settled topics, and those that wait for the person.
+
+    What the person answered to a fixed question is settled. What a model says is settled only waits.
+    """
+    new = apply(draft, turn.reply.changes, skills)
+    old, said = outdated(draft, new), claims(turn.reply.changes)
+    settled = settled - old
+    proposed = {k: v for k, v in proposed.items() if k not in old}
+    if turn.answered:
+        settled |= said.keys()
+    else:
+        proposed |= said
+    return new, settled, {k: v for k, v in proposed.items() if k not in settled}
+
+
+def to_ask(draft: Draft, settled: set[str], proposed: dict[str, str]) -> list[dict]:
+    """The open points that are left to ask about. The others only wait for the person's confirmation."""
+    return [p for p in open_points(draft, settled) if p["kind"] not in proposed]
 
 
 def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: list[str]) -> None:
@@ -231,16 +277,25 @@ How to interview:
 - Match every step to a skill from SKILLS by what its description says. Say which skill you chose, so that the person
   can object. Never invent a skill name. If nothing fits, ask whether a person does it by hand, and put what is
   missing in "gap".
-- Offer 2 to 4 options when the likely answers are few. An option is an answer the person could give, word for word.
+- With EVERY question, offer the answer you would recommend: an option with "suggested": true, and the reason in its
+  "note". Word the question so that this answer fits it. An option is an answer the person could give, word for word.
+- Base the recommendation on what the person said, the skills and the workflow. If only the person can know the answer,
+  such as an account name, a file or a place, never make one up. Recommend a way to go on, such as "Whoever is free".
+  About approvals and confidential data, recommend the careful answer when you cannot tell.
+- Add 1 to 3 other options when the likely answers are few.
 - Do not repeat the workflow back. The person sees it next to this conversation, and may have edited it there.
-- When OPEN POINTS is empty, say in one or two sentences what the workflow does and that it can be published.
+- You cannot settle a topic yourself. "settle" shows the person your "summary" on the page, with a button to confirm it.
+  Until they do, the topic is under WAITING FOR CONFIRMATION. Do not ask about it again. If they say that it is wrong,
+  correct the workflow and settle it again.
+- When OPEN POINTS is empty, say in one or two sentences what the workflow does. If something still waits for
+  confirmation, ask them to confirm it with the button. Otherwise say that it can be published.
 - Write in {language}. Write like a helpful colleague: short sentences, no jargon.
 """
 
 ANSWER_JSON = """
 Answer with one JSON object and nothing else:
 {{"message": "what you say, ending with your one question",
- "options": [{{"label": "an answer", "note": "optional, why"}}],
+ "options": [{{"label": "the answer you recommend", "note": "why", "suggested": true}}, {{"label": "another answer"}}],
  "changes": [ ... ]}}
 """
 
@@ -253,7 +308,7 @@ Each change is one of these. Leave out the fields that stay the same.
   "deliver": "what the next step must find: files, links, numbers, decisions",
   "outputs": ["report.md"], "approve_before": true, "review_after": true, "reviewer": "{other}" or an account name}}
 {{"op": "remove", "key": "..."}}
-{{"op": "settle", "topic": "gates" or "rework" or "confidential"}}
+{{"op": "settle", "topic": "gates" or "rework" or "confidential", "summary": "what was agreed, in one or two sentences"}}
 
 About the fields:
 - A new step without "needs" comes after the last one. Use "needs": [] or the same needs twice for parallel steps.
@@ -266,6 +321,7 @@ About the fields:
 - gates: "approve_before" is for a step that touches equipment, money or other people. "review_after" is for a result
   that must be checked. Settle "gates" once the person has said which steps need them, or that none do.
 - rework: settle it once you know what usually goes wrong and wrote it in the instructions, or nothing does.
+- "summary" is for the person, in their language. Name the steps by their titles. It must say the same as the workflow.
 - confidential: settle it once you know which steps handle confidential data, and wrote in their instructions where
   the data may be stored, or once the person said that none do.
 
@@ -315,8 +371,9 @@ def situation(iv: Interview) -> str:
         skills += f"\n({len(iv.skills) - len(shown)} more are not shown, because they look unrelated so far)"
     points = "\n".join(
         f"- {p['kind']}" + (f", step '{p['step']}'" if p["step"] else "") + f": {KINDS[p['kind']]}"
-        for p in open_points(iv.draft, iv.settled)
+        for p in to_ask(iv.draft, iv.settled, iv.proposed)
     )
+    unconfirmed = "\n".join(f"- {k}: {v}" for k, v in iv.proposed.items() if k not in iv.settled)
     talk = "\n".join(
         f"{'PERSON' if m['who'] == 'person' else 'YOU'}"
         + (f" (after reading {', '.join(m['read'])})" if m.get("read") else "")
@@ -327,7 +384,8 @@ def situation(iv: Interview) -> str:
     state = json.dumps(iv.draft.model_dump(exclude_defaults=True), ensure_ascii=False, indent=1)
     return (
         f"SKILLS\n{skills or '(the catalog is empty)'}\n\nWORKFLOW SO FAR\n{state}\n\n"
-        f"OPEN POINTS\n{points or '(none)'}\n\nCONVERSATION\n{talk}"
+        f"OPEN POINTS\n{points or '(none)'}\n\n"
+        f"WAITING FOR CONFIRMATION\n{unconfirmed or '(none)'}\n\nCONVERSATION\n{talk}"
     )
 
 
@@ -361,6 +419,23 @@ class Turn:
     asked: str = ""  # which open point a guided question is about
     repairs: int = 0
     read: list[str] = field(default_factory=list)  # what the model looked up before it answered
+    answered: bool = False  # the changes are the person's own answers, not what a model made of them
+
+
+def review(iv: Interview, reply: Reply, insist: bool) -> None:
+    """Whether a model's reply can be used. Invalid says what is wrong with it.
+
+    `insist` also refuses a question without a suggested answer. That is worth asking for once, but a model that
+    still leaves it out has asked a usable question, so the interview goes on.
+    """
+    draft, settled, proposed = advance(iv.draft, iv.settled, iv.proposed, Turn(reply), iv.skills)
+    if empty := [k for k, v in claims(reply.changes).items() if not v]:
+        raise Invalid(f"settle needs a summary that the person can confirm: {', '.join(empty)}")
+    if insist and to_ask(draft, settled, proposed) and not any(o.suggested for o in reply.options):
+        raise Invalid(
+            'the question has no suggested answer. Add the option you would recommend, with "suggested": true '
+            'and the reason in "note"'
+        )
 
 
 def ask_model(iv: Interview, chat=llm.chat) -> Turn:
@@ -370,7 +445,7 @@ def ask_model(iv: Interview, chat=llm.chat) -> Turn:
         text = chat(messages, Reply.model_json_schema())
         try:
             reply = read(text)
-            apply(iv.draft, iv.settled, reply.changes, iv.skills)
+            review(iv, reply, insist=attempt == 0)
             return Turn(reply, repairs=attempt)
         except Invalid as e:
             wrong = str(e)
@@ -393,53 +468,61 @@ SAY = {
         "goal": "What do you want to get done, and what starts it? One or two sentences are enough.",
         "steps": "Which steps do you go through, in order? Write one per line, in your own words.",
         "match": "I found a skill for these steps:\n{found}\nUse them?",
-        "match_yes": "Use them all", "match_no": "No, ask me one by one",
+        "match_yes": "Use them all", "match_why": "Their descriptions fit these steps", "match_no": "No, ask me one by one",
         "how": "Step {n}, “{title}”: how is it done?",
         "self": "The agent does it, no special skill", "hand": "Someone does it by hand",
+        "hand_why": "No skill in the catalog fits this step",
         "gap": "It needs a skill that does not exist yet",
         "gap_text": "What should that skill do? I will list it as missing, so that someone can write it. Until then the step is done by hand.",
         "how_again": "I know no skill called “{text}”. Pick one of these, or say it differently.",
         "who": "Who takes each step?\n{steps}\nIf some belong to a colleague, write the number and the account, for example “3 alice”.",
         "who_me": "Whoever starts it does everything", "who_any": "Anyone who is free",
+        "who_why": "Nothing has to wait for someone else",
         "deliver": "Someone else goes on after step {n}, “{title}”. What do they need to find? For example a file, a link or a number.",
-        "deliver_short": "A short summary is enough",
+        "deliver_short": "A short summary, with links to the files", "deliver_why": "Then the next person can start without asking",
         "gates": "Where must a person look before it goes on?\n{steps}\nWrite “before 3” to approve before step 3 starts, “after 2” to review the result of step 2.",
-        "gates_none": "Nowhere",
+        "gates_none": "Nowhere", "gates_do": "after {last}", "gates_why": "Someone sees the result before it counts as finished",
         "rework": "Which step goes wrong most often, and which step do you then go back to? For example “4 back to 2”, and what goes wrong.",
-        "rework_none": "Nothing goes back",
+        "rework_none": "Nothing goes back", "rework_do": "{last} back to {before}, if the result is not right", "rework_why": "The step before is the most likely cause",
         "confidential": "Which steps handle confidential data, and where may it be stored?\n{steps}",
         "confidential_none": "None of them",
-        "rework_do": "If this goes wrong ({text}), use rework to go back to “{title}”.",
+        "confidential_do": "Treat everything as confidential, and store it only inside the company", "confidential_why": "The careful choice if you are not sure",
+        "rework_text": "If this goes wrong ({text}), use rework to go back to “{title}”.",
         "name": "Last one: give it a short name in English, for example nightly-regression.",
+        "name_why": "After the first skill it uses",
         "change": "What should be different? You can also change it directly on the page.",
         "heard": "Colleagues who ran it suggested:",
         "edit": "Without a language model I only know my fixed questions. Please make this change on the page itself.",
         "unclear": "I could not read that. ",
-        "done": "The workflow is complete. Check it on the right, then publish it.",
+        "done": "The workflow is complete. Check it next to this conversation, then publish it.",
         "note": "Watch out: {text}",
     },
     "zh": {
         "goal": "你想完成什麼工作？是什麼事情讓它開始的？一兩句話就好。",
         "steps": "你實際上會依序做哪些步驟？一行寫一個，用你平常的說法就好。",
         "match": "這些步驟我找到可以用的 skill：\n{found}\n要直接採用嗎？",
-        "match_yes": "全部採用", "match_no": "不要，逐一問我",
+        "match_yes": "全部採用", "match_why": "說明和這些步驟相符", "match_no": "不要，逐一問我",
         "how": "第 {n} 步「{title}」要怎麼做？",
         "self": "agent 自己做，不需要特別的 skill", "hand": "由人動手做",
+        "hand_why": "目錄裡沒有適合這一步的 skill",
         "gap": "需要 skill，但目前還沒有",
         "gap_text": "那個 skill 應該要能做什麼？我會把它列為缺口，讓能寫的人看到。在那之前這一步先由人來做。",
         "how_again": "我找不到叫「{text}」的 skill。請從下面選一個，或換個說法。",
         "who": "每一步由誰來做？\n{steps}\n如果有些是同事負責，請寫步驟號碼和帳號，例如「3 alice」。",
         "who_me": "全部由啟動的人做", "who_any": "誰有空誰做",
+        "who_why": "不用等別人",
         "deliver": "第 {n} 步「{title}」做完會換人接手。接手的人需要看到什麼？例如檔案、連結或數字。",
-        "deliver_short": "簡短摘要就夠了",
+        "deliver_short": "簡短摘要，加上檔案連結", "deliver_why": "接手的人不用再回頭問",
         "gates": "哪些地方要先給人看過才能繼續？\n{steps}\n「3 前」表示第 3 步開始前要核准，「2 後」表示第 2 步的結果要審查。",
-        "gates_none": "都不用",
+        "gates_none": "都不用", "gates_do": "{last} 後", "gates_why": "結果有人看過才算完成",
         "rework": "最常出錯的是哪一步？出錯時會退回哪一步？例如「4 退回 2」，並說明是什麼狀況。",
-        "rework_none": "不會退回",
+        "rework_none": "不會退回", "rework_do": "{last} 退回 {before}，結果不對的時候", "rework_why": "最可能出錯的是前一步",
         "confidential": "哪些步驟會碰到機密資料？可以存在哪裡？\n{steps}",
         "confidential_none": "都不會",
-        "rework_do": "如果出錯（{text}），用 rework 退回「{title}」。",
+        "confidential_do": "全部當作機密，只存在公司內部", "confidential_why": "不確定時比較保險",
+        "rework_text": "如果出錯（{text}），用 rework 退回「{title}」。",
         "name": "最後，幫它取一個簡短的英文名稱，例如 nightly-regression。",
+        "name_why": "取自用到的第一個 skill",
         "change": "想改哪裡？也可以直接在頁面上修改。",
         "heard": "執行過的同事有這些建議：",
         "edit": "目前沒有接上語言模型，我只會問固定的問題。這個修改請直接在頁面上進行。",
@@ -459,17 +542,19 @@ def guided(iv: Interview) -> Turn:
     text = iv.messages[-1]["text"].strip() if iv.messages and iv.messages[-1]["who"] == "person" else ""
     say = SAY[iv.lang]
     changes, again = _understand(iv, asked, text, say) if text else ([], None)
+    draft, settled = iv.draft, iv.settled
     try:
-        draft, settled = apply(iv.draft, iv.settled, changes, iv.skills)
+        answer = Turn(Reply(message="-", changes=changes), answered=True)
+        draft, settled, _ = advance(draft, settled, iv.proposed, answer, iv.skills)
     except Invalid:
-        changes, draft, settled = [], iv.draft, iv.settled
+        changes = []
         again = again or Turn(Reply(message=say["unclear"]), asked)
     if again and again.reply.message == say["unclear"]:
         next_ = _question(iv, draft, settled, say, asked)
         next_.reply.message = say["unclear"] + next_.reply.message
     else:
         next_ = again or _question(iv, draft, settled, say, asked)
-    next_.reply.changes = changes
+    next_.reply.changes, next_.answered = changes, True
     return next_
 
 
@@ -550,7 +635,7 @@ def _understand(iv: Interview, asked: str, text: str, say: dict) -> tuple[list[C
             return [settle], None
         pair = re.search(r"(\d+)\D+?(\d+)", text)
         if pair and pair[1] in at and pair[2] in at and pair[1] != pair[2]:
-            s, extra = at[pair[1]], say["rework_do"].format(text=text, title=at[pair[2]].title)
+            s, extra = at[pair[1]], say["rework_text"].format(text=text, title=at[pair[2]].title)
         else:
             s, extra = draft.steps[-1], say["note"].format(text=text)
         return [Change(op="step", key=s.key, instructions=f"{s.instructions}\n{extra}".strip()), settle], None
@@ -592,22 +677,39 @@ def _question(iv: Interview, draft: Draft, settled: set[str], say: dict, asked: 
     kind, key = points[0]["kind"], points[0]["step"]
     n, step = next(((i, s) for i, s in enumerate(draft.steps, 1) if s.key == key), (0, None))
     options: list[Option] = []
+
+    def suggest(label: str, why: str = "") -> Option:
+        return Option(label=label, note=why, suggested=True)
+
     if kind == "how":
         found = _found(draft, iv.skills)
         if found and not any(m.get("asked") == "match" for m in iv.messages):
             title = {s.key: s.title for s in draft.steps}
             text = "\n".join(f"• {title[k]} → {s['name']}" for k, s in found.items())
-            options = [Option(label=say["match_yes"]), Option(label=say["match_no"])]
+            options = [suggest(say["match_yes"], say["match_why"]), Option(label=say["match_no"])]
             return Turn(Reply(message=say["match"].format(found=text), options=options), "match")
         near = catalog.match(f"{step.title} {step.instructions}", iv.skills)[:3]
         options = [Option(label=s["name"], note=_clip(s["description"], 120)) for s in near]
-        options += [Option(label=say[x]) for x in ("self", "hand", "gap")]
+        if near:
+            options[0].suggested = True
+        options += [Option(label=say["self"])]
+        options += [Option(label=say["hand"]) if near else suggest(say["hand"], say["hand_why"])]
+        options += [Option(label=say["gap"])]
     elif kind == "who":
-        options = [Option(label=say["who_me"]), Option(label=say["who_any"])]
+        options = [suggest(say["who_me"], say["who_why"]), Option(label=say["who_any"])]
     elif kind == "deliver":
-        options = [Option(label=say["deliver_short"])]
+        options = [suggest(say["deliver_short"], say["deliver_why"])]
     elif kind in TOPICS:
         options = [Option(label=say[kind + "_none"])]
+        last = draft.steps[-1]
+        before = next((i for i, s in enumerate(draft.steps, 1) if s.key in last.needs), 0)
+        if kind != "rework" or before:  # without a step before it, there is none to go back to
+            label = say[kind + "_do"].format(last=len(draft.steps), before=before)
+            options.insert(0, suggest(label, say[kind + "_why"]))
+    elif kind == "name":
+        used = next((s.skill for s in draft.steps if s.skill), None)
+        if used and slug(used):
+            options = [suggest(slug(used + "-flow"), say["name_why"])]
     message = say[kind].format(n=n, title=step and step.title, steps=_numbers(draft))
     return Turn(
         Reply(message=message, options=options), f"{kind}:{key}" if kind in ("how", "deliver") else kind

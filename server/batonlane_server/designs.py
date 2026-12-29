@@ -65,12 +65,15 @@ def _row(c, actor: Actor, design_id: str, lock: bool = False) -> dict:
 
 def _show(row: dict) -> dict:
     draft = Draft.model_validate(row["draft"])
+    left = grill.open_points(draft, set(row["settled"]))
+    topics = {p["kind"] for p in left}
     keep = ("id", "base", "lang", "mode", "messages", "rev", "thinking", "doing", "updated_at")
     return {
         **{k: row[k] for k in keep},
         "draft": draft.model_dump(),
-        "open": grill.open_points(draft, set(row["settled"])),
+        "open": left,
         "settled": row["settled"],
+        "proposed": {k: v for k, v in row["proposed"].items() if k in topics},  # for the person to confirm
         "model": llm.configured(),
         # A turn that was cut off, for example by a restart, can be asked for again.
         "stuck": not row["thinking"] and bool(row["messages"]) and row["messages"][-1]["who"] == "person",
@@ -199,7 +202,7 @@ def _think(row: dict) -> None:
         if not started:  # it waited too long, and the page already offers to try again
             return
     skills, draft = catalog.skills(), Draft.model_validate(row["draft"])
-    iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"])
+    iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"], row["proposed"])
     turn = None
     try:
         turn = (
@@ -224,21 +227,27 @@ def _think(row: dict) -> None:
         ).fetchone()
         if not now:
             return
-        draft, settled = Draft.model_validate(now["draft"]), set(now["settled"])
+        draft, settled, proposed = Draft.model_validate(now["draft"]), set(now["settled"]), now["proposed"]
         if turn:
             try:
-                draft, settled = grill.apply(draft, settled, turn.reply.changes, skills)
+                draft, settled, proposed = grill.advance(draft, settled, proposed, turn, skills)
             except Invalid as e:  # the person edited the page meanwhile, and the changes no longer fit
                 said = {"who": "batonlane", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
         c.execute(
-            """UPDATE designs SET draft=%s, settled=%s, messages=%s, rev=rev+1, busy_until=NULL, doing=NULL, updated_at=now()
+            """UPDATE designs SET draft=%s, settled=%s, proposed=%s, messages=%s, rev=rev+1, busy_until=NULL, doing=NULL, updated_at=now()
                WHERE id=%s""",
-            (Jsonb(draft.model_dump()), sorted(settled), Jsonb([*now["messages"], said]), row["id"]),
+            (
+                Jsonb(draft.model_dump()),
+                sorted(settled),
+                Jsonb(proposed),
+                Jsonb([*now["messages"], said]),
+                row["id"],
+            ),
         )
 
 
 def publish(actor: Actor, design_id: str) -> dict:
-    """Make it a workflow that cases can use. Open points do not stop anyone; the page points them out."""
+    """Make it a workflow that cases can use, once nothing is open. All of it can be decided without a model."""
     actor.need("work")
     with db.tx() as c:
         row = _row(c, actor, design_id)
@@ -247,6 +256,11 @@ def publish(actor: Actor, design_id: str) -> dict:
         draft = Draft.model_validate(row["draft"])
         if not draft.name or not draft.steps:
             raise Invalid("a workflow needs a name and at least one step")
+        if left := grill.open_points(draft, set(row["settled"])):
+            raise Invalid(
+                "still open: "
+                + ", ".join(p["kind"] + (f" of step '{p['step']}'" if p["step"] else "") for p in left)
+            )
         owner = workflow_owner(c, draft.name)
     if owner and row["base"] != draft.name:
         raise Conflict(f"there is already a workflow '{draft.name}', by {owner}. Choose another name")
