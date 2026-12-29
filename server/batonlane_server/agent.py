@@ -12,7 +12,6 @@ import os
 import ssl
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,7 +25,7 @@ from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry, Tool, ToolOutput, UsageLimits, capture_run_messages
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import ToolCallPart
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.workspaces import LocalWorkspaceBackend
@@ -38,13 +37,13 @@ from .errors import Invalid
 log = logging.getLogger("batonlane")
 FORGET_SECONDS = 600
 MAX_TEXT = 12_000  # characters of one text that a tool gives to the model
-pool = ThreadPoolExecutor(config.LLM_CONCURRENCY, thread_name_prefix="model")  # everyone's turns share it
 # What any OpenAI-compatible server understands. Chat templates of open models often refuse a system message that
 # is not the one at the start, and some servers refuse `strict`.
 PLAIN = OpenAIModelProfile(
     openai_chat_supports_multiple_system_messages=False,
     supports_inline_system_prompts=False,
     openai_supports_strict_tool_definition=False,
+    openai_chat_function_tools_require_reasoning_off=False,  # `responses` decides that
 )
 _no_tools_until = 0.0  # a model without tools is not asked again for a while
 
@@ -67,6 +66,35 @@ class Result:
 
 def usable() -> bool:
     return llm.configured() and config.LLM_TOOLS != "off" and time.monotonic() >= _no_tools_until
+
+
+def responses() -> bool:
+    """Whether to use the Responses API, which OpenAI's own reasoning models need for tools."""
+    if config.LLM_API != "auto":
+        return config.LLM_API == "responses"
+    known = OpenAIProvider.model_profile(config.LLM_MODEL) or {}
+    return bool(known.get("openai_chat_function_tools_require_reasoning_off"))
+
+
+def _extra() -> dict:
+    """BATONLANE_LLM_EXTRA for this call. It is written for chat completions, and the other API has other names."""
+    extra = dict(config.LLM_EXTRA)
+    if not responses():
+        return {"extra_body": extra}
+    own = {"max_completion_tokens": "max_output_tokens", "max_tokens": "max_output_tokens"}
+    settings = {"openai_reasoning_effort": e} if (e := extra.pop("reasoning_effort", None)) else {}
+    return {**settings, "extra_body": {own.get(k, k): v for k, v in extra.items()}}
+
+
+def _model(client: AsyncOpenAI):
+    provider = OpenAIProvider(openai_client=client)
+    if responses():
+        # Nothing stays with the model's provider: a run sends all it needs with every call.
+        # Its thoughts are among that, encrypted. A gateway's own name for a model does not say that it has any.
+        profile = OpenAIModelProfile(openai_supports_encrypted_reasoning_content=True)
+        settings = {"openai_store": False}
+        return OpenAIResponsesModel(config.LLM_MODEL, provider=provider, profile=profile, settings=settings)
+    return OpenAIChatModel(config.LLM_MODEL, provider=provider, profile=PLAIN)
 
 
 def guides(kind: str) -> list[Path]:
@@ -144,12 +172,12 @@ async def _run(instructions, prompt, answer, tools, guides, check) -> Result:
             duplicate_names="keep_first",
         )
         agent = Agent(
-            OpenAIChatModel(config.LLM_MODEL, provider=OpenAIProvider(openai_client=client), profile=PLAIN),
+            _model(client),
             instructions=instructions,
             output_type=ToolOutput(answer, name="reply", description="Your answer. This ends your turn."),
             tools=[Tool(t) for t in tools],
             capabilities=[shelf] if guides else [],
-            model_settings={"extra_body": config.LLM_EXTRA},
+            model_settings=_extra(),
             retries=1,
         )
         agent.output_validator(accept)

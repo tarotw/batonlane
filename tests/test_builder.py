@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from batonlane_server import catalog, config, designs, grill
+from batonlane_server import catalog, config, grill
 
 
 def skill_md(name, description="Does things", extra=""):
@@ -256,19 +256,6 @@ def test_when_the_model_fails(folder, user, model, monkeypatch):
     finished(w, did)
     d = w("POST", f"/designs/{did}/again", {"mode": "guided"})
     assert d["mode"] == "guided" and not d["thinking"] and not d["messages"][-1].get("error")
-
-
-def test_a_turn_that_was_cut_off_can_be_repeated(folder, user, model, monkeypatch):
-    w = user()
-    did = w("POST", "/designs", {}, 201)["id"]
-    monkeypatch.setattr(designs.pool, "submit", lambda *_: None)  # the server stops right here
-    w("POST", f"/designs/{did}/say", {"text": "hi"})
-    from batonlane_server import db
-
-    with db.tx() as c:
-        c.execute("UPDATE designs SET busy_until=now() WHERE id=%s", (did,))
-    assert w("GET", f"/designs/{did}")["stuck"]
-    monkeypatch.undo()
 
 
 TOPICS = list(grill.TOPICS)

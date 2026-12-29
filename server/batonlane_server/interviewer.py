@@ -7,7 +7,7 @@ checks that like any other answer.
 
 from typing import Protocol
 
-from . import agent, catalog, config, grill
+from . import agent, catalog, grill
 from .errors import NotFound
 
 ANSWER = """
@@ -30,11 +30,6 @@ class Library(Protocol):
     def workflows(self) -> list[dict]: ...
     def looking(self, what: str) -> None: ...
     def equipment(self) -> list[dict]: ...
-
-
-def longest() -> float:
-    """The longest one turn may take, in seconds: the agent, and then one answer without tools, corrected once."""
-    return (agent.seconds() if agent.usable() else 0) + 2 * config.LLM_TIMEOUT
 
 
 def ask(iv: grill.Interview, library: Library) -> grill.Turn:

@@ -61,12 +61,19 @@ CATALOG_SECONDS = float(os.environ.get("BATONLANE_CATALOG_SECONDS", "60"))
 # --- the model that interviews people. Without a URL, Batonlane asks a fixed list of questions instead. ---
 LLM_URL = os.environ.get("BATONLANE_LLM_URL", "").rstrip("/")  # an OpenAI-compatible base, ending in /v1
 LLM_MODEL = os.environ.get("BATONLANE_LLM_MODEL", "")
+# Which of OpenAI's two interfaces to use when the model gets tools: chat or responses. OpenAI's own newer models take
+# tools only through the second one. auto: the one that this model needs, going by its name.
+LLM_API = os.environ.get("BATONLANE_LLM_API", "auto").lower()
 LLM_API_KEY = os.environ.get("BATONLANE_LLM_API_KEY", "")
 LLM_HEADERS = json.loads(os.environ.get("BATONLANE_LLM_HEADERS") or "{}")
 LLM_FORMAT = os.environ.get("BATONLANE_LLM_FORMAT", "json_object")  # json_schema, json_object or none
 LLM_EXTRA = json.loads(os.environ.get("BATONLANE_LLM_EXTRA") or "{}")  # added to every request body
 LLM_TIMEOUT = float(os.environ.get("BATONLANE_LLM_TIMEOUT", "120"))
 LLM_CONCURRENCY = int(os.environ.get("BATONLANE_LLM_CONCURRENCY", "16"))
+LLM_PER_PERSON = int(os.environ.get("BATONLANE_LLM_PER_PERSON", "2"))  # for one person, on all servers
+# Another server takes over the work of one that did not say for this long that it is alive.
+ALIVE_SECONDS = float(os.environ.get("BATONLANE_ALIVE_SECONDS", "30"))
+QUEUE_SECONDS = 1.0  # how often a server with a free place looks for work that another one queued
 LLM_MAX_SKILLS = int(os.environ.get("BATONLANE_LLM_MAX_SKILLS", "80"))  # how many skills one prompt describes
 # auto: look things up with tools before asking, if the model can call tools. off: one plain answer per turn.
 LLM_TOOLS = os.environ.get("BATONLANE_LLM_TOOLS", "auto").lower()

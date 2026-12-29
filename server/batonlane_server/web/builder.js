@@ -14,7 +14,7 @@ const BUILDER_ZH = {
   "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
-  "The last answer was interrupted.": "上一次回答中斷了。",
+  "Waiting for a free place, {n} before you…": "排隊中，前面還有 {n} 個…",
   "Short name": "英文短名", "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
   "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
   "{n} things are still open. Decide them, then publish.": "還有 {n} 件事沒決定，決定後才能發布。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審查。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
@@ -155,7 +155,7 @@ function watch() {
     let d;
     try { d = await get("/designs/" + id); } catch (e) { if (!(e instanceof Gone) && here(id)) watch(); return; }
     if (!here(id)) return;
-    if (d.thinking && d.doing !== B.d.doing) { B.d.doing = d.doing; later(drawChat); }
+    if (d.thinking && (d.doing !== B.d.doing || d.ahead !== B.d.ahead)) { Object.assign(B.d, { doing: d.doing, ahead: d.ahead }); later(drawChat); }
     if (!d.thinking && !B.busy) accept(d);
     else if (!d.thinking) B.d.thinking = true;
     watch();
@@ -239,7 +239,7 @@ function drawChat() {
   const log = h("div", { class: "talk", role: "log" },
     d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.text),
       m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
-    d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: d.doing }) : t("Thinking…")));
+    d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: d.doing }) : d.ahead ? t("Waiting for a free place, {n} before you…", { n: d.ahead }) : t("Thinking…")));
   const label = (kind) => t(TOPICS.find(([k]) => k === kind)[1]);
   const wrong = (kind) => { box.value = t("{topic} is not right: ", { topic: label(kind) }) + box.value; box.focus(); };
   document.getElementById("chat").replaceChildren(
@@ -252,7 +252,7 @@ function drawChat() {
       h("b", {}, label(kind)), " ", h("span", { class: "soft small" }, t("Did I understand this correctly?")), text(said),
       h("div", { class: "row" }, h("button", { type: "button", class: "small-button", onclick: () => confirmed(kind, said) }, t("Yes, that is right")),
         d.mode === "llm" && h("button", { type: "button", class: "link small", onclick: () => wrong(kind) }, t("No, change it")))))) : "",
-    idle && (failed || d.stuck) ? h("div", { class: "actions" }, d.stuck && h("span", { class: "soft" }, t("The last answer was interrupted.")), again("Try again", null), d.mode === "llm" && again("Go on without the model", "guided")) : "",
+    idle && failed ? h("div", { class: "actions" }, again("Try again", null), d.mode === "llm" && again("Go on without the model", "guided")) : "",
     idle && d.model && d.mode === "guided" ? h("button", { type: "button", class: "link small", onclick: () => send("/again", { mode: "llm" }) }, t("Use the model again")) : "",
     h("form", { onsubmit: (e) => { e.preventDefault(); submit(); } }, box, h("div", { class: "row" }, h("button", { class: "go", disabled: d.thinking }, t("Send")), h("span", { class: "soft small" }, t("Enter sends, Shift+Enter starts a new line.")))));
   log.scrollTop = log.scrollHeight;

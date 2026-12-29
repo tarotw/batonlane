@@ -1,6 +1,6 @@
 """Workflows that someone is still building: the conversation, the draft next to it, and publishing it.
 
-A model can take minutes, so a turn runs in the background and the page asks for the result. The model's
+A model can take minutes, so a turn waits in the queue (`work`) and the page asks for the result. The model's
 changes are applied to the draft as it is when the answer arrives, so editing meanwhile loses nothing.
 """
 
@@ -11,15 +11,14 @@ import yaml
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import agent, catalog, config, db, grill, interviewer, llm, workflow
+from . import catalog, config, db, grill, interviewer, llm, work, workflow
 from .errors import Conflict, Invalid, NotFound
 from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
 log = logging.getLogger("batonlane")
-pool = agent.pool
 MAX_MESSAGES = 400
-WAIT_SECONDS = 600
+THINKING = "EXISTS (SELECT 1 FROM jobs WHERE kind='interview' AND ref=designs.id) AS thinking"
 
 
 class Library:
@@ -56,10 +55,13 @@ class Library:
 
 
 def _row(c, actor: Actor, design_id: str, lock: bool = False) -> dict:
-    sql = "SELECT *, coalesce(busy_until > now(), false) AS thinking FROM designs WHERE id=%s AND owner=%s"
-    row = c.execute(sql + (" FOR UPDATE" if lock else ""), (design_id, actor.name)).fetchone()
+    if lock:  # first, because a statement that waited for the lock would still show the queue from before
+        c.execute("SELECT 1 FROM designs WHERE id=%s FOR UPDATE", (design_id,))
+    sql = f"SELECT *, {THINKING} FROM designs WHERE id=%s AND owner=%s"
+    row = c.execute(sql, (design_id, actor.name)).fetchone()
     if not row:
         raise NotFound(f"no draft {design_id}")
+    row["ahead"] = work.ahead(c, "interview", design_id) if row["thinking"] else None
     return row
 
 
@@ -74,9 +76,8 @@ def _show(row: dict) -> dict:
         "open": left,
         "settled": row["settled"],
         "proposed": {k: v for k, v in row["proposed"].items() if k in topics},  # for the person to confirm
+        "ahead": row.get("ahead"),  # how many wait in front. None once someone works on it
         "model": llm.configured(),
-        # A turn that was cut off, for example by a restart, can be asked for again.
-        "stuck": not row["thinking"] and bool(row["messages"]) and row["messages"][-1]["who"] == "person",
     }
 
 
@@ -134,7 +135,8 @@ def create(actor: Actor, lang: str, base: str | None) -> dict:
 
 def delete(actor: Actor, design_id: str) -> None:
     with db.tx() as c:
-        _row(c, actor, design_id, lock=True)
+        _row(c, actor, design_id)
+        work.drop(c, "interview", design_id)  # first the job, then the draft, like `_turn`
         c.execute("DELETE FROM designs WHERE id=%s", (design_id,))
 
 
@@ -149,8 +151,8 @@ def edit(actor: Actor, design_id: str, rev: int, draft: dict, settled: list[str]
         if _row(c, actor, design_id, lock=True)["rev"] != rev:
             raise Conflict("the draft changed in the meantime")
         row = c.execute(
-            """UPDATE designs SET draft=%s, settled=%s, rev=rev+1, updated_at=now() WHERE id=%s
-               RETURNING *, coalesce(busy_until > now(), false) AS thinking""",
+            f"""UPDATE designs SET draft=%s, settled=%s, rev=rev+1, updated_at=now() WHERE id=%s
+               RETURNING *, {THINKING}""",
             (Jsonb(new.model_dump()), sorted(set(settled) & set(grill.TOPICS)), design_id),
         ).fetchone()
     return _show(row)
@@ -176,31 +178,40 @@ def say(actor: Actor, design_id: str, text: str | None, mode: str | None = None)
             raise Conflict(
                 "this conversation is too long. Publish the workflow, or go on editing it on the page"
             )
-        # Time to wait for a free thread. `_think` sets the time for the work itself.
-        seconds = WAIT_SECONDS if mode == "llm" else 30
         row = c.execute(
-            """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, doing=NULL, busy_until=now()+make_interval(secs => %s),
-                 updated_at=now() WHERE id=%s RETURNING *, true AS thinking""",
-            (Jsonb(messages), mode, seconds, design_id),
+            """UPDATE designs SET messages=%s, mode=%s, turn=turn+1, doing=NULL, updated_at=now()
+               WHERE id=%s RETURNING *""",
+            (Jsonb(messages), mode, design_id),
         ).fetchone()
+        if mode == "llm":
+            work.add(c, "interview", design_id, actor.name)
     if mode == "guided":
-        _think(row)  # immediate, so the answer to this request already has the next question
-        return get(actor, design_id)
-    pool.submit(_think, row)
-    return _show(row)
+        _turn(row)  # immediate, so the answer to this request already has the next question
+    else:
+        work.wake()
+    return get(actor, design_id)
 
 
-def _think(row: dict) -> None:
+def _think(job: work.Job) -> None:
+    with db.tx() as c:
+        row = c.execute("SELECT * FROM designs WHERE id=%s", (job.ref,)).fetchone()
+    if row:
+        _turn(row, job)
+
+
+def _lost(c, job: work.Job) -> None:
+    said = {"who": "batonlane", "text": "The answer was interrupted several times, so Batonlane stopped trying. The servers' logs may say why.", "options": [], "error": True}  # fmt: skip
+    c.execute(
+        "UPDATE designs SET messages=messages || %s, rev=rev+1, doing=NULL WHERE id=%s",
+        (Jsonb([said]), job.ref),
+    )
+
+
+work.kind("interview", _think, _lost)
+
+
+def _turn(row: dict, job: work.Job | None = None) -> None:
     """One turn, from the state in `row`. The result counts only if no newer turn has begun."""
-    if row["mode"] == "llm":
-        with db.tx() as c:
-            started = c.execute(
-                """UPDATE designs SET busy_until=now()+make_interval(secs => %s)
-                   WHERE id=%s AND turn=%s AND busy_until > now() RETURNING id""",
-                (interviewer.longest() + 30, row["id"], row["turn"]),
-            ).fetchone()
-        if not started:  # it waited too long, and the page already offers to try again
-            return
     skills, draft = catalog.skills(), Draft.model_validate(row["draft"])
     iv = grill.Interview(draft, skills, set(row["settled"]), row["messages"], row["lang"], row["proposed"])
     turn = None
@@ -222,6 +233,8 @@ def _think(row: dict) -> None:
         log.exception("interview %s failed", row["id"])
         said = {"who": "batonlane", "text": "Something went wrong inside Batonlane. The server's log has the details.", "options": [], "error": True}  # fmt: skip
     with db.tx() as c:
+        if job and not work.finish(c, job):
+            return
         now = c.execute(
             "SELECT * FROM designs WHERE id=%s AND turn=%s FOR UPDATE", (row["id"], row["turn"])
         ).fetchone()
@@ -234,7 +247,7 @@ def _think(row: dict) -> None:
             except Invalid as e:  # the person edited the page meanwhile, and the changes no longer fit
                 said = {"who": "batonlane", "text": f"Your own edits and my changes do not fit together: {e}", "options": [], "error": True}  # fmt: skip
         c.execute(
-            """UPDATE designs SET draft=%s, settled=%s, proposed=%s, messages=%s, rev=rev+1, busy_until=NULL, doing=NULL, updated_at=now()
+            """UPDATE designs SET draft=%s, settled=%s, proposed=%s, messages=%s, rev=rev+1, doing=NULL, updated_at=now()
                WHERE id=%s""",
             (
                 Jsonb(draft.model_dump()),

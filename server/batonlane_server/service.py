@@ -1042,5 +1042,5 @@ def metrics() -> str:
         f'batonlane_tickets{{state="{r["state"]}"}} {r["n"]}' for r in rows
     ]
     return "\n".join(
-        lines + ["# TYPE batonlane_oldest_ready_seconds gauge", f"batonlane_oldest_ready_seconds {age}", ""]
+        lines + ["# TYPE batonlane_oldest_ready_seconds gauge", f"batonlane_oldest_ready_seconds {age}"]
     )

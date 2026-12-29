@@ -129,15 +129,22 @@ BATONLANE_LLM_API_KEY='...'
 | `BATONLANE_LLM_HEADERS` | 額外的 header，JSON 格式，給有自訂驗證的 gateway：`{"X-Api-Key": "..."}` |
 | `BATONLANE_LLM_EXTRA` | 加到每個請求裡，例如 `{"temperature": 0.2}` |
 | `BATONLANE_LLM_TOOLS` | `auto`（預設）：模型能呼叫工具時，先查資料再發問。`off`：不使用工具 |
+| `BATONLANE_LLM_API` | 使用工具時走哪個 API。`auto`（預設）：用 `/v1/chat/completions`，遇到只在 `/v1/responses` 支援工具的 OpenAI 模型就改用後者。`responses`：推理模型在公司 gateway 換了名稱時，自己指定。`chat`：一律用前者 |
 | `BATONLANE_LLM_MAX_CALLS` | 每個問題最多呼叫模型幾次，預設 8 |
 | `BATONLANE_LLM_TIMEOUT` | 單次呼叫的秒數上限，預設 120。一整個問題最多可能花五倍時間 |
-| `BATONLANE_LLM_CONCURRENCY` | 每台 server 同時處理幾個人的問題，預設 16，超過的會排隊 |
+| `BATONLANE_LLM_CONCURRENCY` | 每台 server 同時處理幾個人的問題，預設 16，超過的會排隊，佇列由所有 server 共用 |
+| `BATONLANE_LLM_PER_PERSON` | 其中一個人最多佔幾個位置，所有 server 合計，預設 2 |
+| `BATONLANE_ALIVE_SECONDS` | server 當掉後，過幾秒由別台接手沒做完的回答，預設 30 |
 | `BATONLANE_LLM_MAX_SKILLS` | 一次 prompt 介紹幾個 skill，預設 80。超過時挑最相關的 |
 | `SSL_CERT_FILE` | 公司 CA：`/certs/company-ca.pem` |
 
 **模型最好支援 tool calling。** 這樣它會先讀 skill 和現有的工作流，再決定要問什麼。只有 OpenAI 相容的網址不代表支援，
 例如 vLLM 要開 `--enable-auto-tool-choice` 和 `--tool-call-parser`。工具不能用時，Batonlane 會自己發現，改成不用工具發問，
 十分鐘後再試一次。
+
+**OpenAI 自家的推理模型，例如 `gpt-6.2-sol`，** 只有透過 Responses API 才能使用工具，Batonlane 會從模型名稱判斷。
+中間有 gateway 的話，它也要提供 `/v1/responses`。要調整思考程度，請設定
+`BATONLANE_LLM_EXTRA='{"reasoning_effort": "low"}'`。
 
 送給模型的有：對話、草稿，以及 skill 的名稱和描述。能用工具時，它還可以讀目錄裡任何 skill 的 `SKILL.md`，以及所有啟用中的
 工作流。訪談不會送出 ticket。[協助工作站](agents.md#batonlane-自己的-agent)時則會送出那張

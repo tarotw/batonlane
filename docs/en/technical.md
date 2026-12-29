@@ -230,7 +230,7 @@ The server also publishes an interactive description at `/docs`.
 | `GET /people?q=` | work | Colleagues by account or name |
 | `GET /skills`, `GET /skills/{name}`, `GET /skills/{name}/files` | any | The catalog with gaps and problems; one skill; its folder as tar.gz |
 | `POST /skills`, `DELETE /skills/{name}` | work | `body`: a SKILL.md |
-| `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old. `proposed` holds what the model understood and the person has yet to confirm, by adding the topic to `settled` |
+| `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old. `proposed` holds what the model understood and the person has yet to confirm, by adding the topic to `settled`. `ahead` is how many wait in the queue before this one |
 | `POST /consults`, `GET /consults/{id}?wait=` | work, own | `text`, `ticket`: a question to the server's agent; the answer, waiting up to 25 seconds |
 | `POST /tickets/{id}/check` | holder | `lease`, `handoff`: have it read before `done`. The answer comes from `/consults/{id}`; no `id` means nothing to wait for |
 | `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish, which answers 422 while something is `open` |
@@ -273,6 +273,7 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `designs` | Unfinished workflows with their conversation. Deleted when published |
 | `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
 | `consults` | Questions to the server's agent and its answers, for 30 days |
+| `jobs` | Work for the model that waits or is being done, for all servers. See below |
 | `outbox` | Notifications that have not been delivered |
 
 ## Dashboard
@@ -294,6 +295,13 @@ servers. It has two uses:
 **The helper advises, and the rules above decide.** Claims, leases, gates and states never wait for a model or listen to one.
 The client gives a handoff check 60 seconds and then finishes the step. The model does not write commands either: it picks an
 action and a target, the server checks both against the current state, and only then builds the command.
+
+**Work for the model waits in the table `jobs`** (`work.py`), and any server with a free place takes it. A job names a row
+and holds a `claim`, which its server renews. If a server dies, another one starts the work again after
+`BATONLANE_ALIVE_SECONDS`; one that is stopped in an orderly way hands it over at once. An answer is saved and its job deleted
+in one transaction, and only under the current claim, so a late answer from a server that was believed dead changes nothing.
+After three servers it is given up with a message. Each person has at most `BATONLANE_LLM_PER_PERSON` places, and whoever has
+none in use goes first. `/metrics` has the number of waiting and working jobs and the age of the oldest waiting one.
 
 Answers are kept for 30 days for the person who asked. The history of the case shows the question, but not the answer, because
 it may rest on projects that other readers of the case cannot see. A handoff check reads only the project of the case.

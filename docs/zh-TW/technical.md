@@ -219,7 +219,7 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /people?q=` | work | 用帳號或姓名找同事 |
 | `GET /skills`、`GET /skills/{name}`、`GET /skills/{name}/files` | 任何 | 目錄（含缺口與問題）；單一 skill；整個資料夾的 tar.gz |
 | `POST /skills`、`DELETE /skills/{name}` | work | `body`：一份 SKILL.md |
-| `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409 |
+| `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409。`proposed` 是模型理解後、等本人確認的內容，把主題加進 `settled` 就是確認。`ahead` 是排在前面的件數 |
 | `POST /consults`、`GET /consults/{id}?wait=` | work，限本人 | `text`、`ticket`：向 server 的 agent 提問；取得答案，最多等 25 秒 |
 | `POST /tickets/{id}/check` | 持有者 | `lease`、`handoff`：在 `done` 之前先讀過。結果從 `/consults/{id}` 取得，沒有 `id` 代表不用等 |
 | `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布，`open` 還有東西時回 422 |
@@ -262,6 +262,7 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | `designs` | 未完成的工作流和對話，發布後刪除 |
 | `device_logins`、`login_failures` | 等待確認的 agent；最近一天的密碼錯誤紀錄 |
 | `consults` | 向 server 的 agent 提出的問題和答案，保留 30 天 |
+| `jobs` | 等待模型或正在處理的工作，所有 server 共用，說明見下方 |
 | `outbox` | 還沒送出的通知 |
 
 ## dashboard
@@ -281,6 +282,12 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 
 **agent 給建議，上面的規則做決定。** 認領、租約、關卡和狀態不會等模型，也不會聽模型的。檢查交接時，client 最多等 60 秒，之後就直接完成步驟。
 指令也不是模型寫的：它只選動作和對象，server 依目前的狀態檢查過，才組出指令。
+
+**要交給模型的工作排在資料表 `jobs`**（`work.py`），有空位的 server 就來領。一件工作指向一列資料，並帶著一個 `claim`，由領走的
+server 定期續期。server 當掉時，另一台在 `BATONLANE_ALIVE_SECONDS` 之後重做；正常關閉的 server 會立刻交出工作。
+存答案和刪除工作在同一個 transaction，而且只認目前的 `claim`，所以誤判為當掉的 server 晚到的答案不會改到任何東西。
+連續三台都沒做完就放棄，並留下訊息。每個人最多佔 `BATONLANE_LLM_PER_PERSON` 個位置，目前沒有佔位置的人優先。
+`/metrics` 提供等待中與處理中的件數，以及最久的一件等了幾秒。
 
 答案保留 30 天，只有提問的人看得到。case 的歷史只顯示問題，不顯示答案，因為答案可能引用了其他人看不到的 project。
 交接檢查只會讀該 case 所屬的 project。
