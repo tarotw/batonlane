@@ -96,7 +96,16 @@ def _tell(c, run_id: str, x: dict, over: str, status: str) -> None:
     }[over]
     text = f"(From Batonlane, not from the person.) {x['connection']}: {x['job']}, started with {x['tool']}, {what}. "
     text += f"The last answer about it:\n{status[:LONG] or '(none)'}"
-    said = runs._said("", "batonlane", job={"id": x["job"], "connection": x["connection"], "over": over})
+    said = runs._said(
+        "",
+        "batonlane",
+        job={
+            "id": x["job"],
+            "connection": x["connection"],
+            "system": connections.words(x["connection"], x["tool"])["system"],
+            "over": over,
+        },
+    )
     run = c.execute("SELECT * FROM runs WHERE id=%s FOR UPDATE", (run_id,)).fetchone()
     if run["state"] == "asking":
         runs._think_on(

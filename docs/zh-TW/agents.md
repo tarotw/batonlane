@@ -52,7 +52,7 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 只有宣告 `lab` 的 worker 會從 `next` 領到。
 
 登入資料存在 `~/.batonlane/config.json`，只有你自己讀得到，三個工具共用。有效期 90 天，
-網頁上的「我的 agent」會列出你的連線，也可以中斷。
+網頁上的「連接自己的 agent」會列出你的連線，也可以中斷。
 
 如果 server 沒有接公司帳號，指令會改問 token。這時請在自己的終端機執行，不要叫 agent 代勞，並使用只有 `work` scope 的 token。
 
@@ -153,7 +153,7 @@ sequenceDiagram
 | 「我要接手 T-12」 | `batonlane take T-12` | 同上，但指定某一張 |
 | 「把這個發現記下來」 | `batonlane note "…"` | 存在 ticket 上，session 斷了也還在 |
 | 「附上報告」 | `batonlane attach report.md` | 下一個人可以下載。上限 5 MiB，更大的用 `--uri` 附連結 |
-| 「做完了」 | `batonlane done -f handoff.json` | 後面的步驟可以開始，或先由人審查 |
+| 「做完了」 | `batonlane done -f handoff.json` | 後面的步驟可以開始，或先由人審核 |
 | 「卡住了，怎麼辦？」 | `batonlane consult "…"` | Batonlane 自己的 agent 會看過整個 case 再給建議 |
 | 「問主管要用哪一版」 | `batonlane ask "…"` | 問題出現在 dashboard，ticket 先停住 |
 | 「交給 Bob」 | `batonlane release --to bob "…"` | 只有 Bob 領得到 |
@@ -161,7 +161,7 @@ sequenceDiagram
 | 「前面的計畫有錯」 | `batonlane rework T-9 "…"` | 從 T-9 到這裡的步驟都複製出來重做 |
 | 「壞掉了」 | `batonlane fail "…"` | 隔一段時間再試，最多 3 次 |
 | 「我換到筆電了」 | `batonlane take T-12 --takeover` | 把**你自己的** ticket 移過來，舊 session 不能再寫入 |
-| 「把我的做法變成 workflow」 | 訪談後執行 `batonlane workflows --save` | 存成草稿，由人啟用 |
+| 「把我的做法變成 workflow」 | 訪談後執行 `batonlane workflows --save` | 存成草稿，再到網頁請同事審核 |
 
 全部指令見 [commands.md](../../skill/batonlane-tickets/references/commands.md)。
 
@@ -197,7 +197,7 @@ server 接上[能呼叫工具的語言模型](builder.md#語言模型)後，工�
 
 ### 等人處理
 
-agent 不能核准。遇到關卡時，它會告訴你正在等待，再由人到 dashboard 的「待我處理」決定：核准或拒絕、通過或退回、回答問題、重試。
+agent 不能核准。遇到關卡時，它會告訴你正在等待，再由人到 dashboard 的「審核」決定：核准或拒絕、通過或退回、回答問題、重試。
 退回一定要寫意見，接手的人會先看到它。
 
 ### 做到一半 session 斷了

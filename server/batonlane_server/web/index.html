@@ -12,22 +12,22 @@
 <noscript>The dashboard needs JavaScript.</noscript>
 <script src="/builder.js"></script>
 <script src="/run.js"></script>
+<script src="/review.js"></script>
 <script>
 "use strict";
 /* Everything on this page that came from the server is written with textContent. Never use innerHTML here. */
 
 const ZH = {
-  "Needs you": "待我處理", "Cases": "案件", "Schedules and equipment": "排程與設備", "Workflows": "工作流",
+  "Schedules and equipment": "排程與設備", "Workflows": "工作流",
   "Sign out": "登出", "Sign in": "登入", "Access token": "存取 token",
   "Use a token that is allowed to approve. It is kept only until you close this tab.": "請使用有核准權限的 token。它只保留到你關閉這個分頁為止。",
   "That token is not valid. Ask your Batonlane administrator for a new one.": "這個 token 無效，請向 Batonlane 管理員索取新的。",
   "This token can look but not decide. Sign in with a token that has the approve scope to act here.": "這個 token 只能看，不能做決定。要在這裡操作，請用有 approve 權限的 token 登入。",
   "Cannot reach the server. Trying again shortly.": "連不到伺服器，稍後會自動重試。",
   "Nothing needs you right now.": "目前沒有需要你處理的事。",
-  "New requests appear here by themselves.": "有新的請求時會自動出現在這裡。",
   "Showing the first {n}. The rest appear as you clear these.": "先顯示前 {n} 件，處理完會接著出現其他的。",
-  "Approve before it starts": "開始前需要核准", "Review the result": "審查結果", "Answer a question": "回答問題", "It failed": "執行失敗",
-  "approval": "等核准", "review": "等審查", "waiting": "等回答", "failed": "失敗", "ready": "可以開始", "running": "進行中",
+  "Approve before it starts": "開始前需要核准", "Review the result": "審核結果", "Answer a question": "回答問題", "It failed": "執行失敗",
+  "approval": "等核准", "review": "等審核", "waiting": "等回答", "failed": "失敗", "ready": "可以開始", "running": "進行中",
   "blocked": "等前面的步驟", "done": "完成", "skipped": "已跳過", "superseded": "已被新版取代", "cancelled": "已取消", "open": "進行中",
   "draft": "草稿", "active": "使用中", "retired": "已停用",
   "What will be done": "要做的事", "What was asked for": "原本的要求", "Result": "結果", "Question": "問題", "Why it failed": "失敗原因",
@@ -39,31 +39,30 @@ const ZH = {
   "Write a comment first, so the next worker knows what to change.": "請先寫下意見，下一個人才知道要改什麼。",
   "Write an answer first.": "請先寫下回答。",
   "Skip this step? Later steps will go on without it.": "要跳過這一步嗎？後面的步驟會直接繼續。",
-  "Cancel this case? Every unfinished step stops. This cannot be undone.": "要取消這個案件嗎？所有未完成的步驟都會停止，而且無法復原。",
+  "Cancel this run? Every unfinished step stops. This cannot be undone.": "要取消這次執行嗎？所有未完成的步驟都會停止，而且無法復原。",
   "{id} approved.": "{id} 已核准。", "{id} refused.": "{id} 已拒絕。", "{id} accepted.": "{id} 已通過。", "{id} sent back.": "{id} 已退回修改。",
   "{id} answered.": "{id} 已回答。", "{id} will be tried again.": "{id} 會再試一次。", "{id} skipped.": "{id} 已跳過。", "{id} cancelled.": "{id} 已取消。",
-  "Case": "案件", "State": "狀態", "Steps": "步驟", "Created": "建立時間", "Project": "專案", "No cases yet.": "還沒有案件。",
-  "Start a workflow, and its case appears here.": "開始一條工作流，案件就會出現在這裡。",
-  "Goal": "目標", "Inputs": "輸入", "Workflow": "工作流", "Cancel case": "取消案件",
-  "Needs {ids}": "需要先完成 {ids}", "Held by {who}": "由 {who} 持有", "Done by {who}": "由 {who} 完成", "For {who}": "指派給 {who}", "Replaces {id}": "取代 {id}",
+  "State": "狀態", "Steps": "步驟", "Created": "建立時間", "Project": "專案", "Nothing has run yet.": "還沒有執行過。",
+  "Pick a workflow and run it. It then appears here.": "選一條工作流來執行，就會出現在這裡。",
+  "Goal": "目標", "Inputs": "輸入", "Workflow": "工作流", "Cancel this run": "取消這次執行",
+  "After step {ids}": "接在第 {ids} 步之後", "Held by {who}": "{who} 正在做", "Done by {who}": "由 {who} 完成", "For {who}": "指派給 {who}", "Replaces {id}": "取代 {id}",
   "Feedback": "退回意見", "Earlier versions ({n})": "較早的版本（{n}）", "Questions": "問答", "Not answered yet": "尚未回答", "History": "歷史紀錄",
   "Name": "名稱", "When": "時間規則", "Next run": "下次執行", "Last error": "最近錯誤", "Paused": "已暫停", "None": "無",
   "Schedules": "排程", "Equipment": "設備", "In use": "使用中", "No schedules.": "沒有排程。", "No shared equipment is registered.": "沒有登記共用設備。",
-  "Version {n}": "第 {n} 版", "by {who}": "作者 {who}", "Activate": "啟用",
-  "Activate {id}? New cases will use it. Cases already running keep their version.": "要啟用 {id} 嗎？新案件會使用這一版，進行中的案件維持原本的版本。",
+  "Version {n}": "第 {n} 版", "by {who}": "作者 {who}", "Activate": "改用這一版",
+  "Use {id} from now on? What already runs keeps its version.": "要改用 {id} 嗎？之後開始的都會使用這一版，已經在執行的維持原本的版本。",
   "{id} is now active.": "{id} 已啟用。", "Changes from the active version ({id})": "與使用中版本（{id}）的差異", "Show the file": "顯示檔案內容", "Same as the active version.": "與使用中版本相同。",
   "Not found. It may be in a project you cannot see.": "找不到。它可能屬於你看不到的專案。",
-  "case.created": "建立案件", "case.done": "案件完成", "case.reopened": "案件重新開啟", "case.cancelled": "取消案件", "ticket.created": "加入步驟",
-  "ticket.ready": "可以開始", "ticket.approval": "等待核准", "ticket.claimed": "領取", "ticket.note": "留下紀錄", "ticket.consulted": "詢問 Batonlane 的 agent", "ticket.checked": "交接內容可能缺少", "ticket.done": "完成", "ticket.review": "完成，等待審查",
+  "case.created": "開始執行", "case.done": "全部完成", "case.reopened": "重新開啟", "case.cancelled": "取消執行", "ticket.created": "加入步驟",
+  "ticket.ready": "可以開始", "ticket.approval": "等待核准", "ticket.claimed": "領取", "ticket.note": "留下紀錄", "ticket.consulted": "詢問 Batonlane 的 agent", "ticket.checked": "交接內容可能缺少", "ticket.done": "完成", "ticket.review": "完成，等待審核",
   "ticket.question": "提問", "ticket.released": "放回佇列", "ticket.retry": "重試", "ticket.failed": "失敗", "ticket.rework": "退回較早的步驟", "ticket.approved": "核准",
   "ticket.rejected": "退回或拒絕", "ticket.answered": "回答", "ticket.skip": "跳過", "ticket.reminded": "停滯提醒", "ticket.suggestion": "改善建議", "artifact.added": "附上檔案",
 };
-Object.assign(ZH, BUILDER_ZH, {
+Object.assign(ZH, BUILDER_ZH, REVIEW_ZH, {
   "Account": "帳號", "Password": "密碼", "Sign in with your company account.": "請用公司帳號登入。", "Use an access token instead": "改用存取 token", "Use my company account": "改用公司帳號",
   "You were signed out. Please sign in again.": "登入已過期，請重新登入。", "Skill: {name}": "Skill：{name}",
-  "Workflows that people and their AI agents hand on to each other.": "讓同事與各自的 AI agent 接力完成的工作流平台。", "Menu": "選單", "Progress": "進度", "Started by": "啟動者",
-  "Approvals, reviews and questions that wait for a person.": "等待核准、審查或回答的事項。", "Every run of a workflow, and how far it is.": "每一次執行的工作流，以及目前的進度。",
-  "Open cases": "進行中", "Waiting for a person": "等待人員處理", "Finished": "已完成", "Workflows that start by themselves, and shared equipment they take turns on.": "自動啟動的工作流，以及輪流使用的共用設備。", "Left for the next step": "要留給下一步的東西",
+  "Menu": "選單", "Progress": "進度", "Started by": "啟動者",
+  "Every run of a workflow, how far it is, and whose turn it is.": "每一次執行的進度，以及現在輪到誰。", "Workflows that start by themselves, and shared equipment they take turns on.": "自動啟動的工作流，以及輪流使用的共用設備。", "Left for the next step": "要留給下一步的東西",
 });
 Object.assign(ZH, {
   "{n} days": "{n} 天", "{n} hours": "{n} 小時", "waiting for {age}": "已等待 {age}", "Must be attached: {list}": "必須附上：{list}", "Reviewer: {who}": "審核人：{who}",
@@ -74,27 +73,32 @@ const EN = {
   approval: "Waiting for approval", review: "Waiting for review", waiting: "Waiting for an answer", failed: "Failed", ready: "Ready", running: "Running",
   blocked: "Waiting for earlier steps", done: "Done", skipped: "Skipped", superseded: "Replaced", cancelled: "Cancelled", open: "Open",
   draft: "Draft", active: "Active", retired: "Retired",
-  "case.created": "Case created", "case.done": "Case finished", "case.reopened": "Case reopened", "case.cancelled": "Case cancelled", "ticket.created": "Step added",
+  "case.created": "Started", "case.done": "All steps finished", "case.reopened": "Reopened", "case.cancelled": "Cancelled", "ticket.created": "Step added",
   "ticket.ready": "Ready to start", "ticket.approval": "Waiting for approval", "ticket.claimed": "Taken", "ticket.note": "Note", "ticket.consulted": "Asked Batonlane's agent", "ticket.checked": "The handoff may lack", "ticket.done": "Finished",
   "ticket.review": "Finished, waiting for review", "ticket.question": "Question", "ticket.released": "Put back", "ticket.retry": "To be tried again", "ticket.failed": "Failed",
   "ticket.rework": "Sent back to an earlier step", "ticket.approved": "Approved", "ticket.rejected": "Refused or sent back", "ticket.answered": "Answered", "ticket.skip": "Skipped", "ticket.reminded": "Reminder", "ticket.suggestion": "Suggestion",
   "artifact.added": "File attached",
 };
 const PENDING = ["approval", "review", "waiting", "failed"];
-const SHOW = 40;
 
 let lang = localStorage.getItem("batonlane.lang") || (navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en");
 let me = null, flash = null, seen = "", timer = 0, visit = 0;
 
+/* Chinese has a space next to a Latin name, and none next to a Chinese one. */
+const HAN = /[\u3400-\u9fff]/;
 const t = (key, vars = {}) =>
-  ((lang === "zh" ? ZH[key] : EN[key]) || key).replace(/\{(\w+)\}/g, (all, k) => (k in vars ? String(vars[k]) : all));
+  ((lang === "zh" ? ZH[key] : EN[key]) || key).replace(/( ?)\{(\w+)\}( ?)/g, (all, left, k, right) => {
+    if (!(k in vars)) return all;
+    const v = String(vars[k]), zh = lang === "zh";
+    return (zh && HAN.test(v[0]) ? "" : left) + v + (zh && HAN.test(v.at(-1)) ? "" : right);
+  });
 const when = (iso) => (iso ? new Intl.DateTimeFormat(lang === "zh" ? "zh-TW" : "en", { year: "numeric", month: lang === "zh" ? "2-digit" : "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso)) : "");
 /* How long something has stood still. Short waits are normal, so they are not worth a word. */
 const age = (iso) => { const n = (Date.now() - new Date(iso)) / 36e5; return n < 1 ? "" : n < 48 ? t("{n} hours", { n: Math.floor(n) }) : t("{n} days", { n: Math.floor(n / 24) }); };
 const waited = (x) => x.since && age(x.since) && h("span", { class: "small soft" }, t("waiting for {age}", { age: age(x.since) }));
 /* A decision that belongs to someone else. The server has the last word; this only spares people a form it would refuse. */
 const forOthers = (x) => ["approval", "review"].includes(x.state) && x.reviewer && !me.scopes.includes("admin") &&
-  (x.reviewer === OTHER ? x.state === "review" && x.worked_by === me.name : x.reviewer !== me.name);
+  (x.reviewer === OTHER ? me.name === (x.worked_by || x.assignee || x.started_by) : x.reviewer !== me.name);
 const reviewer = (r) => (r === OTHER ? t("someone other than its author") : r);
 const mayDecide = () => me && me.scopes.some((s) => s === "approve" || s === "admin");
 
@@ -114,7 +118,7 @@ const text = (s) => h("p", { class: "text" }, s);
 
 /* Line drawings on a 24 by 24 grid. They are decoration: the words next to them say the same. */
 const ICONS = {
-  inbox: "M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v6H3v-6z", flow: "M4 4h6v5H4zM14 15h6v5h-6zM7 9v8.5h7", cases: "M3 8h18v11H3zM9 8V5h6v3M3 13h18",
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", run: "M7 4.5l12 7.5-12 7.5z", flow: "M4 4h6v5H4zM14 15h6v5h-6zM7 9v8.5h7", cases: "M3 8h18v11H3zM9 8V5h6v3M3 13h18",
   skills: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", schedule: "M4 6h16v14H4zM4 10.5h16M8 3.5V8M16 3.5V8", agent: "M3 5h18v14H3zM7 9.5l3 2.5-3 2.5M13 15h4",
   right: "M5 12h14M13 6l6 6-6 6", next: "M9.5 6l6 6-6 6", plus: "M12 5v14M5 12h14", find: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5", check: "M5 12.5l4.5 4.5L19 7.5", alert: "M12 4l9.5 16h-19zM12 10v4.5M12 17v.4",
 };
@@ -161,7 +165,7 @@ async function api(method, path, body) {
   if (r.status === 404) throw new Error(t("Not found. It may be in a project you cannot see."));
   if (!r.ok) {
     const detail = (await r.json().catch(() => ({}))).detail;
-    throw Object.assign(new Error(typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : "HTTP " + r.status), { status: r.status });
+    throw Object.assign(new Error(typeof detail === "string" ? because(detail) : Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : "HTTP " + r.status), { status: r.status });
   }
   return r;
 }
@@ -189,7 +193,7 @@ async function login(problem, withToken) {
       if (token) sessionStorage.setItem("batonlane.token", secret.value.trim());
       else {
         const r = await fetch("/v1/auth/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user.value, password: pass.value }) });
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "HTTP " + r.status);
+        if (!r.ok) throw new Error(because((await r.json().catch(() => ({}))).detail || "HTTP " + r.status));
       }
       await start();
     } catch (err) {
@@ -205,7 +209,7 @@ async function login(problem, withToken) {
     h("div", { class: "actions" }, button));
   const app = document.getElementById("app");
   app.className = "login";
-  app.replaceChildren(h("main", {}, brand(), h("p", { class: "soft" }, t("Workflows that people and their AI agents hand on to each other.")), h("div", { class: "panel" }, form),
+  app.replaceChildren(h("main", {}, brand(), h("p", { class: "soft" }, t("Build your own workflow, run it here, and review each other's work")), h("div", { class: "panel" }, form),
     h("div", { class: "foot small" }, directory ? h("button", { type: "button", class: "link", onclick: () => login(null, !withToken) }, t(withToken ? "Use my company account" : "Use an access token instead")) : h("span", {}), languageButton())));
   (token ? secret : user).focus();
 }
@@ -230,10 +234,11 @@ async function start() {
 
 /* --- frame and refreshing --- */
 
-let todo = 0; // how many steps wait for a decision, shown in the menu
-const pending = async () => (await get("/tickets?" + PENDING.map((s) => "state=" + s).join("&"))).filter((x) => !forOthers(x));
-const count = async () => { try { todo = (await pending()).length; } catch (e) { if (e instanceof Gone) throw e; } };
-const PAGES = [["", "Needs you", inbox, "inbox"], ["workflows", "Workflows", workflows, "flow"], ["cases", "Cases", cases, "cases"], ["skills", "Skills", skills, "skills"], ["schedules", "Schedules", schedules, "schedule"], ["agents", "My agents", agents, "agent"]];
+let todo = 0, turns = 0; // shown in the menu: what waits for a review, and runs that stand still until this person does something
+const count = async () => { try { counted(await waits_()); } catch (e) { if (e instanceof Gone) throw e; } };
+/* The last part says where it is in the menu. Schedules work, but are left out until people know the rest. */
+const PAGES = [["", "Home", home, "home", 1], ["workflows", "Workflows", workflows, "flow", 1], ["cases", "Runs", cases, "run", 1], ["review", "Review", review, "check", 1],
+  ["skills", "Skills", skills, "skills", 2], ["agents", "Connect your own agent", agents, "agent", 2], ["schedules", "Schedules", schedules, "schedule", 0]];
 
 async function show(force) {
   if (!me) { try { me = await get("/me"); } catch (e) { return e instanceof Gone ? undefined : login(e.message); } }
@@ -247,8 +252,8 @@ async function show(force) {
   }
   let data, content;
   try {
-    const [load] = await Promise.all([page === "cases" && id ? caseData(id) : found[2].load(id), count()]);
-    data = JSON.stringify([location.hash, load, todo]);
+    const [load] = await Promise.all([page === "cases" && id ? caseData(id) : found[2].load(id), ["", "review"].includes(found[0]) ? null : count()]);
+    data = JSON.stringify([location.hash, load, todo, turns]);
     if (mine !== visit) return;
     timer = setTimeout(refresh, 15000);
     if (!force && data === seen) return;
@@ -269,7 +274,7 @@ async function show(force) {
 }
 /* Do not redraw under someone who is writing or reading a dialog. */
 function refresh() {
-  const writing = [...document.querySelectorAll("textarea, [data-keep], #case-project")].some((x) => x.value.trim() || x === document.activeElement);
+  const writing = [...document.querySelectorAll("textarea, [data-keep]")].some((x) => x.value.trim() || x === document.activeElement);
   if (document.hidden || writing) timer = setTimeout(refresh, 5000);
   else show(false);
 }
@@ -281,13 +286,16 @@ function frame(current, content, broad) {
   app.className = "framed";
   app.replaceChildren(
     h("header", {}, brand(),
-      h("nav", { "aria-label": t("Menu") }, PAGES.map((p) => h("a", { href: "#/" + p[0], "aria-current": p === current ? "page" : null }, icon(p[3]), t(p[1]), p[0] === "" && todo > 0 && h("span", { class: "count" }, todo > 99 ? "99+" : String(todo))))),
+      h("nav", { "aria-label": t("Menu") }, [1, 2].map((part) => [part === 2 && h("small", {}, t("More")), PAGES.filter((p) => p[4] === part).map((p) => {
+        const n = { "": turns, review: todo }[p[0]];
+        return h("a", { href: "#/" + p[0], "aria-current": p === current ? "page" : null }, icon(p[3]), t(p[1]), n > 0 && h("span", { class: "count" }, n > 99 ? "99+" : String(n)));
+      })])),
       h("div", { class: "account" }, h("span", { class: "avatar", "aria-hidden": "true" }, me.name.slice(0, 2)), h("div", {}, h("b", { title: me.name }, me.name),
         h("span", { class: "links small" }, languageButton(), h("button", { class: "link quiet", onclick: signOut }, t("Sign out")))))),
     h("main", { class: broad && "broad" }, message,
       !mayDecide() && !me.human && h("p", { class: "message plain" }, t("This token can look but not decide. Sign in with a token that has the approve scope to act here.")),
       content));
-  if (innerWidth <= 860) app.querySelector("nav a[aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
+  if (innerWidth <= 860) app.querySelector("nav a[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
   if (flash) { note(flash); flash = null; }
 }
 function note(message, bad) {
@@ -303,9 +311,25 @@ function handoff(x) {
   const part = (name, items) => items && items.length > 0 && [h("p", { class: "key" }, t(name)), h("ul", {}, items.map((i) => h("li", { class: "text" }, i)))];
   return h("div", {}, text(x.summary), part("Decisions", x.decisions), part("Next", x.next), part("Risks", x.risks));
 }
-function files(list) {
+/* `open` shows the first one that can be read, because it is what the person has to judge. */
+function files(list, open) {
   if (!list.length) return null;
-  return h("div", {}, h("p", { class: "key" }, t("Files")), h("ul", { class: "plain" }, list.map((a) => h("li", {}, file(a)))));
+  const first = open && list.find(readable);
+  return h("div", {}, h("p", { class: "key" }, t("Files")), h("ul", { class: "plain" }, list.map((a) => h("li", {}, file(a), readable(a) && reader(a, a === first)))));
+}
+const readable = (a) => !a.uri && a.size > 0 && a.size < 300000 && /\.(md|txt|log|csv|tsv|json|ya?ml|xml|ini|diff|patch|py|sh)$/i.test(a.name);
+const texts = new Map(); // a file never changes, so it is read only once
+function reader(a, open) {
+  const box = h("div", { class: "report" }, t("Loading…"));
+  const load = async () => {
+    if (box.dataset.done) return;
+    box.dataset.done = "1";
+    try {
+      if (!texts.has(a.id)) texts.set(a.id, await (await api("GET", "/artifacts/" + encodeURIComponent(a.id))).text());
+      box.replaceChildren(/\.md$/i.test(a.name) ? h("div", {}, rich(texts.get(a.id))) : h("pre", {}, h("div", {}, texts.get(a.id))));
+    } catch (e) { delete box.dataset.done; if (!(e instanceof Gone)) box.replaceChildren(e.message); }
+  };
+  return h("details", { "data-k": "f" + a.id, open, ontoggle: (e) => e.currentTarget.open && load() }, h("summary", { class: "small" }, t("Read it here")), box);
 }
 function file(a) {
   if (a.uri) {
@@ -351,86 +375,41 @@ function decide(x) {
   const need = (message) => { problem.replaceChildren(h("p", { class: "message bad" }, message)); box.focus(); };
   const button = (label, cls, run) => h("button", { class: cls, onclick: () => { problem.replaceChildren(); run(box.value.trim()); } }, t(label));
   const decision = (approve, done) => (say) =>
-    !approve && !say ? need(t("Write a comment first, so the next worker knows what to change.")) : act(area, path + "/decision", { approve, comment: say }, t(done, { id: x.id }));
+    !approve && !say ? need(t("Write a comment first, so the next worker knows what to change.")) : act(area, path + "/decision", { approve, comment: say }, t(done, { id: x.title }));
   const skip = button("Skip this step", "", (say) =>
-    confirm(t("Skip this step? Later steps will go on without it.")) && act(area, path + "/skip", { text: say || "Skipped on the dashboard" }, t("{id} skipped.", { id: x.id })));
+    confirm(t("Skip this step? Later steps will go on without it.")) && act(area, path + "/skip", { text: say || "Skipped on the dashboard" }, t("{id} skipped.", { id: x.title })));
   const [label, buttons] = {
     approval: ["Comment (needed to refuse)", [button("Approve", "go", decision(true, "{id} approved.")), button("Refuse", "stop", decision(false, "{id} refused."))]],
     review: ["Comment (needed to send it back)", [button("Accept", "go", decision(true, "{id} accepted.")), button("Send back", "stop", decision(false, "{id} sent back."))]],
-    waiting: ["Your answer", [button("Send answer", "go", (say) => say ? act(area, path + "/answer", { text: say }, t("{id} answered.", { id: x.id })) : need(t("Write an answer first."))), skip]],
-    failed: ["Note for the next attempt", [button("Try again", "go", (say) => act(area, path + "/retry", { text: say || "Retried on the dashboard" }, t("{id} will be tried again.", { id: x.id }))), skip]],
+    waiting: ["Your answer", [button("Send answer", "go", (say) => say ? act(area, path + "/answer", { text: say }, t("{id} answered.", { id: x.title })) : need(t("Write an answer first."))), skip]],
+    failed: ["Note for the next attempt", [button("Try again", "go", (say) => act(area, path + "/retry", { text: say || "Retried on the dashboard" }, t("{id} will be tried again.", { id: x.title }))), skip]],
   }[x.state];
   const options = (x.state === "waiting" && x.options) || [];
-  if (options.length) area.append(h("div", { class: "actions" }, options.map((o) => h("button", { onclick: () => act(area, path + "/answer", { text: o }, t("{id} answered.", { id: x.id })) }, o))));
+  if (options.length) area.append(h("div", { class: "actions" }, options.map((o) => h("button", { onclick: () => act(area, path + "/answer", { text: o }, t("{id} answered.", { id: x.title })) }, o))));
   area.append(h("label", { for: box.id }, t(options.length ? "Or write your own answer" : label)), box, problem, h("div", { class: "actions" }, buttons));
   return area;
-}
-
-/* --- needs you --- */
-
-inbox.load = async () => {
-  const [all, mine, flows] = await Promise.all([pending(), get("/tickets?mine=true&state=ready&state=running"), get("/workflows")]);
-  const list = all.slice(0, SHOW);
-  const [tickets, found] = await Promise.all([
-    Promise.all(list.map((x) => get("/tickets/" + x.id))),
-    Promise.all([...new Set(list.map((x) => x.case_id))].map((id) => get("/cases/" + id))),
-  ]);
-  const counts = {};
-  for (const x of all) counts[x.state] = (counts[x.state] || 0) + 1;
-  return { mine, counts, fresh: !flows.length, more: all.length > SHOW, items: list.map((x, i) => ({ ...x, ...tickets[i], failure: x.failure, question: x.question, options: x.options, since: x.since, case: found.find((c) => c.id === x.case_id) })) };
-};
-/* Steps that wait for this person's agent, with the sentence that makes it go on. */
-function yours(list) {
-  return list.length > 0 && [h("h2", {}, t("Your steps")), h("div", { class: "panel" }, list.map((x) => h("div", { class: "step", "data-mine": x.id },
-    h("div", { class: "row" }, h("b", {}, x.title), h("a", { class: "small soft", href: "#/cases/" + x.case_id }, x.case_id + " " + x.case_title), h("span", { class: "push row" }, x.state === "ready" && waited(x), state(x.state))),
-    x.skill && h("p", {}, h("span", { class: "chip skill" }, x.skill)), runButton(x), h("p", { class: "key" }, t(me.human && x.not_here === "" ? "Or say this to your own agent:" : "Say this to your agent to go on:")), say(t("Use Batonlane to take {id}", { id: x.id })))))];
-}
-function begin() {
-  return [h("h2", {}, t("How to begin")), h("ol", { class: "panel table begin" }, [["agents", "Connect your agent, once per machine."], ["workflows", "Build a workflow out of how you already work."], ["workflows", "Start it, and go on in your own agent."]].map(([page, label]) => h("li", {}, h("a", { href: "#/" + page }, t(label)))))];
-}
-function inbox({ items, more, mine, fresh, counts }) {
-  const head = title(t("Needs you"), t("Approvals, reviews and questions that wait for a person."));
-  if (!items.length) return [head, !mine.length && empty("check", t("Nothing needs you right now."), t("New requests appear here by themselves.")), yours(mine), fresh && begin()];
-  const kind = { approval: "Approve before it starts", review: "Review the result", waiting: "Answer a question", failed: "It failed" };
-  return [
-    head,
-    figures(PENDING.map((s) => [s, counts[s] || 0])),
-    more && h("p", { class: "soft" }, t("Showing the first {n}. The rest appear as you clear these.", { n: SHOW })),
-    items.map((x) => {
-      const before = x.case.tickets.filter((s) => x.needs.includes(s.id) && s.handoff);
-      return h("article", { class: "panel", "data-ticket": x.id },
-        h("div", { class: "row" }, state(x.state, kind[x.state]), h("h3", {}, x.title), h("span", { class: "small soft mono" }, x.id), waited(x),
-          h("a", { class: "small push", href: "#/cases/" + x.case_id }, x.case_id + " " + x.case.title)),
-        x.state === "review" && h("div", { class: "quote" }, h("p", { class: "key" }, t("Result") + (x.worked_by ? " · " + x.worked_by : "")), handoff(x.handoff)),
-        x.state === "waiting" && h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + (x.worked_by ? " · " + x.worked_by : "")), text(x.question)),
-        x.state === "failed" && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(x.failure || t("Nothing was written down."))),
-        files(x.case.artifacts.filter((a) => a.ticket_id === x.id)),
-        x.state === "approval"
-          ? h("div", { class: "quote" }, h("p", { class: "key" }, t("What will be done")), text(x.instructions || t("No further instructions.")))
-          : x.instructions && h("details", { "data-k": "i" + x.id }, h("summary", { class: "small" }, t("What was asked for")), text(x.instructions)),
-        before.length > 0 && h("details", { "data-k": "b" + x.id, open: x.state === "approval" }, h("summary", { class: "small" }, t("Finished before this")),
-          before.map((b) => h("div", { class: "quote" }, h("p", { class: "key" }, b.id + " " + b.title), handoff(b.handoff), files(x.case.artifacts.filter((a) => a.ticket_id === b.id))))),
-        decide(x));
-    }),
-    yours(mine),
-  ];
 }
 
 /* --- cases --- */
 
 cases.load = () => get("/cases");
+/* Whose turn it is, in words. */
+function turn(c) {
+  if (c.state !== "open") return c.state === "done" ? t("All steps are finished.") : t(c.state);
+  return (c.now || []).map((x) => {
+    const step = x.title, judge = reviewing(x.reviewer);
+    if (x.state === "running") return x.lease_owner === me.name ? t("Your turn: {step}", { step }) : t("{who} works on: {step}", { who: x.lease_owner, step });
+    if (x.state === "ready") return x.assignee === me.name ? t("Your turn: {step}", { step }) : t("{who}: {step}", { who: x.assignee || t("Whoever is free"), step });
+    return t({ approval: "{who} has to approve: {step}", review: "{who} has to review: {step}", waiting: "Waiting for an answer: {step}", failed: "Failed: {step}" }[x.state], { who: judge, step });
+  }).slice(0, 3).join("　");
+}
+const trial = (c) => c.trial_of && h("span", { class: "chip" }, t("Trial, only you see it"));
 function cases(list) {
-  const head = title(t("Cases"), t("Every run of a workflow, and how far it is."));
-  if (!list.length) return [head, empty("cases", t("No cases yet."), t("Start a workflow, and its case appears here."))];
-  const waits = (c) => PENDING.filter((s) => (c.tickets || {})[s]), only = (s) => list.filter((c) => c.state === s);
-  return [head, figures([["Open cases", only("open").length], ["Waiting for a person", only("open").filter((c) => waits(c).length).length], ["Finished", only("done").length]]),
-    h("div", { class: "panel table scroll" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["Case", "State", "Progress", "Project", "Created"].map((x, i) => h("th", { class: i > 2 && "wide" }, t(x))))),
-      h("tbody", {}, list.map((c) => h("tr", {},
-        h("td", {}, h("a", { href: "#/cases/" + c.id }, c.title), h("div", { class: "small soft" }, h("span", { class: "mono" }, c.id), " · " + c.created_by)),
-        h("td", {}, c.state === "open" && waits(c).length ? waits(c).map((s) => state(s)) : state(c.state)),
-        h("td", { class: "small" }, progress(c.tickets || {})),
-        h("td", { class: "small wide" }, c.project), h("td", { class: "small wide" }, when(c.created_at)))))))];
+  const head = title(t("Runs"), t("Every run of a workflow, how far it is, and whose turn it is."), h("a", { class: "button", href: "#/workflows" }, t("Run a workflow")));
+  if (!list.length) return [head, empty("run", t("Nothing has run yet."), t("Pick a workflow and run it. It then appears here."))];
+  const row = (c) => h("div", { class: "step row", "data-case": c.id }, h("div", { class: "grow" }, h("p", { class: "row" }, h("b", {}, h("a", { href: "#/cases/" + c.id }, c.title)), trial(c), h("span", { class: "small soft" }, t("started by {who}", { who: c.created_by }) + " · " + when(c.created_at))),
+    h("p", { class: c.state === "open" ? "" : "soft" }, turn(c))), h("span", { class: "small push" }, progress(c.tickets || {})));
+  return [head, h("div", { class: "panel" }, list.map(row))];
 }
 async function caseData(id) {
   const path = "/cases/" + encodeURIComponent(id);
@@ -448,10 +427,10 @@ function casePage({ c, log }) {
   const lastFailure = (id) => { const e = log.filter((x) => x.ticket_id === id && ["ticket.failed", "ticket.rejected"].includes(x.type)).pop(); return e && (e.data.reason || e.data.comment); };
   const step = (x, i) => h("div", { class: "step counted" + (x.state === "superseded" ? " old" : ""), id: x.id },
     h("span", { class: "no " + x.state, "aria-hidden": "true" }, x.state === "done" ? icon("check", true) : String(i + 1)),
-    h("div", { class: "row" }, h("b", {}, x.title), h("span", { class: "small soft mono" }, x.id), h("span", { class: "push" }, state(x.state))),
+    h("div", { class: "row" }, h("b", {}, x.title), h("span", { class: "push" }, state(x.state))),
     h("p", { class: "small soft" }, [
       x.lease_owner ? t("Held by {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : x.worked_by && ["done", "review"].includes(x.state) ? t("Done by {who}", { who: x.worked_by }) : x.assignee && t("For {who}", { who: x.assignee }),
-      x.needs.length > 0 && t("Needs {ids}", { ids: x.needs.join(", ") }), x.supersedes && t("Replaces {id}", { id: x.supersedes }),
+      x.state === "blocked" && t("After step {ids}", { ids: x.needs.map((n) => c.tickets.filter((s) => s.state !== "superseded").findIndex((s) => s.id === n) + 1).filter(Boolean).join(", ") }),
       x.skill && t("Skill: {name}", { name: x.skill_version ? t("{name}, version {version}", { name: x.skill, version: x.skill_version }) : x.skill }), x.reviewer && t("Reviewer: {who}", { who: reviewer(x.reviewer) }), x.by === "person" && t("By hand"),
       x.resources.length > 0 && t("Equipment") + ": " + x.resources.join(", "),
     ].filter(Boolean).join(" · ")),
@@ -459,25 +438,28 @@ function casePage({ c, log }) {
     x.state === "failed" && !x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(lastFailure(x.id) || t("Nothing was written down."))),
     x.outputs.length > 0 && !x.handoff && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
     x.deliver && !x.handoff && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver),
-    runButton(x), x.state === "ready" && (!x.assignee || x.assignee === me.name) && say(t("Use Batonlane to take {id}", { id: x.id })),
+    runButton(x), x.state === "ready" && (!x.assignee || x.assignee === me.name) && ownAgent(x),
     x.handoff && handoff(x.handoff), files(c.artifacts.filter((a) => a.ticket_id === x.id)),
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),
       q.answer ? [h("p", { class: "small soft" }, t("ticket.answered") + " · " + q.answered_by), text(q.answer)] : h("p", { class: "soft" }, t("Not answered yet")))),
-    decide({ ...x, options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
+    decide({ ...x, started_by: c.created_by, options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
   const old = c.tickets.filter((x) => x.state === "superseded"), counts = {};
   for (const x of c.tickets) counts[x.state] = (counts[x.state] || 0) + 1;
   const cancel = h("div", {}, h("div", { class: "problem", role: "alert" }), h("button", { class: "stop", onclick: () =>
-    confirm(t("Cancel this case? Every unfinished step stops. This cannot be undone.")) && act(cancel, "/cases/" + encodeURIComponent(c.id) + "/cancel", { text: "Cancelled on the dashboard" }, t("{id} cancelled.", { id: c.id })) }, t("Cancel case")));
+    confirm(t("Cancel this run? Every unfinished step stops. This cannot be undone.")) && act(cancel, "/cases/" + encodeURIComponent(c.id) + "/cancel", { text: "Cancelled on the dashboard" }, t("{id} cancelled.", { id: c.title })) }, t("Cancel this run")));
   return [
-    title(c.title, c.goal && h("span", { class: "text" }, c.goal), state(c.state), ["cases", "Cases", c.id]),
-    facts([["Progress", progress(counts)], ["Workflow", c.workflow], ["Project", c.project], ["Started by", c.created_by], ["Created", log.length > 0 && when(log[0].at)],
+    title(c.title, c.goal && h("span", { class: "text" }, c.goal), [trial(c), " ", state(c.state)], ["cases", "Runs", c.title]),
+    c.state === "open" && h("p", { class: "message plain" }, turn({ ...c, now: c.tickets.filter((x) => ["ready", "running", ...PENDING].includes(x.state)) })),
+    c.trial_of && c.state === "done" && trialDone(c),
+    facts([["Progress", progress(counts)], ["Started by", c.created_by], ["Created", log.length > 0 && when(log[0].at)],
       ["Inputs", Object.entries(c.inputs).map(([k, v]) => k + " = " + v).join(", ")]]),
     h("h2", {}, t("Steps")), h("div", { class: "panel" }, c.tickets.filter((x) => x.state !== "superseded").map(step)),
     old.length > 0 && h("details", { class: "panel", "data-k": "old" }, h("summary", {}, t("Earlier versions ({n})", { n: old.length })), old.map(step)),
+    h("details", { class: "panel", "data-k": "tech" }, h("summary", {}, t("Technical details")), facts([["Number", c.id], ["Workflow", c.workflow], ["Project", c.project], ["Steps", c.tickets.map((x) => x.id + " " + x.title).join(", ")]])),
     h("h2", {}, t("History")),
     h("ol", { class: "log panel" }, log.map((e) => h("li", {}, h("time", { class: "small soft", datetime: e.at }, when(e.at)),
-      h("div", {}, h("span", {}, [e.ticket_id, t(e.type)].filter(Boolean).join(" ")), h("span", { class: "small soft" }, " · " + e.actor + (e.platform ? " (" + e.platform + ")" : "")), detail(e))))),
-    mayDecide() && c.state === "open" && cancel,
+      h("div", {}, h("span", {}, [t(e.type), (c.tickets.find((x) => x.id === e.ticket_id) || {}).title].filter(Boolean).join("：")), h("span", { class: "small soft" }, " · " + e.actor + (e.platform ? " (" + e.platform + ")" : "")), detail(e))))),
+    (mayDecide() || c.trial_of) && c.state === "open" && cancel,
   ];
 }
 function detail(e) {
@@ -485,6 +467,8 @@ function detail(e) {
   const say = d.text || d.reason || d.comment || d.question || d.answer || (d.handoff && d.handoff.summary) || (e.type === "artifact.added" ? d.id + " " + d.name : e.type === "ticket.created" ? d.title || (d.supersedes && t("Replaces {id}", { id: d.supersedes })) : "");
   return say && h("p", { class: "text small" }, (d.back_to ? "→ " + d.back_to + ": " : "") + (d.to ? "→ " + d.to + ": " : "") + say);
 }
+
+const trialDone = (c) => h("div", { class: "panel" }, h("b", {}, t("The trial is finished. Should everyone be able to use this workflow?")), h("div", { class: "actions" }, h("a", { class: "button go", href: "#/workflows/" + encodeURIComponent(c.workflow.split("@")[0]) }, t("Open it to everyone"))));
 
 /* --- schedules and equipment --- */
 

@@ -111,10 +111,13 @@ def test_the_page_offers_a_decision_only_to_those_who_may_take_it(case, user, op
     done(ann, tid, lease)
     later(tid, 72)
     page = open_as(ann)
-    expect(page.locator("main")).to_contain_text("Nothing needs you right now")
+    expect(page.locator("main")).to_contain_text("Waiting for someone else to review it")
+    page.get_by_role("link", name="Look at reviews").click()
+    expect(page.locator("main")).to_contain_text("No step waits for you")
     page.goto(page.url.split("#")[0] + "#/cases/" + c["id"])
     expect(page.locator("#" + tid)).to_contain_text("Only someone other than its author can decide this")
     page = open_as(ben)
+    page.get_by_role("link", name="Start reviewing").click()
     card = page.locator(f"[data-ticket={tid}]")
     expect(card).to_contain_text("waiting for 3 days")
     card.get_by_role("button", name="Accept").click()
@@ -201,7 +204,7 @@ def test_a_question_with_options(case, user, batonlane, open_as):  # noqa: F811
     me = batonlane(w)
     me("next")
     me("ask", "Which bench?", "--option", "Bench 1", "--option", "Bench 2")
-    page = open_as(user(scopes=["approve"], projects=[c["project"]]))
+    page = open_as(user(scopes=["approve"], projects=[c["project"]]), "review")
     page.locator(f"[data-ticket={ids['a']}]").get_by_role("button", name="Bench 2").click()
     expect(page.get_by_role("status")).to_contain_text("answered")
     assert "A: Bench 2" in me("next")
@@ -235,16 +238,18 @@ def test_a_skill_that_differs_from_the_teams(folder, case, batonlane):  # noqa: 
 # --- suggestions ---
 
 
-def test_a_suggestion_reaches_whoever_changes_the_workflow(company, page_as, user, batonlane):  # noqa: F811
+def test_a_suggestion_reaches_whoever_changes_the_workflow(company, page_as, user, admin, batonlane):  # noqa: F811
     page = page_as("alice", "workflows")
     name = "wf-" + uuid.uuid4().hex[:6]
     source = f"name: {name}\ndescription: d\nsteps: [{{key: a, title: Measure}}]"
     page.evaluate(
         """async ([source, name]) => {
           const go = (path, body) => fetch("/v1" + path, {method: "POST", headers: {"X-Batonlane-Platform": "test"}, body});
-          await go("/workflows", source); await go(`/workflows/${name}/1/activate`); }""",
+          await go("/workflows", source); }""",
         [source, name],
     )
+    admin("POST", f"/workflows/{name}/1/activate")
+    page.reload()
     w = user()
     me = batonlane(w)
     me("start", name)

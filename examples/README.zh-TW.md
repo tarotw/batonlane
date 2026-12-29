@@ -22,7 +22,7 @@
 alice workflows --save examples/workflows/bug-fix.yaml
 ```
 
-接著到網頁的「工作流 → bug-fix」按**啟用**。之後可以自己打指令，也可以直接跟 agent 說。
+接著到網頁的「工作流 → bug-fix」送出審核給 Bob，再到他的視窗的「審核」頁通過。之後可以自己打指令，也可以直接跟 agent 說。
 想做自己的工作流，就複製一個檔案、改掉 `name` 再儲存。所有欄位的說明在[建立工作流](../docs/zh-TW/builder.md)。
 
 ## bug-fix：退回重做
@@ -41,19 +41,19 @@ alice workflows --save examples/workflows/bug-fix.yaml
 ## release：同時進行，並經過核准
 
 1. `alice start release version=1.4` 讓 Alice 拿到 release notes，同時 `bob next` 讓 Bob 拿到測試。
-2. 有一個測試失敗，Bob 不想自己決定。下面的選項會變成「待我處理」裡的按鈕：
+2. 有一個測試失敗，Bob 不想自己決定。下面的選項會變成「審核」裡的按鈕：
 
    ```sh
    bob ask "有一個測試失敗，怎麼辦？" --option "先修好" --option "照樣發布"
    ```
 
 3. 有人回答後，`bob next` 會再給他同一張 ticket，裡面附上答案。
-4. 三個步驟都完成後，*Publish* 會出現在「待我處理」。在有人按下**核准**之前，誰都拿不到這一步，agent 也不能核准。
+4. 三個步驟都完成後，*Publish* 會出現在「審核」。在有人按下**核准**之前，誰都拿不到這一步，agent 也不能核准。
 5. *Publish* 標了 `by: person`。拿到它的 agent 會告訴你要做什麼，再把你回報的結果記下來。
 
 ## disk-report：用程式當 worker
 
-不是每一步都需要 agent。runner 會領取它的程式做得來的 ticket。先儲存並啟用這條工作流，然後：
+不是每一步都需要 agent。runner 會領取它的程式做得來的 ticket。先儲存這條工作流，由 Bob 通過，然後：
 
 ```sh
 alice start disk-report       # 會說第一步現在不是你的，因為它需要宣告 `script` 的 worker

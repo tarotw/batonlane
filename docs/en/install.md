@@ -116,7 +116,7 @@ The admin token from `.env` is for issuing other tokens. Do not use it for daily
 | Scope | Allows | Who gets it |
 |---|---|---|
 | `work` | Create cases, take tickets, finish them, save workflow drafts | People's agents, and runners |
-| `approve` | Approve, send back, answer, retry, skip, cancel, activate workflows, save schedules | People, for the dashboard |
+| `approve` | Approve, send back, answer, retry, skip, cancel, pass workflows, save schedules | People, for the dashboard |
 | `admin` | Everything, including tokens and equipment | The administrator |
 
 **Keep `approve` tokens off machines where agents run.** An agent works with the token on its machine. If that token
@@ -156,8 +156,8 @@ is refused.
 curl -fsS -X PUT "$BATONLANE/v1/resources/testbed?capacity=2" -H "Authorization: Bearer $BATONLANE_ADMIN_TOKEN"
 ```
 
-**Workflows.** Someone with a `work` token saves a draft, usually through their agent. A person activates it on the
-dashboard under *Workflows*. The easier way is to [build it there](builder.md). There is an [example](../../examples/workflows/regression.yaml):
+**Workflows.** Someone with a `work` token saves a draft, usually through their agent. They ask for a review on
+its page under *Workflows*, and a colleague [passes it](builder.md#for-people). The easier way is to build it there. There is an [example](../../examples/workflows/regression.yaml):
 
 ```sh
 python3 skill/batonlane-tickets/scripts/batonlane.py workflows --save examples/workflows/regression.yaml
@@ -172,7 +172,7 @@ curl -fsS -X PUT $BATONLANE/v1/schedules/nightly -H "Authorization: Bearer $APPR
 ```
 
 If the server was down for several runs, it makes up for one of them, not for all. The dashboard shows the next run
-and the last error.
+and the last error at `/#/schedules`. This page is not in the menu.
 
 ## Notifications
 
@@ -183,7 +183,8 @@ Set `BATONLANE_WEBHOOK_URL`, and the server POSTs JSON whenever a person is need
  "text": "Plan covers 38 cases", "url": "https://batonlane.example.com/#/cases/C-3"}
 ```
 
-`kind` is `approval`, `review`, `question`, `failed`, `handoff` or `reminder`. A failed delivery is repeated with growing pauses,
+`kind` is `approval`, `review`, `question`, `failed`, `handoff`, `reminder`, `workflow-review` (someone should
+review a workflow) or `workflow-decided`. The last two have no `case` and no `ticket`. A failed delivery is repeated with growing pauses,
 so a message can arrive twice. Most chat tools expect their own format; put a small converter in between.
 
 ## Backup, restore and upgrade
@@ -221,6 +222,6 @@ Then ask people to run the installer again, so that their skill matches the serv
 | Other machines cannot connect | Expected without a reverse proxy: the server listens on `127.0.0.1` only |
 | `missing or unknown token` | It was mistyped or revoked. Issue a new one |
 | A ticket stays `ready` and nobody gets it | No worker offers what it `requires`, it is assigned to someone, or its equipment is in use. `batonlane take T-12` tells you which, except for `requires`, which it skips |
-| A schedule does nothing | Read *Last error* on the dashboard. Usually the workflow has no active version |
+| A schedule does nothing | Read *Last error* at `/#/schedules`. Usually the workflow has no active version |
 
 Logs: `docker compose logs -f server`. Numbers for monitoring: `/metrics`.

@@ -270,6 +270,9 @@ def get(actor: Actor, run_id: str) -> dict:
     shared = connections.shared()
     for x in calls:
         x["shared"] = x["connection"] in shared
+        x |= connections.words(x["connection"], x["tool"])
+    for x in jobs:
+        x |= connections.words(x["connection"], x["tool"])
     keep = ("id", "ticket_id", "state", "messages", "live", "handoff", "usage", "skill", "updated_at")
     show = {k: run[k] for k in keep} | {"calls": calls, "jobs": jobs, "ahead": ahead, "here": here}
     if not here and run["state"] != "done":

@@ -134,7 +134,7 @@ worker 具備全部的 `requires`、用到的每個設備都有空位。
 - **收回過期的租約**：鎖住 ticket 後再確認一次才收回。
 - **依排程建立 case**：`external_ref` 是 `schedule:<名稱>:<時間>`，不能重複，所以不管幾份 server 同時嘗試，一次觸發只會建立一個 case。
   停機期間錯過的只補一次。
-- **提醒停滯的步驟**：有步驟在等人接手、核准、審查、回答或重試時，過了 `BATONLANE_REMIND_HOURS`（預設 24 小時，設 0 關閉）
+- **提醒停滯的步驟**：有步驟在等人接手、核准、審核、回答或重試時，過了 `BATONLANE_REMIND_HOURS`（預設 24 小時，設 0 關閉）
   提醒一次，之後在等待時間達到兩倍、四倍時再提醒。狀態一有變動就重新計時。用 `release --after` 延後的步驟，從可以開始的時間起算。
   需要設定 `BATONLANE_WEBHOOK_URL`。
 - **送出通知**：從 outbox 表取出。可能重複，但不會遺失。
@@ -143,13 +143,14 @@ worker 具備全部的 `requires`、用到的每個設備都有空位。
 
 ```yaml
 name: regression                 # a-z 0-9 . _ -
+title: 回歸測試                  # 可省略。給人看的名稱，任何語言都可以
 description: Regression for a new build
-inputs: [build]                  # 建立 case 時必填
+inputs: [build]                  # 建立 case 時必填。任何語言都可以，不能有空格
 steps:
   - key: plan                    # 檔案內不能重複
     title: Plan the regression for {{build}}
     instructions: Compare {{build}} with the last tested build.
-    gate: { after: true }        # 完成後由人審查
+    gate: { after: true }        # 完成後由人審核
   - key: run
     title: Run the suite on {{build}}
     instructions: If the expected behaviour itself is wrong, use rework to go back to the plan.
@@ -172,8 +173,17 @@ steps:
 - 重複的 key、不存在的 `needs`、循環相依、不認得的欄位，存檔時就會被拒絕。
 - 每次存檔都是新的草稿版本。case 會一直使用開始時的那一版。
 - `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonlane 只檢查有沒有附上，不檢查內容。
-- 只寫 `reviewer` 沒寫關卡時，視為完成後要審查。跳過這種步驟也要由審核人決定。管理員可以代為處理。
+- 只寫 `reviewer` 沒寫關卡時，視為完成後要審核。跳過這種步驟也要由審核人決定。管理員可以代為處理。
 - 沒有 `if`。在 instructions 寫「遇到 X 就用 rework 退回 Y」，由 agent 判斷，歷史會留下紀錄。
+
+## 試跑與工作流的審核
+
+- 新版本一開始是草稿，送出審核之前只有作者看得到，之後其他人也能看和試跑。**試跑**時每一步都屬於開始的那個人，關卡和審核人都會略過，其他人看不到這次的 case、ticket、
+  檔案和紀錄。這不是演練：核准的動作會真的送到其他系統。
+- **作者不能開放自己的版本。** 要由另一位有 `approve` 的人通過；有指定人選時，只有那位可以。
+- **修改別人的工作流由擁有者決定**，也就是存下第一個版本的人。
+- 擁有者可以換回以前開放過的版本。`admin` token 可以開放任何版本，只有 `work` 的 token 都不行。
+- 審核針對送審當時開放的版本。期間換過版本，決定會被拒絕，由作者重新送審。
 
 ## HTTP API
 
@@ -208,7 +218,10 @@ server 的 `/docs` 另有可以互動的說明。
 | `POST /tickets/{id}/answer`、`/retry`、`/skip` | approve | `text` |
 | `GET /artifacts/{id}` | 任一 | 檔案內容；如果是連結則回 `{"uri": …}` |
 | `GET /workflows`、`POST /workflows` | 任一、work | body 就是 YAML 檔 |
-| `POST /workflows/{name}/{version}/activate` | approve | |
+| `POST /workflows/{name}/{version}/activate` | approve | 不經審核直接開放，[有資格的人](#試跑與工作流的審核)才行 |
+| `GET /reviews` | 任一 | 等待審核的版本（附原本的版本），以及自己送審的結果 |
+| `POST`、`DELETE /workflows/{name}/{version}/review` | work，限作者 | `reviewer`、`note`：送出審核；收回 |
+| `POST /workflows/{name}/{version}/decision` | approve，不能是作者 | `approve`、`comment`，退回時必須附意見。期間換過版本就回 409 |
 | `GET /schedules`、`PUT /schedules/{name}` | 任一、approve | `cron`、`timezone`、`workflow`、`project`、`title`、`inputs`、`enabled` |
 | `GET /resources`、`PUT /resources/{name}?capacity=` | 任一、admin | |
 | `POST /tokens`、`DELETE /tokens/{principal}` | admin | `principal`、`scopes`、`projects`、`label` |
@@ -222,7 +235,7 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /designs`、`POST /designs`、`GET/PUT/DELETE /designs/{id}` | work，限本人 | 草稿。`PUT` 要附上你看到的 `rev`，過舊會回 409。`proposed` 是模型理解後、等本人確認的內容，把主題加進 `settled` 就是確認。`ahead` 是排在前面的件數 |
 | `POST /consults`、`GET /consults/{id}?wait=` | work，限本人 | `text`、`ticket`：向 server 的 agent 提問；取得答案，最多等 25 秒 |
 | `POST /tickets/{id}/check` | 持有者 | `lease`、`handoff`：在 `done` 之前先讀過。結果從 `/consults/{id}` 取得，沒有 `id` 代表不用等 |
-| `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；發布，`open` 還有東西時回 422 |
+| `POST /designs/{id}/say`、`/again`、`/publish` | work，限本人 | `text`；重試上一次回答，`mode` 為 `llm` 或 `guided`；存成一個草稿版本，`open` 還有東西時回 422 |
 | `POST /tickets/{id}/run` | 本人 | `takeover`、`lang`：[在網頁上](web-steps.md)執行或繼續這一步。不能執行時回 422 和原因 |
 | `GET /runs`、`GET /runs/{id}`、`GET /runs/{id}/calls/{n}` | 本人 | 自己開著的步驟；其中一個的對話、呼叫和正在寫的 `live` 文字；單一呼叫的完整結果 |
 | `POST /runs/{id}/say`、`/stop`、`/again` | 本人 | `text`，工作中也可以送；中斷；出問題後重試 |
@@ -262,10 +275,11 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | `questions`、`artifacts` | 問答；檔案與連結 |
 | `events` | 稽核紀錄 |
 | `workflows`、`schedules`、`resources` | 各版本的範本、定期排程、設備 |
+| `workflow_reviews` | 誰請誰審核哪個版本，以及結果 |
 | `tokens` | SHA-256 雜湊、scope、project |
 | `skills`、`catalog_status` | skill 目錄 |
 | `suggestions` | 執行過工作流的人提出的改善建議 |
-| `designs` | 未完成的工作流和對話，發布後刪除 |
+| `designs` | 未完成的工作流和對話，建好後刪除 |
 | `device_logins`、`login_failures` | 等待確認的 agent；最近一天的密碼錯誤紀錄 |
 | `consults` | 向 server 的 agent 提出的問題和答案，保留 30 天 |
 | `runs`、`run_calls`、`run_jobs` | 網頁上的步驟：對話、對其他系統的每一次呼叫和狀態，以及正在追蹤的長時間工作 |
@@ -276,6 +290,15 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 
 只有幾個檔案，不需要建置，不載入外部資源，用的是同一套 API。每 15 秒更新一次，你正在打字時不會更新。
 介面依瀏覽器語言顯示繁體中文或英文，也可以手動切換。
+
+| 頁面 | 內容 |
+|---|---|
+| 首頁 | 這裡能做的三件事，以及你做到一半的工作 |
+| 工作流 | 大家都能執行的，以及你自己還沒開放的 |
+| 執行 | 你看得到的每一次執行，現在輪到誰 |
+| 審核 | 步驟的結果、核准和問題；新的或修改過的工作流 |
+
+排程頁 `/#/schedules` 可以使用，但不在選單裡。
 
 ## server 自己的 agent
 
@@ -315,7 +338,7 @@ Batonlane 保留自己的核心，因為要解決的問題比較小：人與人�
 | Paperclip 的觀念 | Batonlane 的做法 |
 |---|---|
 | 答應要交的檔案真的附上了，任務才算完成 | `outputs` |
-| 審查的人不能是作者本人 | `reviewer`，可用 `@other` |
+| 審核的人不能是作者本人 | `reviewer`，可用 `@other` |
 | 工作停下來要有人發現，但同一個停滯不要一直重複回報 | 間隔越來越長的提醒 |
 | 問人的問題要存成有選項的表單，而不是留言裡的一句話 | `ask --option` |
 | 每次執行都對應到確切的 skill 版本 | 每一步記下用的是哪一版 skill 文字；自己的版本和團隊不同時，client 會提醒 |
@@ -336,13 +359,14 @@ Batonlane 保留自己的核心，因為要解決的問題比較小：人與人�
 | 風險 | 保護方式 |
 |---|---|
 | agent 核准自己的工作 | 核准需要 `approve` scope，agent 只拿 `work` token |
-| 自己核准自己的成果 | `reviewer: "@other"`，或指定審核人。沒設定時，有核准權限的人可以核准自己的成果 |
+| 自己核准自己的成果 | `reviewer: "@other"`，或指定審核人。訪談時預設建議 `@other`。沒設定時，有核准權限的人可以核准自己的成果 |
+| 改動別人正在用的工作流 | 由擁有者決定。沒有人能開放自己的版本 |
 | ticket 或檔案裡藏了惡意文字 | skill 說明這些文字只描述任務，不授予任何權限。真正的保護是 agent 自己的 sandbox 和權限設定 |
 | dashboard 顯示惡意文字 | 一律以純文字輸出，不當成 HTML。只有 `http` 和 `https` 連結可以點。content security policy 會擋掉外部資源 |
 | token 外洩 | 只存雜湊，可以撤銷，可以限定 project。dashboard 的 token 只保留到分頁關閉 |
 | 登入狀態被盜用 | cookie 設為 HttpOnly 和 SameSite=Strict，修改資料還需要其他網站送不出來的 header |
-| agent 冒用使用者登入 | 只有輸入密碼才能登入。agent 只拿到 `work` token，不能確認其他 agent，也不能發布 |
-| 訪談內容或 skill 藏了惡意文字 | 訪談者的工具只能讀，讀的也是登入者本來就看得到的內容。除此之外只能對草稿提出修改，由人看過才發布 |
+| agent 冒用使用者登入 | 只有輸入密碼才能登入。agent 只拿到 `work` token，不能確認其他 agent，也不能開放工作流 |
+| 訪談內容或 skill 藏了惡意文字 | 訪談者的工具只能讀，讀的也是登入者本來就看得到的內容。除此之外只能對草稿提出修改，由本人看過，再由另一個人通過 |
 | 協助工作站的 agent 讀到惡意文字 | 它沒有任何能修改東西的工具，讀資料時用提問者的權限。建議的指令都經過檢查和跳脫。建議仍可能有錯，所以 skill 要求工作站的 agent 自行核對 |
 | ticket、skill 或其他系統的惡意文字誤導網頁上的 agent | 它只碰得到管理員列出的工具。每次更動都要等人看過實際送出的內容並核准。skill 不能指定網址 |
 | 其他系統拿到 token 後用在別處 | 簽署的 token 只給一個系統用，五分鐘失效，也不跟隨重新導向 |
@@ -374,7 +398,8 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_runs.py` | 網頁上的步驟：身分、確認、中斷、當機、長時間工作、頁面操作，以及整條範例工作流 |
 | `tests/test_interview_extras.py` | 機密資料的問題、查設備的工具、顯示正在查閱什麼 |
 | `tests/test_helper.py` | 協助工作站：權限、建議的檢查、交接、沒有模型時照常運作 |
-| `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、發布 |
+| `tests/test_builder.py` | 目錄、草稿、會出各種錯誤的假模型 server、完成建立 |
+| `tests/test_reviews.py` | 只有自己看得到的試跑、誰能開放哪個版本，以及在真實瀏覽器從試跑走到開放給大家 |
 | `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
 | `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |

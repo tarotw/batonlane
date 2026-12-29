@@ -78,24 +78,29 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     expect(cards.nth(2)).to_contain_text("Look at the logs")
     expect(page.locator(".bubble").nth(1)).to_have_text("新 build 要測試")
 
-    page.get_by_label("英文短名").fill("Page Flow")
-    page.get_by_role("button", name="發布", exact=True).click()
-    expect(page.locator("#flash")).to_contain_text("件事沒決定，決定後才能發布")
+    page.get_by_label("名稱").fill("頁面流程")
+    page.get_by_role("button", name="完成", exact=True).click()
+    expect(page.locator("#flash")).to_contain_text("件事沒決定，決定後才能完成")
     settled = page.locator("#draft .settled")
     while not settled.count():  # every question that is left comes with an answer to click on
         n = page.locator(".bubble").count()
         assert n < 40
         page.locator(".options .suggested").click()
         expect(page.locator(".bubble")).to_have_count(n + 2)
-    expect(cards.nth(3)).to_contain_text("完成後審查")
+    expect(cards.nth(3)).to_contain_text("完成後審核")
     expect(settled).to_have_text("都決定好了。")
-    page.get_by_role("button", name="發布", exact=True).click()
-    expect(page.get_by_role("status")).to_contain_text("page-flow 已發布")
+    page.get_by_role("button", name="完成", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("頁面流程建好了")
+
+    # A trial is hers alone. Without a model that uses tools, the first step has to be done in her own agent.
     page.get_by_label("build", exact=True).fill("B42")
-    page.get_by_role("button", name="在這裡開始").click()
-    expect(page.locator("h1")).to_contain_text("page-flow B42")
+    page.get_by_role("button", name="開始試跑").click()
+    expect(page.locator("h1")).to_contain_text("頁面流程 B42")
+    expect(page.locator("main")).to_contain_text("試跑，只有你看得到")
     expect(page.locator("main")).to_contain_text("Run B42 on the bench")
-    page.get_by_role("link", name="待我處理").click()
+    page.get_by_role("link", name="首頁").click()
+    expect(page.locator("[data-mine]")).to_contain_text("輪到你了")
+    page.locator("[data-mine]").get_by_text("改用我自己的 agent").click()
     expect(page.locator("[data-mine]")).to_contain_text(re.compile(r"用 Batonlane 接手 T-\d+"))
 
 
@@ -135,7 +140,7 @@ def test_confirming_an_agent(api, page_as):
     page.get_by_role("button", name="Yes, connect it").click()
     expect(page.get_by_role("status")).to_contain_text("It is connected")
     assert api.post("/v1/device/token", json={"device_code": ask["device_code"]}).status_code == 200
-    page.get_by_role("link", name="My agents").click()
+    page.get_by_role("link", name="Connect your own agent").click()
     page.reload()
     page.get_by_role("button", name="Disconnect codex on laptop").first.click()
     expect(page.locator("main")).to_contain_text("Nothing is connected yet")
@@ -187,7 +192,7 @@ def test_the_person_confirms_what_the_model_understood(folder, page_as, model): 
     page = page_as("bob", "workflows")
     page.get_by_role("button", name="New workflow").click()
     step = {"op": "step", "key": "a", "title": "Plan", "skill": "test-planner", "assignee": "@starter"}
-    settle = [{"op": "settle", "topic": k, "summary": NASTY} for k in ("gates", "confidential")]
+    settle = [{"op": "settle", "topic": k, "summary": NASTY} for k in ("inputs", "gates", "confidential")]
     gate = {**step, "approve_before": True, "reviewer": "alice"}
     model.answers = [{"message": "Please confirm.", "changes": [{"op": "workflow", "name": "bobs", "description": "d"}, gate, *settle]}]  # fmt: skip
     expect(page.locator(".bubble")).to_have_count(1)
@@ -197,13 +202,14 @@ def test_the_person_confirms_what_the_model_understood(folder, page_as, model): 
     expect(gates).not_to_contain_text("onerror")
     expect(secret).to_contain_text("onerror")
     assert page.locator("main img").count() == 0
-    page.get_by_role("button", name="Publish", exact=True).click()
-    expect(page.locator("#flash")).to_contain_text("2 things are still open")
+    page.get_by_role("button", name="Finish building", exact=True).click()
+    expect(page.locator("#flash")).to_contain_text("3 things are still open")
+    page.get_by_role("group", name="Inputs").get_by_role("button", name="Yes, that is right").click()
     secret.get_by_role("button", name="No, change it").click()
     expect(page.locator("#answer")).to_have_value("Confidential data is not right: ")
     secret.get_by_role("button", name="Yes, that is right").click()
     expect(secret).to_have_count(0)
     gates.get_by_role("button", name="Yes, that is right").click()
     expect(page.locator("#draft .settled")).to_have_text("Everything is decided.")
-    page.get_by_role("button", name="Publish", exact=True).click()
-    expect(page.get_by_role("status")).to_contain_text("bobs is published")
+    page.get_by_role("button", name="Finish building", exact=True).click()
+    expect(page.get_by_role("status")).to_contain_text("bobs is ready")

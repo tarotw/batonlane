@@ -162,6 +162,7 @@ class SkillIn(BaseModel):
 class DesignIn(BaseModel):
     lang: Literal["en", "zh"] = "en"
     base: str | None = None
+    version: int | None = None
 
 
 class DesignEdit(BaseModel):
@@ -186,6 +187,7 @@ class CaseIn(BaseModel):
     inputs: dict[str, str | int | float | bool] = {}
     steps: list[Step] | None = None
     external_ref: str | None = Field(default=None, max_length=200)
+    trial: int | None = None  # a version of the workflow to try. Only the starter sees the case
 
 
 class ClaimIn(BaseModel):
@@ -258,6 +260,11 @@ class DecisionIn(BaseModel):
     comment: str = Field(default="", max_length=4000)
 
 
+class ReviewIn(BaseModel):
+    reviewer: Slug | None = None  # an account. Left out: anyone who may approve
+    note: str = Field(default="", max_length=4000)
+
+
 class RunIn(BaseModel):
     lang: Literal["en", "zh"] = "en"
     takeover: bool = False
@@ -327,6 +334,7 @@ def _web_file(name: str, kind: str) -> None:
 
 _web_file("builder.js", "text/javascript")
 _web_file("run.js", "text/javascript")
+_web_file("review.js", "text/javascript")
 _web_file("batonlane.css", "text/css")
 _web_file("icon.svg", "image/svg+xml")
 
@@ -454,7 +462,7 @@ def my_designs(a: Me):
 
 @app.post("/v1/designs", status_code=201)
 def new_design(a: Me, b: DesignIn):
-    return designs.create(a, b.lang, b.base)
+    return designs.create(a, b.lang, b.base, b.version)
 
 
 @app.get("/v1/designs/{did}")
@@ -508,7 +516,7 @@ def create_case(a: Me, b: CaseIn):
     steps = _steps(b.steps) if b.steps else None
     cid = service.create_case(
         a, project=b.project, title=b.title, goal=b.goal, workflow_name=b.workflow, inputs=b.inputs, steps=steps,
-        external_ref=b.external_ref,
+        external_ref=b.external_ref, trial=b.trial,
     )  # fmt: skip
     return service.context(a, cid)
 
@@ -776,9 +784,8 @@ def close_suggestion(a: Me, sid: int):
 def workflows(a: Me):
     rows = service.table(a, "workflows")
     for w in rows:
-        if w["state"] == "active":
-            wf = workflow.parse(w["source"])
-            w["about"] = wf.model_dump(include={"description", "inputs", "steps"})
+        if w["state"] == "active" or w["created_by"] == a.name:
+            w["about"] = _about(w["source"])
     return rows
 
 
@@ -794,6 +801,39 @@ async def save_workflow(a: Me, request: Request):
 def activate(a: Me, name: str, version: int):
     service.activate_workflow(a, name, version)
     return {"state": "active"}
+
+
+@app.get("/v1/reviews")
+def reviews(a: Me):
+    """Versions of workflows that wait for a review, and what was decided about the others."""
+    rows = service.reviews(a)
+    for r in rows:
+        r["about"] = _about(r.pop("source"))
+        old = r.pop("base_source")
+        r["before"] = _about(old) if old else None
+    return rows
+
+
+def _about(source: str) -> dict:
+    return workflow.parse(source).model_dump(include={"title", "description", "inputs", "steps"})
+
+
+@app.post("/v1/workflows/{name}/{version}/review", status_code=201)
+def ask_review(a: Me, name: str, version: int, b: ReviewIn):
+    service.ask_review(a, name, version, b.reviewer, b.note)
+    return {"ok": True}
+
+
+@app.delete("/v1/workflows/{name}/{version}/review")
+def withdraw_review(a: Me, name: str, version: int):
+    service.withdraw_review(a, name, version)
+    return {"ok": True}
+
+
+@app.post("/v1/workflows/{name}/{version}/decision")
+def decide_review(a: Me, name: str, version: int, b: DecisionIn):
+    service.decide_review(a, name, version, b.approve, b.comment)
+    return {"ok": True}
 
 
 @app.get("/v1/schedules")

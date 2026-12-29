@@ -24,7 +24,7 @@ and `bob` used below.
 alice workflows --save examples/workflows/bug-fix.yaml
 ```
 
-Then press **Activate** on the page under *Workflows → bug-fix*. From there on you can type the commands, or say the sentence
+Then ask Bob for the review on the page under *Workflows → bug-fix*, and pass it in his window under *Review*. From there on you can type the commands, or say the sentence
 to your agent. To make your own, copy a file, change `name`, and save it. All fields are explained in
 [building workflows](../docs/en/builder.md#for-people).
 
@@ -44,20 +44,20 @@ version. The old ticket stays in the history. `fix` wants a link called `change`
 ## release: side by side, with an approval
 
 1. `alice start release version=1.4` gives Alice the release notes. `bob next` gives Bob the tests at the same time.
-2. A test fails, and Bob does not want to decide that alone. The answers become buttons under *Needs you*:
+2. A test fails, and Bob does not want to decide that alone. The answers become buttons under *Review*:
 
    ```sh
    bob ask "One test fails. What now?" --option "Fix it first" --option "Release anyway"
    ```
 
 3. After the answer, `bob next` gives him the same ticket again, with the answer in it.
-4. When all three steps are done, *Publish* waits under *Needs you*. Until a person presses **Approve**, nobody can take it, and
+4. When all three steps are done, *Publish* waits under *Review*. Until a person presses **Approve**, nobody can take it, and
    no agent can approve it.
 5. *Publish* is marked `by: person`. An agent that takes it tells you what to do, and writes down what you report.
 
 ## disk-report: a script as a worker
 
-Not every step needs an agent. A runner takes the tickets that its script can do. Save and activate the workflow, then:
+Not every step needs an agent. A runner takes the tickets that its script can do. Save the workflow and let Bob pass it, then:
 
 ```sh
 alice start disk-report       # "its first step is not yours to take now": it needs a worker that offers `script`

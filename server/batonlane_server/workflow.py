@@ -1,5 +1,6 @@
 """Workflow files: YAML steps with dependencies, turned into tickets."""
 
+import hashlib
 import re
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Literal
@@ -12,7 +13,7 @@ from .errors import Invalid
 SLUG = r"^[a-z0-9][a-z0-9._-]{0,63}$"
 STARTER, ANYONE = "@starter", "@anyone"  # assignees that are worked out when a case is created
 OTHER = "@other"  # a reviewer: anyone but the person who did the step
-VAR = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
+VAR = re.compile(r"\{\{\s*([^\W\d]\w*)\s*\}\}")  # in any language
 
 
 class Gate(BaseModel):
@@ -70,8 +71,16 @@ class Steps(BaseModel):
         return self
 
 
+def short_name(title: str) -> str:
+    """A name for addresses and commands. A title in Chinese gives one that says nothing, but always the same."""
+    if title.isascii() and (plain := re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].strip("-")):
+        return plain
+    return "wf-" + hashlib.sha256(title.encode()).hexdigest()[:6]
+
+
 class Workflow(Steps):
     name: str = Field(pattern=SLUG)
+    title: str = Field(default="", max_length=100)  # what people call it, in their language
     description: str = ""
     inputs: list[str] = []
 
@@ -80,6 +89,7 @@ class Draft(Steps):
     """A workflow that is not finished: it may have no name and no steps yet."""
 
     name: str = Field(default="", pattern=SLUG + "|^$")
+    title: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=2000)
     inputs: list[str] = Field(default=[], max_length=50)
     steps: list[Step] = Field(default=[], max_length=200)
@@ -93,6 +103,8 @@ class Draft(Steps):
             for v in VAR.findall(" ".join([s.title, s.instructions, s.deliver, *s.outputs]))
         ]
         self.inputs = list(dict.fromkeys([*self.inputs, *used]))
+        if self.title.strip() and not self.name:
+            self.name = short_name(self.title.strip())
         if bad := [i for i in self.inputs if not VAR.fullmatch("{{" + i + "}}")]:
             raise ValueError(f"input names use letters, digits and _ only: {', '.join(bad)}")
         return self
@@ -101,7 +113,7 @@ class Draft(Steps):
 def dump(draft: Draft) -> str:
     """The YAML file for a draft, without everything that has its default value."""
     data = draft.model_dump(exclude_defaults=True)
-    order = {k: data[k] for k in ("name", "description", "inputs", "steps") if k in data}
+    order = {k: data[k] for k in ("name", "title", "description", "inputs", "steps") if k in data}
     return yaml.safe_dump(order, allow_unicode=True, sort_keys=False, width=100)
 
 

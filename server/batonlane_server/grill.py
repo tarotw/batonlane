@@ -22,9 +22,10 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from . import catalog, config, llm
 from .errors import Invalid
-from .workflow import ANYONE, OTHER, SLUG, STARTER, Draft, Step, problems
+from .workflow import ANYONE, OTHER, SLUG, STARTER, VAR, Draft, Step, problems, short_name
 
-TOPICS = ("gates", "rework", "confidential")  # about the whole workflow. Only the person settles them
+# About the whole workflow. Only the person settles them.
+TOPICS = ("inputs", "gates", "rework", "confidential")
 
 
 @dataclass
@@ -66,7 +67,8 @@ class Change(BaseModel):
     approve_before: bool | None = None
     review_after: bool | None = None
     reviewer: str | None = None
-    topic: Literal["gates", "rework", "confidential"] | None = None
+    inputs: list[str] | None = None
+    topic: Literal["inputs", "gates", "rework", "confidential"] | None = None
     summary: str | None = Field(default=None, max_length=1000)
 
 
@@ -112,6 +114,8 @@ def open_points(draft: Draft, settled: set[str]) -> list[dict]:
         takers = {people[n.key] for n in draft.steps if s.key in n.needs}
         if not s.deliver.strip() and any(t and (t != s.assignee or t == ANYONE) for t in takers):
             add("deliver", s.key)
+    if not draft.inputs and "inputs" not in settled:
+        add("inputs")
     if "gates" not in settled:
         add("gates")
     if len(draft.steps) > 1 and "rework" not in settled:
@@ -141,6 +145,10 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
                 data["name"] = c.name.strip()
             if c.description is not None:
                 data["description"] = c.description.strip()
+            if c.title is not None:
+                data["title"] = c.title.strip()[:100]
+            if c.inputs is not None:
+                data["inputs"] = c.inputs
         elif c.op == "settle":
             if not c.topic:
                 wrong.append(f"settle needs a topic: {', '.join(TOPICS)}")
@@ -167,7 +175,7 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
 def outdated(before: Draft, after: Draft) -> set[str]:
     """Topics whose confirmation no longer counts, because the person confirmed a different workflow."""
     if {s.key for s in after.steps} - {s.key for s in before.steps}:
-        return set(TOPICS)  # nobody has said anything about the new step
+        return set(TOPICS) - {"inputs"}  # nobody has said anything about the new step
     old = {s.key: (s.gate, s.reviewer) for s in before.steps}
     return {"gates"} if any(old[s.key] != (s.gate, s.reviewer) for s in after.steps) else set()
 
@@ -247,6 +255,7 @@ def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: li
             )
         else:
             s["assignee"] = who or None
+    had = any(s["gate"].values())
     for name, gate in (("approve_before", "before"), ("review_after", "after")):
         if (value := getattr(c, name)) is not None:
             s["gate"] = {**s["gate"], gate: value}
@@ -260,6 +269,8 @@ def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: li
             s["reviewer"] = who or None
     elif not any(s["gate"].values()):
         s["reviewer"] = None  # the review was taken away, and its reviewer with it
+    elif not had and not s["reviewer"]:
+        s["reviewer"] = OTHER  # nobody checks their own work, unless someone says so
 
 
 # --- the interview with a model -------------------------------------------------------------------
@@ -301,23 +312,27 @@ Answer with one JSON object and nothing else:
 
 CHANGES = """
 Each change is one of these. Leave out the fields that stay the same.
-{{"op": "workflow", "name": "short-ascii-name", "description": "what it is for and what starts it"}}
+{{"op": "workflow", "name": "short-ascii-name", "title": "what colleagues call it, in their language",
+  "description": "what it is for and what starts it", "inputs": ["build"]}}
 {{"op": "step", "key": "short-ascii-key", "title": "...", "instructions": "what to do, and: if X, use rework to go back
   to step Y", "needs": ["key of a step that must be finished first"], "by": "agent" or "person",
   "skill": "a name from SKILLS", "gap": "what skill is missing", "assignee": "{starter}", "{anyone}" or an account name,
   "deliver": "what the next step must find: files, links, numbers, decisions",
   "outputs": ["report.md"], "approve_before": true, "review_after": true, "reviewer": "{other}" or an account name}}
 {{"op": "remove", "key": "..."}}
-{{"op": "settle", "topic": "gates" or "rework" or "confidential", "summary": "what was agreed, in one or two sentences"}}
+{{"op": "settle", "topic": "inputs", "gates", "rework" or "confidential", "summary": "what was agreed, in one or two sentences"}}
 
 About the fields:
 - A new step without "needs" comes after the last one. Use "needs": [] or the same needs twice for parallel steps.
 - "by": "agent" without a skill means the agent does it with its own tools. Set it only if the person agrees.
 - "{starter}" is whoever starts the workflow. "{anyone}" is whoever is free. For a named colleague you need their account.
 - Write {{{{name}}}} in a title or instructions for what differs each time, such as {{{{build}}}}.
+- "inputs": what whoever starts it has to fill in, such as the build. Names have no spaces. Settle "inputs" only if
+  nothing differs from one time to the next.
 - "outputs": names of files or links that must be attached, or the step cannot be finished. Use it when the person
   names a concrete result, with * for the part that varies, such as "log-*.txt". Everything else goes in "deliver".
-- "reviewer": who decides at a gate. "{other}" is anyone but the person who did the step. Leave it out if anyone may.
+- "reviewer": who decides at a gate. "{other}" is anyone but the person who did the step, and is what you get if you
+  leave it out. Always ask who. "" means that anyone may, even the person who did it. Advise against that.
 - gates: "approve_before" is for a step that touches equipment, money or other people. "review_after" is for a result
   that must be checked. Settle "gates" once the person has said which steps need them, or that none do.
 - rework: settle it once you know what usually goes wrong and wrote it in the instructions, or nothing does.
@@ -334,10 +349,11 @@ KINDS = {
     "how": "which skill does this step, or is it done by hand",
     "who": "who takes this step",
     "deliver": "someone else goes on after this step: what must they find",
-    "gates": "which steps need a person's approval before, or a review after (topic to settle)",
+    "inputs": "what differs each time and is filled in at the start, such as a build number (topic to settle)",
+    "gates": "which steps need a person's approval before, or a review after, and who decides (topic to settle)",
     "rework": "what goes wrong most often, and which step it goes back to (topic to settle)",
     "confidential": "which steps handle confidential data, and where it may be stored (topic to settle)",
-    "name": "a short name for the workflow. Choose one yourself",
+    "name": "a short name and a title for the workflow. Choose them yourself",
 }
 
 
@@ -480,21 +496,25 @@ SAY = {
         "who_why": "Nothing has to wait for someone else",
         "deliver": "Someone else goes on after step {n}, “{title}”. What do they need to find? For example a file, a link or a number.",
         "deliver_short": "A short summary, with links to the files", "deliver_why": "Then the next person can start without asking",
+        "inputs": "What is different each time you do this? Whoever starts it fills that in, and every step sees it. For example: build, customer.",
+        "inputs_none": "Nothing, it is always the same", "inputs_do": "work_item", "inputs_why": "One field that says what it is about this time",
         "gates": "Where must a person look before it goes on?\n{steps}\nWrite “before 3” to approve before step 3 starts, “after 2” to review the result of step 2.",
         "gates_none": "Nowhere", "gates_do": "after {last}", "gates_why": "Someone sees the result before it counts as finished",
+        "reviewer": "Who decides there?\n{steps}\nWrite an account, such as “alice”, or one for each step, such as “3 alice”.",
+        "reviewer_other": "Anyone except the person who did the step", "reviewer_why": "Nobody checks their own work",
         "rework": "Which step goes wrong most often, and which step do you then go back to? For example “4 back to 2”, and what goes wrong.",
         "rework_none": "Nothing goes back", "rework_do": "{last} back to {before}, if the result is not right", "rework_why": "The step before is the most likely cause",
         "confidential": "Which steps handle confidential data, and where may it be stored?\n{steps}",
         "confidential_none": "None of them",
         "confidential_do": "Treat everything as confidential, and store it only inside the company", "confidential_why": "The careful choice if you are not sure",
         "rework_text": "If this goes wrong ({text}), use rework to go back to “{title}”.",
-        "name": "Last one: give it a short name in English, for example nightly-regression.",
-        "name_why": "After the first skill it uses",
+        "name": "Last one: what should your colleagues call it?",
+        "name_why": "From what you said it is for",
         "change": "What should be different? You can also change it directly on the page.",
         "heard": "Colleagues who ran it suggested:",
         "edit": "Without a language model I only know my fixed questions. Please make this change on the page itself.",
         "unclear": "I could not read that. ",
-        "done": "The workflow is complete. Check it next to this conversation, then publish it.",
+        "done": "The workflow is complete. Check it next to this conversation, then finish it and try it yourself.",
         "note": "Watch out: {text}",
     },
     "zh": {
@@ -513,21 +533,25 @@ SAY = {
         "who_why": "不用等別人",
         "deliver": "第 {n} 步「{title}」做完會換人接手。接手的人需要看到什麼？例如檔案、連結或數字。",
         "deliver_short": "簡短摘要，加上檔案連結", "deliver_why": "接手的人不用再回頭問",
-        "gates": "哪些地方要先給人看過才能繼續？\n{steps}\n「3 前」表示第 3 步開始前要核准，「2 後」表示第 2 步的結果要審查。",
+        "inputs": "每次執行時，有哪些資料不一樣？開始的人會先填好，後面每一步都看得到。例如：build 編號、客戶。",
+        "inputs_none": "沒有，每次都一樣", "inputs_do": "要處理的對象", "inputs_why": "只填一欄，說明這次處理的是什麼",
+        "gates": "哪些地方要先給人看過才能繼續？\n{steps}\n「3 前」表示第 3 步開始前要核准，「2 後」表示第 2 步的結果要審核。",
         "gates_none": "都不用", "gates_do": "{last} 後", "gates_why": "結果有人看過才算完成",
+        "reviewer": "這些地方由誰來審核？\n{steps}\n請寫帳號，例如「alice」。每一步不同人的話，寫步驟號碼和帳號，例如「3 alice」。",
+        "reviewer_other": "做這一步的人以外，誰都可以", "reviewer_why": "不會自己審自己",
         "rework": "最常出錯的是哪一步？出錯時會退回哪一步？例如「4 退回 2」，並說明是什麼狀況。",
         "rework_none": "不會退回", "rework_do": "{last} 退回 {before}，結果不對的時候", "rework_why": "最可能出錯的是前一步",
         "confidential": "哪些步驟會碰到機密資料？可以存在哪裡？\n{steps}",
         "confidential_none": "都不會",
         "confidential_do": "全部當作機密，只存在公司內部", "confidential_why": "不確定時比較保險",
-        "rework_text": "如果出錯（{text}），用 rework 退回「{title}」。",
-        "name": "最後，幫它取一個簡短的英文名稱，例如 nightly-regression。",
-        "name_why": "取自用到的第一個 skill",
+        "rework_text": "如果出錯（{text}），就退回「{title}」重做（rework）。",
+        "name": "最後，幫它取個名稱，讓同事一看就懂。中文就可以。",
+        "name_why": "取自你說的用途",
         "change": "想改哪裡？也可以直接在頁面上修改。",
         "heard": "執行過的同事有這些建議：",
         "edit": "目前沒有接上語言模型，我只會問固定的問題。這個修改請直接在頁面上進行。",
         "unclear": "我看不懂這個回答。",
-        "done": "工作流已經完整了。請在右邊確認一下，就可以發布。",
+        "done": "工作流已經完整了。請在右邊確認一下，按「完成」之後就可以先自己試跑。",
         "note": "注意：{text}",
     },
 }  # fmt: skip
@@ -628,7 +652,29 @@ def _understand(iv: Interview, asked: str, text: str, say: dict) -> tuple[list[C
         found += [Change(op="step", key=at[n].key, review_after=True) for n in after if n in at]
         if not found and text != say["gates_none"]:
             return [], unclear
+        settle = Change(op="settle", topic="gates")
+        return [*found, settle], _reviewer(draft, {c.key for c in found}, say) if found else None
+    if kind == "reviewer":
+        gated = {n: s for n, s in at.items() if s.gate.before or s.gate.after}
+        named = dict(re.findall(r"(\d+)\s*[:：=,、是給]?\s*([a-zA-Z][\w.-]*)", text))
+        one = OTHER if text == say["reviewer_other"] else text.strip().lower()
+        if one != OTHER and not re.fullmatch(SLUG, one):
+            one = None
+        if not (one or named) or set(named) - gated.keys():
+            again = _reviewer(draft, {s.key for s in gated.values()}, say)
+            again.reply.message = say["unclear"] + again.reply.message
+            return [], again
+        found = [
+            Change(op="step", key=s.key, reviewer=named.get(n) or one or s.reviewer) for n, s in gated.items()
+        ]
         return [*found, Change(op="settle", topic="gates")], None
+    if kind == "inputs":
+        if text == say["inputs_none"]:
+            return [Change(op="settle", topic="inputs")], None
+        names = [re.sub(r"\s+", "_", x.strip()) for x in re.split(r"[,，、;；\n]", text) if x.strip()]
+        if not names or any(len(n) > 40 or not VAR.fullmatch("{{" + n + "}}") for n in names):
+            return [], unclear
+        return [Change(op="workflow", inputs=names), Change(op="settle", topic="inputs")], None
     if kind == "rework":
         settle = Change(op="settle", topic="rework")
         if text == say["rework_none"]:
@@ -650,8 +696,14 @@ def _understand(iv: Interview, asked: str, text: str, say: dict) -> tuple[list[C
             settle,
         ], None
     if kind == "name":
-        return ([Change(op="workflow", name=slug(text))], None) if slug(text) else ([], unclear)
+        return [Change(op="workflow", title=text[:100], name=short_name(text))], None
     return [], None
+
+
+def _reviewer(draft: Draft, keys: set[str], say: dict) -> Turn:
+    steps = "\n".join(f"{i}. {s.title}" for i, s in enumerate(draft.steps, 1) if s.key in keys)
+    options = [Option(label=say["reviewer_other"], note=say["reviewer_why"], suggested=True)]
+    return Turn(Reply(message=say["reviewer"].format(steps=steps), options=options), "reviewer")
 
 
 def _short_name(text: str) -> str | None:
@@ -703,13 +755,14 @@ def _question(iv: Interview, draft: Draft, settled: set[str], say: dict, asked: 
         options = [Option(label=say[kind + "_none"])]
         last = draft.steps[-1]
         before = next((i for i, s in enumerate(draft.steps, 1) if s.key in last.needs), 0)
-        if kind != "rework" or before:  # without a step before it, there is none to go back to
+        if kind == "inputs":
+            options.insert(0, suggest(say["inputs_do"], say["inputs_why"]))
+        elif kind != "rework" or before:  # without a step before it, there is none to go back to
             label = say[kind + "_do"].format(last=len(draft.steps), before=before)
             options.insert(0, suggest(label, say[kind + "_why"]))
     elif kind == "name":
-        used = next((s.skill for s in draft.steps if s.skill), None)
-        if used and slug(used):
-            options = [suggest(slug(used + "-flow"), say["name_why"])]
+        first = next((x.strip() for x in re.split(r"[。;；\n]|\. ", draft.description) if x.strip()), "")
+        options = [suggest(_clip(first, 30), say["name_why"])] if first else []
     message = say[kind].format(n=n, title=step and step.title, steps=_numbers(draft))
     return Turn(
         Reply(message=message, options=options), f"{kind}:{key}" if kind in ("how", "deliver") else kind

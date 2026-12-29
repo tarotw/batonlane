@@ -703,7 +703,8 @@ def workflows(args):
     if args.save:
         r = call("POST", "/v1/workflows", raw=Path(args.save).read_bytes())
         return print(
-            f"Saved {r['name']} version {r['version']} as a draft. A person activates it on the dashboard."
+            f"Saved {r['name']} version {r['version']} as a draft. "
+            "Try it and ask a colleague for a review on its page."
         )
     rows = call("GET", "/v1/workflows")
     if args.show:

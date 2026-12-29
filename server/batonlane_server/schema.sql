@@ -242,6 +242,26 @@ CREATE TABLE IF NOT EXISTS suggestions (
 );
 CREATE INDEX IF NOT EXISTS suggestions_open ON suggestions(workflow) WHERE closed_at IS NULL;
 
+-- Someone tries a workflow before others see it. Only this person sees the case.
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS trial_of text;
+-- A version of a workflow that its author wants to open to everyone. Someone else decides.
+CREATE TABLE IF NOT EXISTS workflow_reviews (
+  id          bigserial PRIMARY KEY,
+  workflow    text NOT NULL,
+  version     int  NOT NULL,
+  base        int,                       -- the active version when it was asked. NULL: there was none
+  reviewer    text,                      -- an account. NULL: anyone who may approve
+  note        text NOT NULL DEFAULT '',
+  asked_by    text NOT NULL,
+  asked_at    timestamptz NOT NULL DEFAULT now(),
+  approved    boolean,                   -- NULL with closed_at: taken back
+  comment     text NOT NULL DEFAULT '',
+  decided_by  text,
+  closed_at   timestamptz,
+  FOREIGN KEY (workflow, version) REFERENCES workflows(name, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workflow_reviews_open ON workflow_reviews(workflow, version) WHERE closed_at IS NULL;
+
 -- What agents on workstations asked the server's own agent, and what it advised. Only the asker sees it here.
 CREATE SEQUENCE IF NOT EXISTS consult_seq;
 CREATE TABLE IF NOT EXISTS consults (

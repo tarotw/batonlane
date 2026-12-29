@@ -179,7 +179,7 @@ agent.output_validator(accept)
 - `turn`：每送出一句話就加一。舊的一輪如果晚到，因為號碼不符會被丟掉。
 - `rev`：每次草稿變動就加一。頁面拿舊版本來存檔時會收到 409，然後在新版本上重做一次修改。
 
-訪談只有本人看得到，發布後連同對話一起刪除。`agent.run` 兩次執行之間不保留任何東西，所以可以同時開好幾台 server。測試裡有 30 人各問兩輪同時進行的情境，沒有人拿到別人的答案。
+訪談只有本人看得到，建好後連同對話一起刪除。`agent.run` 兩次執行之間不保留任何東西，所以可以同時開好幾台 server。測試裡有 30 人各問兩輪同時進行的情境，沒有人拿到別人的答案。
 
 ### 3.7 退路：從最聰明退到最保守
 
@@ -251,7 +251,7 @@ Batonlane 還多了一點：右邊的草稿跟著對話長出來，而且可以�
 | 讓訪談者認識各部門的能力 | Skill 目錄的 `SKILL.md` 描述 | 不用 | 低 |
 | 改語氣、角色、整體問法 | `grill.py` 的 `INTERVIEW` | 改文字 | 低 |
 | 每條工作流都必須回答某件事 | 新增必問項目（5.3） | 要 | 中 |
-| 改變發布的條件 | `designs.publish`（5.4） | 要，幾行 | 低 |
+| 改變能不能完成的條件 | `designs.publish`（5.4） | 要，幾行 | 低 |
 | 查公司內部系統，例如設備或專案代碼 | 新增唯讀工具（5.5） | 要 | 中 |
 | 等待時顯示更多進度 | 即時進度（5.6） | 要 | 中 |
 | 每個步驟多一個結構化欄位 | 步驟欄位（5.7） | 要，牽涉較廣 | 高 |
@@ -292,10 +292,10 @@ description: What to ask when a step uses lab equipment. Open it when a step run
 **第一步，讓程式知道要問。** 在 `grill.py`：
 
 ```python
-TOPICS = ("gates", "rework", "confidential")
+TOPICS = ("inputs", "gates", "rework", "confidential")
 
 # class Change
-topic: Literal["gates", "rework", "confidential"] | None = None
+topic: Literal["inputs", "gates", "rework", "confidential"] | None = None
 
 # open_points()，放在 rework 之後
 if "confidential" not in settled:
@@ -321,7 +321,7 @@ if "confidential" not in settled:
 - 從現有工作流開始修改時，`designs.create` 會把所有主題當成已談過，所以舊的工作流不會被追問，除非模型加了新步驟。如果新規定也要套用到舊的，要改 `settled = list(grill.TOPICS)` 這一行。
 - `test_grill.py` 裡有測試寫死了主題清單，加新主題時要一起更新。
 
-### 5.4 沒答完就不准發布
+### 5.4 沒答完就不能完成
 
 這是目前的行為。頁面會列出還沒決定的事，`designs.publish` 也會擋下來，回 422：
 
@@ -330,9 +330,9 @@ if left := grill.open_points(draft, set(row["settled"])):
     raise Invalid("still open: " + ...)
 ```
 
-等待使用者確認的主題也算沒答完。要放寬的話，在這裡把可以略過的種類從 `left` 拿掉，並同步改 `builder.js` 的 `publish`。
+等待使用者確認的主題也算沒答完。要放寬的話，在這裡把可以略過的種類從 `left` 拿掉，並同步改 `builder.js` 的「完成」按鈕。
 
-這只管得到網頁。從命令列用 `batonlane workflows --save` 存的工作流走另一條路，不過它只會存成草稿，還要有人啟用。
+這只管得到網頁。從命令列用 `batonlane workflows --save` 存的工作流走另一條路，不過它只會存成草稿，還要由同事審核通過。
 
 ### 5.5 新增查詢內部系統的工具
 
@@ -491,7 +491,7 @@ docker compose exec server python -m batonlane_server.llm_check --show
 - 帳號只檢查格式，不檢查這個人是否存在。需要的話可以照 5.5 加一個查詢同事的工具。
 - 沒有記錄每一輪用了多少 token、呼叫幾次。要評估成本，得在 `agent.Result` 補上用量。
 - 訪談 prompt 是英文，只有輸出語言會切換。支援的介面語言是中文和英文。
-- 檢查能擋住不存在的 skill 和矛盾的步驟，但擋不住「合理卻不符合事實」的內容，所以發布前仍要由使用者看過。
+- 檢查能擋住不存在的 skill 和矛盾的步驟，但擋不住「合理卻不符合事實」的內容，所以仍要由使用者看過、試跑，再請同事審核。
 - 使用者確認退回規則和機密資料時，看到的是模型寫的摘要。程式沒有比對摘要和步驟裡的說明是否一致，要打開步驟才看得到實際寫了什麼。
 
 ### 6.5 建議路線
@@ -499,7 +499,7 @@ docker compose exec server python -m batonlane_server.llm_check --show
 1. **接上公司的模型，跑 `llm_check --show`。** 先知道模型行不行，再談客製化。
 2. **挑兩條真實流程，寫成情境檔。** 這是之後所有修改的比較基準。
 3. **把常漏問的事寫成兩三份指南。** 用情境檔確認有改善。
-4. **把公司硬性規定變成必問項目**。沒答完本來就不能發布。
+4. **把公司硬性規定變成必問項目**。沒答完本來就不能完成。
 5. **開放給第一批使用者**，請他們同時試用第 7 節的工作站提問。
 6. **依使用者的回饋加工具**，一次一個。
 

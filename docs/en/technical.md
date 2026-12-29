@@ -151,8 +151,9 @@ Each server does this every 5 seconds. No leader is needed.
 
 ```yaml
 name: regression                 # a-z 0-9 . _ -
+title: Regression                # optional. What people see, in any language
 description: Regression for a new build
-inputs: [build]                  # required when a case is created
+inputs: [build]                  # required when a case is created. In any language, without spaces
 steps:
   - key: plan                    # unique in the file
     title: Plan the regression for {{build}}
@@ -186,6 +187,16 @@ steps:
 - There is no `if`. Write "if X, use rework to go back to Y" in the instructions; the agent decides, and the history shows
   it.
 
+## Trial runs and reviews of workflows
+
+- A new version is a draft, and only its author sees it, until they ask for a review. Then others can see and try it too. In a **trial**, every step belongs to the person
+  who started it, and gates and reviewers are left out. Nobody else sees the case, its tickets, files or events. It is not a rehearsal:
+  approved calls to other systems are carried out.
+- **The author never opens their own version.** Another person with `approve` does, and if one was named, only that one.
+- **A change to someone else's workflow is decided by the owner,** who is whoever saved its first version.
+- The owner may go back to a version that was open before. An `admin` token may open any version. A token with only `work` may open none.
+- A review is tied to the version that was open when it was asked for. If that has changed, the decision is refused, and the author asks again.
+
 ## HTTP API
 
 All paths start with `/v1` and need `Authorization: Bearer <token>`. `X-Batonlane-Platform` is optional and only recorded.
@@ -196,7 +207,7 @@ The server also publishes an interactive description at `/docs`.
 | Method and path | Needs | Body and notes |
 |---|---|---|
 | `GET /me` | any | Name, scopes, projects |
-| `POST /cases` | work | `project`, `title`, `goal`, and either `workflow` + `inputs` or `steps`. The same `external_ref` returns the existing case |
+| `POST /cases` | work | `project`, `title`, `goal`, and either `workflow` + `inputs` or `steps`. The same `external_ref` returns the existing case. `trial`: a version of the workflow to try, see [below](#trial-runs-and-reviews-of-workflows) |
 | `GET /cases?state=`, `GET /cases/{id}` | any | List; or one case with steps, handoffs, files and questions |
 | `GET /cases/{id}/events?after=` | any | Audit trail, 500 at a time |
 | `POST /cases/{id}/tickets` | work | One step, as in a workflow. `needs` holds ticket ids |
@@ -219,7 +230,10 @@ The server also publishes an interactive description at `/docs`.
 | `POST /tickets/{id}/answer`, `/retry`, `/skip` | approve | `text` |
 | `GET /artifacts/{id}` | any | The file, or `{"uri": …}` for a link |
 | `GET /workflows`, `POST /workflows` | any, work | The YAML file as the body |
-| `POST /workflows/{name}/{version}/activate` | approve | |
+| `POST /workflows/{name}/{version}/activate` | approve | Opens it without a review, if you are [allowed to](#trial-runs-and-reviews-of-workflows) |
+| `GET /reviews` | any | Versions that wait for a review, with the version from before, and what was decided about yours |
+| `POST`, `DELETE /workflows/{name}/{version}/review` | work, author | `reviewer`, `note`: ask for a review; take it back |
+| `POST /workflows/{name}/{version}/decision` | approve, not the author | `approve`, `comment`. Needs a comment to send it back. 409 if another version was opened meanwhile |
 | `GET /schedules`, `PUT /schedules/{name}` | any, approve | `cron`, `timezone`, `workflow`, `project`, `title`, `inputs`, `enabled` |
 | `GET /resources`, `PUT /resources/{name}?capacity=` | any, admin | |
 | `POST /tokens`, `DELETE /tokens/{principal}` | admin | `principal`, `scopes`, `projects`, `label` |
@@ -233,7 +247,7 @@ The server also publishes an interactive description at `/docs`.
 | `GET /designs`, `POST /designs`, `GET/PUT/DELETE /designs/{id}` | work, owner | Drafts. `PUT` needs the `rev` you saw, and answers 409 if it is old. `proposed` holds what the model understood and the person has yet to confirm, by adding the topic to `settled`. `ahead` is how many wait in the queue before this one |
 | `POST /consults`, `GET /consults/{id}?wait=` | work, own | `text`, `ticket`: a question to the server's agent; the answer, waiting up to 25 seconds |
 | `POST /tickets/{id}/check` | holder | `lease`, `handoff`: have it read before `done`. The answer comes from `/consults/{id}`; no `id` means nothing to wait for |
-| `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; publish, which answers 422 while something is `open` |
+| `POST /designs/{id}/say`, `/again`, `/publish` | work, owner | `text`; repeat the last answer, with `mode` `llm` or `guided`; save it as a draft version, which answers 422 while something is `open` |
 | `POST /tickets/{id}/run` | person | `takeover`, `lang`: do the step [on the web page](web-steps.md), or go on with it. 422 with the reason if that is not possible |
 | `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/calls/{n}` | person, own | What you have open; one with its messages, calls and `live` text; the whole result of one call |
 | `POST /runs/{id}/say`, `/stop`, `/again` | person, own | `text`, also while it works; stop it; try again after a problem |
@@ -273,10 +287,11 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `questions`, `artifacts` | Questions with answers; files and links |
 | `events` | The audit trail |
 | `workflows`, `schedules`, `resources` | Templates by version, cron entries, equipment |
+| `workflow_reviews` | Who asked whom to pass which version, and the answer |
 | `tokens` | SHA-256 hashes, scopes, projects |
 | `skills`, `catalog_status` | The skill catalog |
 | `suggestions` | What people who ran a workflow would change about it |
-| `designs` | Unfinished workflows with their conversation. Deleted when published |
+| `designs` | Unfinished workflows with their conversation. Deleted when finished |
 | `device_logins`, `login_failures` | Agents waiting to be confirmed; wrong passwords of the last day |
 | `consults` | Questions to the server's agent and its answers, for 30 days |
 | `runs`, `run_calls`, `run_jobs` | Steps on the web page: the conversation, every call to another system with its state, and long work that is followed |
@@ -287,6 +302,15 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 
 A few files without a build step or outside resources. It uses the same API as everyone else. It refreshes every 15
 seconds, but not while you are writing. English or Traditional Chinese follows the browser and can be switched.
+
+| Page | Shows |
+|---|---|
+| Home | The three things to do here, and what you are in the middle of |
+| Workflows | What everyone can run, and your own that are not open yet |
+| Runs | Every case you may see, and whose turn it is |
+| Review | Results, approvals and questions; new and changed workflows |
+
+The page for schedules, `/#/schedules`, works but is not in the menu.
 
 ## The server's own agent
 
@@ -352,13 +376,14 @@ Left out on purpose:
 | Risk | Protection |
 |---|---|
 | An agent approves its own work | Approving needs the `approve` scope. Agents get `work` tokens |
-| Someone waves their own work through | `reviewer: "@other"`, or a named reviewer. Without it, anyone who may approve can approve their own |
+| Someone waves their own work through | `reviewer: "@other"`, or a named reviewer. The interview suggests `@other`. Without a reviewer, anyone who may approve can approve their own |
+| Someone changes a workflow that others rely on | The owner decides. Nobody opens their own version |
 | Hostile text in a ticket or a file | The skill says such text describes the task and grants nothing. The real protection is the agent's own sandbox and permissions |
 | Hostile text on the dashboard | Everything is written as text, never as HTML. Only `http` and `https` links are clickable. A content security policy blocks outside resources |
 | A leaked token | Only hashes are stored. Tokens can be revoked and limited to projects. The dashboard keeps its token until the tab closes |
 | A stolen session | The cookie is HttpOnly and SameSite=Strict, and changes also need a header that another website cannot send |
-| An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or publish |
-| Hostile text in the interview or a skill | The interviewer's tools only read what everyone who signs in may read. Otherwise it can only propose changes to a draft, which a person sees and publishes |
+| An agent signs in as its user | Sessions come only from a password. Agents get `work` tokens, and cannot confirm other agents or open workflows |
+| Hostile text in the interview or a skill | The interviewer's tools only read what everyone who signs in may read. Otherwise it can only propose changes to a draft, which a person sees, and another person passes |
 | Hostile text in a ticket or file that the helper reads | It has no tool that changes anything, and reads with the rights of whoever asks. Commands it proposes are checked and quoted. Its advice may still be wrong, which is why the skill tells agents to check it |
 | Hostile text in a ticket, a skill or another system misleads the agent on the web page | It reaches only the tools an administrator listed. Every change waits for a person who sees exactly what is sent. A skill cannot name an address |
 | Another system gets a token and uses it elsewhere | A signed token is for one system and five minutes. Redirects are not followed |
@@ -393,7 +418,8 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_runs.py` | Steps on the web page: identity, confirming, stopping, crashes, long work, the page itself, and the example from start to end |
 | `tests/test_interview_extras.py` | The question about confidential data, the equipment tool, showing what is being read |
 | `tests/test_helper.py` | Help for workstations: rights, checked proposals, handoffs, going on without a model |
-| `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, publishing |
+| `tests/test_builder.py` | Catalog, drafts, a fake model server with every kind of failure, finishing |
+| `tests/test_reviews.py` | Trials that only one person sees, who may open which version, and the way from a trial to everyone in a real browser |
 | `tests/test_builder_page.py` | Building and starting a workflow in a real browser |
 | `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |
 | `tests/test_dashboard.py` | Every human step, in a real browser, including hostile content |

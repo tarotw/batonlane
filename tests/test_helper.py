@@ -105,7 +105,8 @@ def test_finding_work_from_a_description(case, tool_model, user):
     name = "wf-" + w.name
     boss = user(scopes=["work", "approve"])
     boss.api.post("/v1/workflows", content=f"name: {name}\ndescription: Nightly suite\nsteps: [{{key: a, title: 'Test {{{{build}}}}'}}]\ninputs: [build]", headers=boss.headers)  # fmt: skip
-    boss("POST", f"/workflows/{name}/1/activate")
+    boss("POST", f"/workflows/{name}/1/review", {}, 201)
+    user(scopes=["approve"])("POST", f"/workflows/{name}/1/decision", {"approve": True})
     tool_model.answers = [
         [("find_tickets", {"words": "nightly suite"}), ("find_workflows", {"words": "nightly suite"}), ("find_skills", {"words": "zzz"})],
         advice("That is it.", ("take", ids["bench"]), ("start", name)),

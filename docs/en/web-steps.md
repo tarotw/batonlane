@@ -16,13 +16,14 @@ handed to Claude Code, Codex or OpenCode, and back: it is the same ticket.
 
 ## For people
 
-1. Open the step under *Needs you* or in the case, and press **Do it here**.
+1. Start a workflow, and its first step opens. A step that a colleague hands to you is on your *Home* page: press **Do it here**.
 2. The agent reads the step, the skill and the handoffs before it, and begins. You see its words while it writes them, and every
    tool it uses. Click on a tool to see what was sent and what came back.
 3. **Speak up any time.** What you write while it works reaches it before its next thought. **Interrupt** stops it.
-4. **Before it changes something in another system, it asks.** The card shows exactly what will be sent. Approve all of it, or
+4. **Before it changes something in another system, it asks.** The card says in plain words what it wants to do, and shows exactly what will be sent. Approve all of it, or
    only some, and say why not to the rest.
-5. At the end you get the handoff to read and correct. **Finish this step** passes it on, and offers the next step.
+5. At the end you get the result to read and correct. The button says what happens next: go on with the next step, hand it to a
+   colleague, or send it for review.
 
 **Attach a file** adds one from your machine to the step, and the agent can read it if it is text.
 
@@ -67,6 +68,7 @@ explains every field:
 
 ```yaml
 - name: lab
+  title: Test lab           # what people call it
   description: Benches, test runs and their logs
   url: https://lab.example.com/mcp
   identity: signed          # or service, with token_env: the server's environment variable that has the token
@@ -75,7 +77,13 @@ explains every field:
   tools:
     list_benches: read      # used without asking
     start_run: confirm      # a person approves every call
+  labels:                   # what each tool does, in the words of your colleagues
+    list_benches: look for a free bench
+    start_run: start a test run
 ```
+
+- **Write `title` and `labels` in your colleagues' language.** They are what a person reads before approving: "start a test run in
+  Test lab". Without them, the names of the tool and the connection are shown.
 
 - **A tool that is not listed does not exist for the agent.** When a system gets a new tool, nothing changes until you add it.
 - **Long work:** `jobs` says which tool starts it and which one tells its state:
