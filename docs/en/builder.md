@@ -54,13 +54,28 @@ filled in at every start. For every step it records:
 | `skill` | The skill the agent must use. If a colleague does not have it, `batonlane skills --install NAME` gets it |
 | `by: person` | Done by hand. The agent tells the user what to do and records the result. Runners skip it |
 | `gap` | The skill that is missing. All gaps are listed on the *Skills* page |
-| `assignee` | An account, `@starter` (whoever starts the workflow) or `@anyone` |
+| `assignee` | An account, `"bob, eva"` (whichever of them is free), `@starter` (whoever starts the workflow) or `@anyone` |
 | `deliver` | What the next person must find |
 | `outputs` | Files or links that must be attached. The step cannot be finished without them |
-| `reviewer` | Who approves or reviews: an account, or `@other`, anyone but the person who did it |
+| `approvers` | Who has to agree before the step starts |
+| `reviewers` | Who has to accept the result before anyone goes on. In both lists each one decides, in that order. `"nina, mia"` in one line means that either is enough, `@other` is anyone but the person who did it |
+| `rework` | Ways back that are known beforehand: to which earlier step, and when. Whoever does or reviews the step can take them |
+| `results` | How the step can turn out, when that decides what comes next. Whoever does it picks one |
+| `only_if` | The step is only done after these results of an earlier step. Otherwise it is left out |
 
 **Workflows get better by being used.** Whoever runs one can tell their agent what got in the way. It appears on the
 workflow's page, and *Change* starts the conversation with it. Press *Handled* when it is dealt with.
+
+**What you can set, and what then holds.** All of it can be said in the conversation or changed by hand on a step, and the graph shows it:
+
+| On the page | In the graph | During a run |
+|---|---|---|
+| Approval before, by one person or several | A badge at the top of the step | Nobody can take the step before they agree, each in turn |
+| Review after, by one person or several | A badge at the bottom | The next step stays closed until the last one agrees |
+| Who does it | The lane | Nobody else can take it. An account that the directory does not know is refused |
+| What is handed on, and files that must be attached | The label below the step | Without the files it cannot be finished |
+| Going back | A dashed line with the reason | That step and all after it are done again, with their approvals |
+| Results and *only if* | Dashed lines with the result, also straight to the end | Only the chosen way is done. The rest is marked as left out |
 
 **Who opens a workflow to everyone:**
 
@@ -137,7 +152,8 @@ skills.git/
 - A folder works too: Compose mounts `./catalog`, or the folder in `BATONLANE_CATALOG_PATH`; elsewhere set `BATONLANE_CATALOG_DIR`. If both
   are set, git wins.
 - The team is `metadata.owner` in the front matter, otherwise the first folder.
-- **The description decides whether a skill is found.** Say what it does and when to use it, in the words people use.
+- **The description decides whether a skill is found.** Say what it does and when to use it, in the words people use. The *Skills* page
+  lists those that hardly say anything. English descriptions are also found with everyday Chinese words, and the other way round.
 - Folders that cannot be read, and names used twice, are listed at the bottom of the *Skills* page.
 - Everyone who can sign in can read and install these skills.
 
@@ -170,7 +186,7 @@ BATONLANE_LLM_API_KEY='...'
 | `BATONLANE_LLM_CONCURRENCY` | People whose question is worked on at the same time, per server, default 16. More wait in a queue that all servers share |
 | `BATONLANE_LLM_PER_PERSON` | How many of these places one person can have, on all servers together, default 2 |
 | `BATONLANE_ALIVE_SECONDS` | If a server dies, another one takes over its unfinished answers after this many seconds, default 30 |
-| `BATONLANE_LLM_MAX_SKILLS` | Skills described in one prompt, default 80. With more, the most related are chosen |
+| `BATONLANE_LLM_MAX_SKILLS` | Skills described in full in one prompt, default 80. With more, the most related are chosen, the next 400 are shown with one short line, and the rest can be searched |
 | `SSL_CERT_FILE` | A company CA: `/certs/company-ca.pem` |
 
 **The model should be able to call tools.** Then it reads the skills and the existing workflows before it asks. An
@@ -196,6 +212,16 @@ do: the right skills in the right order, hand-overs, approvals, and a missing sk
 an exit code. Use it to compare models and after every change of the prompt. `--runs 5` shows how steady a model is, and
 `--file` takes your own employees in the format of
 [`llm_check.yaml`](../../server/batonlane_server/llm_check.yaml).
+
+`--hard` is the test to trust more: six employees whose work has branches, ways back, two people who sign one after the other and three
+labs at once, and a catalog of 127 made-up skills from 14 departments, with similar names, thin descriptions and outdated ones. Expect it to take
+an hour or more with a slow model.
+
+**What has been tried so far.** With no company model at hand, Claude played both sides, separately: one Claude (Sonnet, twice the
+smaller Haiku) answered as the model behind the API, another one (Sonnet) used the real page as an employee who knows only their own work. The eleven workflows that came out are in
+[`tests/interviews.yaml`](../../tests/interviews.yaml), and `tests/test_interviews.py` runs each of them in every way it can go while
+everyone else tries to get around the approvals. That says the page and the rules can carry such work. It does not say how your model asks,
+or how real colleagues answer. For that, run `--hard`, and then sit next to three colleagues.
 
 ## Teaching the interviewer
 
@@ -275,7 +301,8 @@ sequenceDiagram
 - **Every question has a suggested answer.** A model that leaves it out is asked for it once. Only the opening question, and
   the list of steps in the fixed questions, have none, because only the person knows.
 - **Inputs, approvals, rework and confidential data are settled by the person, not the model.** The model writes down what it
-  understood, and the person confirms it. If the model later changes an approval or adds a step, they confirm again.
+  understood, and the person confirms it. Approvals, ways back and branches are read out from the
+  workflow itself, so they confirm what will happen and not what the model says about it. If the model later changes one of them or adds a step, they confirm again.
 - **Nothing can be finished while something is open.** That holds without a model too: the fixed questions, or the page
   itself, can decide everything.
 - **The interviewer can only read.** It has no shell, no files and no network, and never runs a skill. Skills run when

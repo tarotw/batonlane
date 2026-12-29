@@ -48,7 +48,7 @@ in the browser. If it cannot reach the server, read `references/setup.md`.
 
 | Situation | Command |
 |---|---|
-| Finished | `batonlane done -f handoff.json` |
+| Finished | `batonlane done -f handoff.json`, with `--result "..."` if the ticket lists results |
 | A person must decide or knows the answer | `batonlane ask "question"`, with `--option "..."` for each likely answer |
 | Waiting for something slow, such as a long test run | `batonlane release --after 2h "job 881 is running, check its result"` |
 | Someone else should continue | `batonlane release --to bob "what is done, what is left"` |

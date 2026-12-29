@@ -202,5 +202,6 @@ const SERVER_ZH = [
   [/^The account or the password is wrong\.$/, "帳號或密碼不正確。"], [/^Your account is fine, but you are not in a group.*$/, "帳號沒問題，但你不在可以使用 Batonlane 的群組裡。"], [/^this code does not exist.*$/, "這個代碼不存在、用過了，或已經過期。"],
   [/^\S+ is not finished: say how it turned out.*One of: (.+)$/, "還不能完成：請先選結果是哪一種（$1）。"], [/^\S+ is for one of: (.+)$/, "這一步是給 $1 其中一人做的。"], [/^you already decided about \S+\. A second.*$/, "你已經同意過了，要由第二個人決定。"], [/^\S+ cannot be skipped, because.*$/, "這一步不能跳過，因為後面要做什麼會看它的結果。"], [/^\S+ is not an earlier step of \S+$/, "不能退回到那一步。"],
   [/^there is no account called: (.+)\. A step for them.*$/, "公司裡沒有這個帳號：$1。指派給它的步驟會永遠等不到人，請先改成正確的帳號。"], [/^this step has several possible results.*$/, "請先選結果是哪一種。"], [/^only a result can be sent back.*$/, "只有做完的結果才能退回較早的步驟。"],
+  [/^The model did not answer within (\S+) seconds\.$/, "語言模型在 $1 秒內沒有回答。你的流程都還在，可以再試一次。"], [/^The model server cannot be reached.*$/s, "現在連不上語言模型。你的流程都還在，請稍後再試。"],
   [/^Something went wrong inside Batonlane.*$/, "Batonlane 內部出錯了，細節在伺服器的紀錄裡。"], [/^The answer was interrupted several times.*$/, "回答中斷了好幾次，Batonlane 已停止重試。原因可能在伺服器的紀錄裡。"], [/^Your own edits and my changes do not fit together.*$/, "你剛剛的修改和我的建議互相衝突，請再說一次。"],
 ];

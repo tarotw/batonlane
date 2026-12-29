@@ -16,7 +16,10 @@ Write the steps to a file and run `batonlane new "title" --goal "..." --steps st
 - `requires`: what a worker must be able to do. Only workers that say `--can lab` get it from `next`.
 - `resources`: shared equipment with a limited number of slots. An administrator registers it first.
 - `outputs`: names of files or links that must be attached before the step can be finished. `*` stands for anything.
-- `reviewer`: the account that decides at the gate, or `"@other"` for anyone but the person who did the step.
+- `approvers`, `reviewers`: who decides before the step starts, and about its result. Each one in the list has to agree, in that order.
+  `"ann, ben"` in one entry means either of them, `"@other"` anyone but the person who did the step.
+- `results`: how a step can turn out. A later step with `"only_if": {"step": "run", "results": ["failed"]}` is left out otherwise.
+- `rework`: known ways back, such as `[{"to": "plan", "when": "the plan missed something"}]`.
 - `gate.before`: a person approves before it starts. Use it for anything that touches equipment, money
   or people outside the team. `gate.after`: a person reviews the result.
 
@@ -35,8 +38,8 @@ Interview the user. Ask one question at a time, and look things up instead of as
    `skill`. If there is none, set `by: person` and describe the missing skill in `gap`.
    When someone else goes on, write what they must find in `deliver`.
 4. Where do you stop and look before going on? Those are gates.
-5. What goes wrong most often, and which step do you go back to? Put it in that step's `instructions`,
-   as "if X, use rework to go back to Y".
+5. What goes wrong most often, and which step do you go back to? Put it in `rework` of the
+   step where it is noticed. If something else is done depending on how a step ends, list its `results`, and use `only_if`.
 6. How do you know the whole thing is finished?
 
 Then write the file, read it back to the user in plain words, and save it with
@@ -56,7 +59,7 @@ steps:
     deliver: The plan as a file, and the number of test cases
     outputs: [test-plan.md]      # `done` is refused until this is attached
     gate: {after: true}
-    reviewer: "@other"           # not whoever wrote the plan. Or an account name
+    reviewers: ["@other"]        # not whoever wrote the plan. Or account names, in order
   - key: run
     title: Run the suite on {{build}}
     needs: [plan]

@@ -13,7 +13,7 @@
 | **P5** | LDAP sign-in, tokens that expire | Pass in tests with a real OpenLDAP and with an Active Directory domain served by Samba, also over TLS. **Not tried with Microsoft's own server** |
 | **P5** | Retention | Not started |
 | **P6** | Building a workflow on the page, starting it, handing it over | Pass in automated browser tests, with the fixed questions and with a fake model |
-| **P6** | The interview with a real model | **Not tried.** Run [`llm_check`](builder.md#the-language-model) in your network |
+| **P6** | The interview with a real model | [Tried with Claude](builder.md#the-language-model) playing the model and the employees, on the real page: 11 workflows built. **Not tried with a company model or with real people.** Run `llm_check --hard` in your network |
 | **P6** | Promised results, reviewers, reminders, options, skill versions, suggestions | Pass in automated tests. **Not tried with a real agent or a real chat webhook** |
 | **P6** | Compose with LDAP, and the server image | Built, started, and [first steps](quickstart.md) and four [examples](../../examples/README.md) run to the end by a program that types and clicks. **Not with the exact base images:** the Debian package server was out of reach, so the server used `python:3.12` without the `apt-get` line, and the demo directory used Ubuntu 24.04 |
 | **P6** | The runner image of version 0.3 | **Never built.** The runner itself finished a ticket with a script, outside a container |

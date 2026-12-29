@@ -226,7 +226,7 @@ def test_setting_all_of_it_by_hand(folder, page_as):  # noqa: F811
     page.locator("#s-results").press("Tab")
     node.nth(2).click()
     edit.get_by_label("有失敗").check()
-    expect(page.locator(".g-when")).to_have_text("有失敗")
+    expect(page.locator(".g-when")).to_have_text(["有失敗", "全過"])  # and the other one ends it
     page.locator("#s-back-more").click()
     page.locator("#s-back-0").select_option("plan")
     page.locator("#s-back-0-when").fill("計畫漏了項目")
@@ -236,7 +236,7 @@ def test_setting_all_of_it_by_hand(folder, page_as):  # noqa: F811
     node.nth(1).click()  # a new name for a result keeps what depends on it
     page.locator("#s-results").fill("全過\n有 fail")
     page.locator("#s-results").press("Tab")
-    expect(page.locator(".g-when")).to_have_text("有 fail")
+    expect(page.locator(".g-when")).to_have_text(["有 fail", "全過"])
 
     page.get_by_role("button", name="播放流程").click()
     page.get_by_role("slider", name="播放位置").press("End")

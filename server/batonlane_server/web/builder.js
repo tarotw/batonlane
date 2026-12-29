@@ -11,12 +11,12 @@ const BUILDER_ZH = {
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
   "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that your colleagues can go on with.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條同事都能接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
-  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "The model did not answer within {n} seconds.": "語言模型在 {n} 秒內沒有回答。你可以再試一次，流程都還在。", "The model server cannot be reached.": "現在連不上語言模型。流程都還在，請稍後再試。", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
+  "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "Waiting for a free place, {n} before you…": "排隊中，前面還有 {n} 個…",
   "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
-  "Publish": "發布", "Finish building": "完成", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
+  "Publish": "發布", "Finish building": "完成", "Everything is decided.": "都決定好了。", "1 thing is still open": "還有 1 件事沒決定", "1 thing is still open. Decide it first.": "還有 1 件事沒決定，決定後才能完成。", "{n} things are still open": "還有 {n} 件事沒決定",
   "{n} things are still open. Decide them first.": "還有 {n} 件事沒決定，決定後才能完成。", "If a reviewer says no, whoever did the step does it again.": "審核不通過時，由做這一步的人重做。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審核。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a name first.": "請先取個名稱。", "Add at least one step first.": "請先加入至少一個步驟。",
   "{id} is ready. Try it yourself before others use it.": "{id} 建好了。開放給別人之前，先自己試跑一次。",
   "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "inputs": "每次開始時要填什麼", "gates": "哪裡需要人核准或審核", "rework": "結果不同時怎麼走", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
@@ -265,18 +265,12 @@ function unconfirmed(d) {
     if (kind !== "gates") return [kind, d.proposed[kind]];
     const lines = d.draft.steps.flatMap((s, i) => [["before", "Approval before", s.approvers], ["after", "Review after", s.reviewers]].filter(([when]) => s.gate[when]).map(([, label, list]) =>
       t("{step}: {gate}, decided by {who}", { step: i + 1 + ". " + s.title, gate: t(label), who: judges(list) })));
-    if (d.draft.steps.some((s) => s.gate.after)) lines.push(t("If a reviewer says no, whoever did the step does it again."));
+    if (d.draft.steps.some((s) => s.gate.after && !s.rework.length)) lines.push(t("If a reviewer says no, whoever did the step does it again."));
     return [kind, lines.join("\n") || t("No step needs an approval or a review.")];
   });
 }
 /* If the page was behind, the text may have changed under the button. Then the new text has to be confirmed. */
 const confirmed = (kind, said) => change((d, settled) => { if (unconfirmed(B.d).some(([k, now]) => k === kind && now === said)) settled.add(kind); });
-
-/* The two things that go wrong most often, in the language of the page. */
-function inWords(text) {
-  const slow = text.match(/^The model did not answer within (\S+) seconds\.$/);
-  return slow ? t("The model did not answer within {n} seconds.", { n: slow[1] }) : text.startsWith("The model server cannot be reached") ? t("The model server cannot be reached.") : text;
-}
 
 function drawChat() {
   const d = B.d, last = d.messages[d.messages.length - 1];
@@ -289,7 +283,7 @@ function drawChat() {
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } });
   const again = (label, mode) => h("button", { type: "button", onclick: () => send("/again", { mode }) }, t(label));
   const log = h("div", { class: "talk", role: "log" },
-    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.error ? inWords(m.text) : m.text),
+    d.messages.map((m) => h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), text(m.error ? because(m.text) : m.text),
       m.read && h("p", { class: "soft small" }, t("Looked at: {list}", { list: m.read.join(", ") })))),
     d.thinking && h("p", { class: "soft thinking" }, d.doing ? t("Reading {what}…", { what: t(d.doing) }) : d.ahead ? t("Waiting for a free place, {n} before you…", { n: d.ahead }) : t("Thinking…")));
   const label = (kind) => t(TOPICS.find(([k]) => k === kind)[1]);
@@ -337,7 +331,7 @@ function drawDraft() {
   put("draft-head", h("div", { class: "studio-top" },
     h("a", { class: "up", href: "#/workflows", "aria-label": t("Workflows"), title: t("Workflows") }, icon("back")),
     h("div", { class: "called" }, h("label", { for: "wf-name", class: "unseen" }, t("Name")), name, h("label", { for: "wf-about", class: "unseen" }, t("What it is for")), about),
-    open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t("{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, icon("check", true), t("Everything is decided.")),
+    open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t(open.length === 1 ? "1 thing is still open" : "{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, icon("check", true), t("Everything is decided.")),
     viewSwitch(drawDraft), h("button", { type: "button", class: "go", onclick: publish }, t("Finish building"))),
     h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))));
   root.classList.toggle("editing", asGraph && !!own);
@@ -505,7 +499,7 @@ async function publish() {
     const todo = document.querySelector("#draft details.todo");
     todo.open = true;
     todo.scrollIntoView({ block: "center" });
-    return note(t("{n} things are still open. Decide them first.", { n: open.length }), true);
+    return note(t(open.length === 1 ? "1 thing is still open. Decide it first." : "{n} things are still open. Decide them first.", { n: open.length }), true);
   }
   await guard(async () => {
     const r = await (await api("POST", "/designs/" + id + "/publish")).json();

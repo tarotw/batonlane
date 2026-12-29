@@ -166,15 +166,27 @@ steps:
     gap: ""                      # 缺少的 skill，會列在 Skill 目錄頁
     deliver: log 的連結          # 要留給下一步的東西
     outputs: ["log-*.txt"]       # 必須用這些名稱附上，否則不能 `done`
-    reviewer: "@other"           # 誰在關卡做決定：帳號，或 @other（執行者以外的人）
+    approvers: [leo]             # 開始前要誰核准，照順序。會自動打開 `gate.before`
+    reviewers: [nina, "mia, @other"]   # 誰審核成果：先 nina，再由 mia 或執行者以外的人
+    results: [passed, failed]    # 可能的結果，`done` 時要選一種
+    rework:                      # 事先知道的退回路線，只能退到前面的步驟
+      - { to: plan, when: 計畫漏了東西 }
+  - key: report
+    title: Write the report
+    needs: [run]
+    only_if: { step: run, results: [passed] }   # 不是這個結果就略過，只等它的步驟也一起略過
 ```
 
 - `{{name}}` 只做文字代換，沒有運算式。缺少輸入會被拒絕。
 - 重複的 key、不存在的 `needs`、循環相依、不認得的欄位，存檔時就會被拒絕。
 - 每次存檔都是新的草稿版本。case 會一直使用開始時的那一版。
 - `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonlane 只檢查有沒有附上，不檢查內容。
-- 只寫 `reviewer` 沒寫關卡時，視為完成後要審核。跳過這種步驟也要由審核人決定。管理員可以代為處理。
-- 沒有 `if`。在 instructions 寫「遇到 X 就用 rework 退回 Y」，由 agent 判斷，歷史會留下紀錄。
+- 寫了 `approvers`、`reviewers` 就會打開對應的關卡。沒寫名字時，有 `approve` 權限的人都能決定。跳過這種步驟也要由他們決定，管理員可以代為處理。
+  寫在同一項的 `"ann, ben"` 表示其中一人同意就好。舊的寫法 `reviewer: ann` 仍然可用。
+- `assignee: "bob, eva"` 兩人都看得到，誰先接就是誰的。
+- 審核不通過時，這一步重做。帶上 `back_to` 就改成退到較早的步驟，從那裡開始的步驟全部重做。
+- 有 `only_if` 的步驟，`needs` 裡一定要有它問的那一步。等待的步驟全被略過時，自己也會被略過。有 `results` 的步驟不能跳過，因為後面怎麼走要看它。
+- 沒有其他運算式。結果由人或 agent 說明，歷史會記下是誰說的。
 
 ## 試跑與工作流的審核
 
@@ -214,7 +226,8 @@ server 的 `/docs` 另有可以互動的說明。
 | `POST /tickets/{id}/release` | lease | `text`、`after`（秒）、`to` |
 | `POST /tickets/{id}/fail` | lease | `text`、`retry` |
 | `POST /tickets/{id}/rework` | lease | `target`、`text` |
-| `POST /tickets/{id}/decision` | approve | `approve`、`comment` |
+| `POST /tickets/{id}/decision` | approve | `approve`、`comment`、`back_to`（要重做的較早 ticket） |
+| `POST /runs/{id}/back` | 本人，限瀏覽器 | `target`、`text`：和 `rework` 相同，用在網頁上的步驟 |
 | `POST /tickets/{id}/answer`、`/retry`、`/skip` | approve | `text` |
 | `GET /artifacts/{id}` | 任一 | 檔案內容；如果是連結則回 `{"uri": …}` |
 | `GET /workflows`、`POST /workflows` | 任一、work | body 就是 YAML 檔 |
@@ -402,6 +415,8 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_reviews.py` | 只有自己看得到的試跑、誰能開放哪個版本，以及在真實瀏覽器從試跑走到開放給大家 |
 | `tests/test_builder_page.py` | 在真實瀏覽器建立並開始工作流 |
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
+| `tests/test_ways.py` | 多人先後把關、分路、退回、人工步驟，包含 API 和頁面 |
+| `tests/test_interviews.py` | 模擬訪談建出的 11 條工作流，每種走法都跑一遍 |
 | `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |
 
 `tests/load.py` 不在 `pytest` 裡，用來測很多人同時接受訪談，加上 `--steps` 則測網頁上的步驟，見[多人同時使用](harness.md#9-多人同時使用從單人-agent-到-web-service)。

@@ -200,9 +200,8 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
             _step(steps, c, known, skills, wrong)
     for s in steps.values():  # a step that depends on how another one ends has to wait for it
         asked = (s["only_if"] or {}).get("step")
-        if asked in steps and asked != s["key"] and asked not in _before(steps, s["key"]):
-            if s["key"] not in _before(steps, asked):
-                s["needs"] = [*s["needs"], asked]
+        if asked in steps and asked not in s["needs"]:
+            s["needs"] = [*s["needs"], asked]
     data["steps"] = list(steps.values())
     if wrong:
         raise Invalid("; ".join(wrong))
@@ -210,16 +209,6 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
         return Draft.model_validate(data)
     except ValidationError as e:
         raise Invalid(problems(e)) from None
-
-
-def _before(steps: dict, key: str) -> set[str]:
-    """All steps that are finished before this one starts."""
-    found, left = set(), list(steps[key]["needs"])
-    while left:
-        if (k := left.pop()) in steps and k not in found:
-            found.add(k)
-            left += steps[k]["needs"]
-    return found
 
 
 def outdated(before: Draft, after: Draft) -> set[str]:
@@ -383,6 +372,7 @@ How to interview:
   missing in "gap" if a skill would help. A call, a meeting or a decision needs none: leave "gap" out.
 - When two skills fit equally well, for example the same work for two labs, ask which one. Never take one that says it is
   deprecated or meant for another team. If a description is too short to tell, say so and ask.
+  If the person does not know, take the one that is not bound to a place or a team, or leave it to a person. Do not guess.
 - With EVERY question, offer the answer you would recommend: an option with "suggested": true, and the reason in its
   "note". Word the question so that this answer fits it. An option is an answer the person could give, word for word.
 - Base the recommendation on what the person said, the skills and the workflow. If only the person can know the answer,
@@ -402,8 +392,9 @@ How to interview:
   leave behind, and which files or links the next one cannot do without.
 - The person never sees field names, step keys or English words such as "rework". Say "go back to", and name steps by title.
 - When OPEN POINTS is empty, say in one or two sentences what the workflow does. If something still waits for
-  confirmation, ask them to confirm it with the buttons on the page, and give no options. Otherwise say that it can be published.
-- Write in {language}. Write like a helpful colleague: short sentences, no jargon.
+  confirmation, ask them to confirm it with the buttons on the page, and give no options. Otherwise say that they can finish it, and then try it once themselves.
+- Write in {language}, whatever language these instructions, the skills or other workflows are in. That goes for every
+  word the person sees: messages, options, titles, instructions, results and what is handed on. Write like a helpful colleague: short sentences, no jargon.
 """
 
 ANSWER_JSON = """

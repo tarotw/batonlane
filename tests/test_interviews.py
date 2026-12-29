@@ -1,4 +1,4 @@
-"""The workflows of eight interviews, run from start to end in every way they can go.
+"""The workflows of eleven interviews, run from start to end in every way they can go.
 
 At each moment everyone tries to do what is not theirs: to start before the approval, to take a step of someone else, to
 decide out of turn, or to hand over without the files. What the person set in the interview has to hold for all of them."""
@@ -11,9 +11,9 @@ from batonlane_server import workflow
 
 BUILT = yaml.safe_load((Path(__file__).parent / "interviews.yaml").read_text())
 STARTERS = {
-    "modem-build-verification": "dana", "bench-test-gates": "leo", "nightly-regression": "mia",
+    "firmware-build-check": "dana", "bench-test-gates": "leo", "nightly-regression": "mia",
     "three-lab-test": "nina", "weekly-test-report": "eva", "customer-issue-repro": "sam",
-    "hotfix-verification": "amy", "requirement-testing": "ken",
+    "hotfix-verification": "amy", "bench-test-gates-2": "leo", "nightly-regression-haiku": "mia", "hotfix-verification-haiku": "amy", "requirement-testing": "ken",
 }  # fmt: skip
 
 
@@ -51,7 +51,7 @@ class Walk:
 
     def doer(self, key):
         who = self.steps[key]["assignee"]
-        return {"@starter": self.starter, "@anyone": "zoe"}.get(who, who)
+        return {"@starter": self.starter, "@anyone": "zoe"}.get(who, one_of(who)[-1])
 
     def refused(self, names, method, path, body):
         for n in sorted(names):
@@ -60,8 +60,9 @@ class Walk:
     def decide(self, t, judges):
         """Each of them agrees, in the order of the workflow, and nobody else can."""
         path, yes = f"/tickets/{t['id']}/decision", {"approve": True}
-        for judge in judges:
-            self.refused(self.team.keys() - {judge}, "POST", path, yes)
+        for either in map(one_of, judges):
+            judge = either[-1]
+            self.refused(self.team.keys() - set(either), "POST", path, yes)
             self.team[judge]("POST", path, yes)
             self.decided.append((t["key"], judge))
 
@@ -73,7 +74,12 @@ class Walk:
             self.refused(self.team, "POST", f"/tickets/{t['id']}/claim", {})
             self.decide(t, s["approvers"])
         if s["assignee"] != "@anyone":
-            self.refused(self.team.keys() - {me.name}, "POST", f"/tickets/{t['id']}/claim", {})
+            self.refused(
+                self.team.keys() - set(one_of(s["assignee"])) - {me.name},
+                "POST",
+                f"/tickets/{t['id']}/claim",
+                {},
+            )
         lease = me("POST", f"/tickets/{t['id']}/claim", {})["lease"]
         if back:
             target = self.now()[back]["id"]
@@ -114,9 +120,14 @@ class Walk:
         raise AssertionError("it never ends")
 
 
+def one_of(who):
+    """ "bob, eva" is either of them."""
+    return [x.strip() for x in who.split(",")]
+
+
 def people(w):
     named = {p for s in w["steps"] for p in [s["assignee"], *s.get("approvers", []), *s.get("reviewers", [])]}
-    return {p for p in named if p[0] != "@"} | {STARTERS[w["name"]]}
+    return {p for some in named for p in one_of(some) if p[0] != "@"} | {STARTERS[w["name"]]}
 
 
 @pytest.mark.parametrize("w, result, back", CASES)
@@ -133,7 +144,7 @@ def test_it_runs_as_it_was_told(w, result, back, user, admin):
             nobody = walk.steps[at].pop("reviewers")
             walk.do(at)
             walk.steps[at]["reviewers"] = nobody
-            judge, path = walk.team[nobody[0]], f"/tickets/{walk.now()[at]['id']}/decision"
+            judge, path = walk.team[one_of(nobody[0])[0]], f"/tickets/{walk.now()[at]['id']}/decision"
             judge("POST", path, {"approve": False, "comment": "wrong", "back_to": walk.now()[to]["id"]})
         else:
             walk.go(results, at)
@@ -146,7 +157,7 @@ def test_it_runs_as_it_was_told(w, result, back, user, admin):
     assert {k for k, t in end.items() if t["state"] == "done"} | left_out == set(walk.steps)
     assert walk.team[walk.starter]("GET", f"/cases/{walk.case}")["state"] == "done"
     if result:
-        assert left_out == LEFT_OUT[result[1]]
+        assert left_out == LEFT_OUT[result[1]] & set(walk.steps)
         assert set(walk.done) == set(walk.steps) - left_out
     if back:
         assert walk.done[0] == back[1] and back[0] in walk.done
@@ -165,7 +176,10 @@ LEFT_OUT = {
     "全過": {"triage-log", "open-issue", "notify-build"}, "有掛（三成以內）": {"notify-build"},
     "掛超過三成": {"triage-log", "open-issue", "write-report"},
     "重複": {"request-log", "read-spec", "write-cases", "reproduce", "analyze-log", "open-issue"}, "不是重複": set(),
-    "hotfix is broken": {"report"}, "hotfix is fine": set(),
+    "all passed": {"investigate-fails", "notify-submitter"}, "some failed": {"notify-submitter"},
+    "over 30% failed": {"investigate-fails", "write-report"}, "triage is done": set(),
+    "可以出報告": set(), "build 不能用": {"write-report"},
+    "hotfix is broken": {"report", "write-report"}, "hotfix is fine": set(),
 }  # fmt: skip
 
 

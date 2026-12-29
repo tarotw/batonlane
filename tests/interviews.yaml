@@ -1,9 +1,10 @@
-# What eight interviews ended with (see docs/en/builder.md). The people, their work and the model were all played by
-# Claude, on the real page and with the 127 skills of llm_check_hard.yaml. test_interviews.py runs each of them.
+# What eleven interviews ended with (see docs/en/builder.md). The people, their work and the model were all played by
+# Claude (Sonnet, and Haiku where it says so), on the real page and with the 127 skills of llm_check_hard.yaml.
+# test_interviews.py runs each of them.
 - about: 'Verify each new build: two different ways back'
-  name: modem-build-verification
-  title: modem 新版驗證
-  description: 每次有新版 modem build 出來時，跑一輪驗證。
+  name: firmware-build-check
+  title: 韌體 新版驗證
+  description: 每次有新版 韌體 build 出來時，跑一輪驗證。
   inputs:
   - build
   - spec
@@ -537,5 +538,199 @@
     deliver: 測試報告，含通過率、風險和未解問題
     reviewers:
     - dana
+    gate:
+      after: true
+- about: Three small changes to a workflow that people already use, and nothing else
+  name: bench-test-gates-2
+  title: 上機測試前後把關
+  description: 上機測試前後要做的檢查與把關。
+  inputs:
+  - build
+  steps:
+  - key: prepare-cases
+    title: 準備測試案例
+    instructions: 針對 {{build}}，照已經寫好的測試計畫產生測試案例。
+    assignee: sam
+    skill: case-generator
+    by: agent
+    deliver: 依測試計畫產生的測試案例
+  - key: run-bench
+    title: 上機執行測試
+    instructions: 用準備好的測試案例，在測試台上測 {{build}}。
+    needs:
+    - prepare-cases
+    assignee: bob, eva
+    skill: bench-runner
+    by: agent
+    deliver: 測試結果和紀錄檔
+    approvers:
+    - leo
+    reviewers:
+    - nina, mia
+    results:
+    - 可以出報告
+    - build 不能用
+    rework:
+    - to: prepare-cases
+      when: 審核的人對測試結果不滿意
+    gate:
+      before: true
+      after: true
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依上機的測試結果和紀錄，寫 {{build}} 的測試報告。
+    needs:
+    - run-bench
+    assignee: joy
+    skill: report-writer
+    by: agent
+    deliver: 測試報告：通過率、風險和未解問題
+    reviewers:
+    - nina
+    - mia
+    only_if:
+      step: run-bench
+      results:
+      - 可以出報告
+    gate:
+      after: true
+- about: The same as nightly-regression, with a weaker model (Claude Haiku)
+  name: nightly-regression-haiku
+  title: 回歸測試與後續決定
+  description: 跑回歸測試，然後依結果決定接下來怎麼辦。每晚 build 完成後由您自己開始。
+  inputs:
+  - build
+  steps:
+  - key: run-bench
+    title: 上機執行回歸測試
+    instructions: 在測試台上對 {{build}} 執行回歸測試，並收集紀錄。
+    assignee: sam
+    by: person
+    deliver: results.csv 和 log 的連結
+    outputs:
+    - results.csv
+  - key: check-results
+    title: 讀取結果並決定下一步
+    instructions: 讀取 {{build}} 的測試結果，決定工作接下來怎麼走。
+    needs:
+    - run-bench
+    assignee: '@starter'
+    by: person
+    deliver: 選定的結果：全部通過、有失敗，或超過三成失敗
+    results:
+    - all passed
+    - some failed
+    - over 30% failed
+  - key: investigate-fails
+    title: 查失敗的原因
+    instructions: 查 {{build}} 的失敗案例，依原因分組，並建議每組的負責人。
+    needs:
+    - check-results
+    assignee: ken
+    by: person
+    deliver: 失敗的原因，以及為每個原因開的 issue
+    only_if:
+      step: check-results
+      results:
+      - some failed
+  - key: notify-submitter
+    title: 通知送 build 的人
+    instructions: 通知送 {{build}} 的人，這個 build 壞了，本輪已停止。
+    needs:
+    - check-results
+    assignee: '@anyone'
+    skill: build-notifier
+    by: agent
+    deliver: message sent to the person who submitted the build
+    only_if:
+      step: check-results
+      results:
+      - over 30% failed
+  - key: write-report
+    title: 寫測試報告
+    instructions: 依 {{build}} 的測試結果寫報告，包含通過率、風險和未解問題。
+    needs:
+    - investigate-fails
+    - check-results
+    assignee: joy
+    by: person
+    deliver: 測試報告：通過率、風險和未解問題；有失敗時列出 issue 編號
+    only_if:
+      step: check-results
+      results:
+      - all passed
+      - some failed
+- about: The same as hotfix-verification, with a weaker model (Claude Haiku)
+  name: hotfix-verification-haiku
+  title: Hotfix verification before shipping
+  description: Verify a hotfix before it ships. It starts when a hotfix build arrives together with its change request.
+  inputs:
+  - build
+  - cr
+  steps:
+  - key: compare-spec
+    title: Compare the spec before and after the change
+    instructions: Compare the spec of {{cr}} with its previous version and list what changed.
+    assignee: '@starter'
+    by: person
+    deliver: list of what changed in the spec
+  - key: pick-cases
+    title: Pick the test cases that touch the change, then check them
+    instructions: Run regression-selector on the files changed for {{cr}}, then check its list of test cases.
+    assignee: ken
+    skill: regression-selector
+    by: agent
+    deliver: list of test cases to run again, checked by Ken
+  - key: write-plan
+    title: Write a short test plan from the spec changes and Ken's list
+    instructions: Write a one-page test plan for {{cr}} from the list of spec changes and Ken's list of test cases.
+    needs:
+    - compare-spec
+    - pick-cases
+    assignee: '@starter'
+    by: person
+    deliver: one-page test plan for {{cr}}
+  - key: bench-run
+    title: Run the hotfix tests on the bench
+    instructions: Run the test plan on the bench for {{build}}, and collect the logs.
+    needs:
+    - write-plan
+    assignee: bob
+    by: person
+    deliver: results.csv and a link to the logs
+    outputs:
+    - results.csv
+  - key: triage-fails
+    title: Triage the failures from Bob's run
+    instructions: Group the failures of {{build}} by cause, and decide what happens to each.
+    needs:
+    - bench-run
+    assignee: '@starter'
+    by: person
+    deliver: failures grouped by cause
+    results:
+    - hotfix is broken
+    - triage is done
+    rework:
+    - to: pick-cases
+      when: a test case was wrong
+    - to: bench-run
+      when: the bench was flaky
+  - key: write-report
+    title: Write the hotfix test report
+    instructions: Write the test report for {{build}} from the bench results and the triage. Do not mention customer
+      names.
+    needs:
+    - triage-fails
+    assignee: '@starter'
+    by: person
+    deliver: test report for {{build}}
+    reviewers:
+    - dana
+    - leo
+    only_if:
+      step: triage-fails
+      results:
+      - triage is done
     gate:
       after: true

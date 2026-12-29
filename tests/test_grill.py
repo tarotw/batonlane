@@ -333,3 +333,16 @@ def test_the_hard_check_sees_branches_ways_back_and_who_decides():
         True,
         False,
     ]
+
+
+def test_a_step_that_depends_on_a_result_waits_for_it():
+    draft = Draft(steps=[{"key": "run", "title": "Run"}, {"key": "say", "title": "Say", "needs": ["run"]}])
+    only_if = {"step": "run", "results": ["bad"]}
+    changes = [
+        grill.Change(op="step", key="run", results=["good", "bad"]),
+        grill.Change(op="step", key="stop", title="Stop", needs=[], only_if=only_if),
+        grill.Change(op="step", key="mail", title="Mail", needs=["say"], only_if=only_if),
+        grill.Change(op="step", key="mail", needs=["say"]),
+    ]
+    new = {s.key: s for s in grill.apply(draft, changes, SKILLS).steps}
+    assert new["stop"].needs == ["run"] and new["mail"].needs == ["say", "run"]

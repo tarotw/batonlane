@@ -195,7 +195,7 @@ agent.output_validator(accept)
 | 單次呼叫的秒數 | 120 | `BATONLANE_LLM_TIMEOUT` |
 | agent 整輪的秒數 | 360（單次的 3 倍） | 跟著上一項 |
 | 每台 server 同時思考幾輪 | 16 | `BATONLANE_LLM_CONCURRENCY` |
-| 每輪介紹幾個 skill | 80 | `BATONLANE_LLM_MAX_SKILLS` |
+| 每輪完整介紹幾個 skill（再多的只給一行簡介） | 80 | `BATONLANE_LLM_MAX_SKILLS` |
 | 答錯可以重答幾次 | 1 | 寫在 `agent.py` 的 `retries` |
 | 發現不會用工具後，多久再試 | 600 秒 | 寫在 `agent.py` 的 `FORGET_SECONDS` |
 
@@ -458,7 +458,7 @@ BATONLANE_LLM_API_KEY='...'
 docker compose exec server python -m batonlane_server.llm_check --show
 ```
 
-它先測試模型會不會用工具，再讓同一個模型扮演兩位虛構員工接受訪談，最後由程式比對工作流對不對。
+它先測試模型會不會用工具，再讓同一個模型扮演兩位虛構員工接受訪談，最後由程式比對工作流對不對。加上 `--hard` 會改用六位工作較複雜的員工，和 127 個 skill 的目錄。
 
 ### 6.2 每次修改後怎麼確認沒有變差
 

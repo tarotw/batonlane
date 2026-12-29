@@ -66,10 +66,13 @@ function arrange(steps, dir, small, plain, loops = []) {
   for (const k of roots) link(">" + k, null, k, -1, level[k], capM, startC, m[k], c[k] + C / 2);
   for (const s of steps) for (const n of s.needs) if (n in m) link(n + ">" + s.key, n, s.key, level[n], level[s.key], m[n] + M, c[n] + C / 2, m[s.key], c[s.key] + C / 2);
   for (const k of leaves) link(k + ">", k, null, level[k], levels, m[k] + M, c[k] + C / 2, endM, endC);
+  for (const s of steps) if (used.has(s.key) && stops(s, steps).length) link(s.key + ">", s.key, null, level[s.key], levels, m[s.key] + M, c[s.key] + C / 2, endM, endC);
   const cross = [0, at, ...taken.flatMap((x) => [x.c - 10, x.c + 10])], low = Math.min(...cross), high = Math.max(...cross), long = endM + capM;
   return { nodes: Object.fromEntries(steps.map((s) => [s.key, xy(m[s.key], c[s.key])])), caps: { start: xy(0, startC - capC / 2), end: xy(endM, endC - capC / 2) },
     lanes: [...lanes.values()].map(({ key, at, size, n }) => ({ key, at, size, n })), edges, level, x: down ? low : 0, y: down ? 0 : low, w: down ? high - low : long, h: down ? long : high - low };
 }
+/* The results after which nothing is done any more, although other results lead on. */
+const stops = (s, steps) => { const next = steps.filter((x) => x.needs.includes(s.key)); return next.length ? (s.results || []).filter((r) => next.every((x) => x.only_if?.step === s.key && !x.only_if.results.includes(r))) : []; };
 const laneOf = (s) => s.lane ?? s.assignee ?? "";
 
 function path(e, down) {
@@ -220,7 +223,7 @@ function newGraph(first, options) {
   /* --- steps and lines --- */
   function newNode(key) {
     const button = h("button", { type: "button", class: "node", "data-step": key, onclick: () => { if (dragged) { dragged = false; return; } if (o.select) o.select(key); } });
-    const n = { el: h("div", { class: "g-node" + (now.view && !calm.matches ? " fresh" : "") }, button), button, face: "" };
+    const n = { el: h("div", { onanimationend: (e) => e.currentTarget.classList.remove("fresh"), class: "g-node" + (now.view && !calm.matches ? " fresh" : "") }, button), button, face: "" };
     button.addEventListener("pointerdown", (e) => dragStep(e, key, n));
     button.addEventListener("focus", () => { if (button.matches(":focus-visible")) bring(key); });
     if (o.edit) n.el.append(h("button", { type: "button", class: "g-port", title: t("Click to add a step, or drag to the step that comes next"), "aria-label": t("Add a step after this"), onpointerdown: (e) => dragLine(e, key), onclick: () => { if (dragged) { dragged = false; return; } o.edit.insert(key); } }, icon("plus", true)));
@@ -274,8 +277,10 @@ function newGraph(first, options) {
     const lane = Object.fromEntries(steps.map((s) => [s.key, laneOf(s)])), begun = Object.values(states).some((x) => x);
     let fresh = false;
     for (const e of plan.edges) {
-      const l = lines.get(e.id), to = states[e.to], passed = to !== "unused" && (e.from ? ["done", "skipped"].includes(states[e.from]) : begun);
-      const asked = e.from && e.to && steps.find((s) => s.key === e.to).only_if, only = asked?.step === e.from && !o.small ? asked.results.join(" / ") : "";
+      const l = lines.get(e.id), to = states[e.to], one = steps.find((s) => s.key === e.from), asked = one && steps.find((s) => s.key === e.to)?.only_if;
+      const on = o.small || !one ? [] : e.to ? (asked?.step === e.from ? asked.results : []) : stops(one, steps), only = on.join(" / ");
+      const other = !e.to && only && one.result && !on.includes(one.result); // it ended in another way, and goes on
+      const passed = to !== "unused" && !other && (e.from ? ["done", "skipped"].includes(states[e.from]) : begun);
       if (only && !l.when) { l.when = h("span", { class: "g-when" }); batons.before(l.when); fresh = true; } else if (!only && l.when) { l.when.remove(); l.when = null; }
       if (only && l.when.textContent !== only) { l.when.textContent = only; l.when.title = only; }
       l.g.setAttribute("class", "g-line" + (only ? " only" : "") + (e.from && e.to && lane[e.from] !== lane[e.to] ? " hand" : "") + (passed ? " passed" : "") + (passed && to === "running" ? " fed" : ""));
@@ -504,7 +509,7 @@ function newGraph(first, options) {
   }, { passive: false });
 
   /* --- new data --- */
-  const form = () => JSON.stringify([steps.map((s) => [s.key, s.needs, laneOf(s)]), o.plain, ways().map((x) => [x.from, x.to])]);
+  const form = () => JSON.stringify([steps.map((s) => [s.key, s.needs, laneOf(s), stops(s, steps).length > 0]), o.plain, ways().map((x) => [x.from, x.to])]);
   function set(list, more) {
     const before = Object.fromEntries(steps.map((s) => [s.key, s.state])), had = (o.loops || []).length, shape = form(), focus = el.contains(document.activeElement) && document.activeElement;
     steps = list; o = more;

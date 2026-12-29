@@ -37,6 +37,12 @@ go on later. A step that waits for you for more than four hours is given back by
 to take the step over. It gets the files, a list of what was already changed in other systems, and what is still running there. It does not
 get the conversation. To pass on more, use *Give it back* with a note first.
 
+**A step that is done by hand** has no conversation. Its card asks how it turned out, if the workflow lists results, what you did, and for the files
+the next person needs.
+
+**Something before was wrong?** *Send it back to an earlier step* names the steps you can choose, first the ones the workflow foresees. That step and
+all after it are then done again. A reviewer can do the same.
+
 ## Setting it up
 
 1. Connect a [language model](builder.md#the-language-model) that can call tools.
