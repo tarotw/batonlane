@@ -51,6 +51,7 @@ def test_the_fixed_questions_ask_about_confidential_data():
             "撰寫測試計畫\n上機執行測試",
             say["match_yes"],
             say["who_me"],
+            say["inputs_none"],
             say["gates_none"],
             say["rework_none"],
             "2 只能放在內部檔案伺服器",

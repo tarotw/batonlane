@@ -522,7 +522,12 @@ def test_long_work_wakes_the_agent_when_it_is_over(lab, person, tool_model):
     lab.state = "finished"
     r = followed(u, r)
     assert r["state"] == "review" and r["jobs"] == [] and set(lab.callers) == {(u.name, tid)}
-    assert r["messages"][-1]["job"] == {"id": "run-1", "connection": "lab", "over": "finished"}
+    assert r["messages"][-1]["job"] == {
+        "id": "run-1",
+        "connection": "lab",
+        "system": "lab",
+        "over": "finished",
+    }
     news = json.dumps(tool_model.asked[3][2]["messages"][-1])
     assert "run-1" in news and "finished" in news and "not from the person" in news
 
@@ -804,7 +809,7 @@ def test_the_page_while_long_work_goes_on(lab, page_as, tool_model):  # noqa: F8
     tool_model.answers = [[("lab_start_run", {"suite": "nightly"})], "我會等 run-1 跑完。", HAND_OVER]
     page.goto(page.url.split("#")[0] + "#/cases/" + made.json()["id"])
     page.get_by_role("button", name="在這裡執行").click()
-    page.get_by_role("button", name="核准並執行").click()
+    page.get_by_role("button", name=re.compile("^可以，")).click()
     waiting = page.locator("[data-job=run-1]")
     expect(waiting).to_contain_text("正在等 lab 的 run-1")
     run = {"id": page.url.rsplit("/", 1)[1]}

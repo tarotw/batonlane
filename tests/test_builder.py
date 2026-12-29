@@ -285,10 +285,11 @@ def test_publishing_and_what_the_next_person_sees(api, user, admin):
     d = alice("PUT", path, {"rev": d["rev"], "draft": draft(name, *steps), "settled": ["gates", "rework"]})
     assert "confidential" in alice("POST", path + "/publish", status=422)["detail"]
     d = alice("PUT", path, {"rev": d["rev"], "draft": draft(name, *steps), "settled": TOPICS})
-    # A token is not a person at the page, so this stays a draft until someone activates it.
+    # Whoever wrote it cannot open it to everyone.
     assert alice("POST", f"/designs/{d['id']}/publish") == {"name": name, "version": 1, "state": "draft"}
     alice("GET", f"/designs/{d['id']}", status=404)
-    alice("POST", f"/workflows/{name}/1/activate")
+    alice("POST", f"/workflows/{name}/1/activate", status=403)
+    user(scopes=["approve"])("POST", f"/workflows/{name}/1/activate")
     shown = next(w for w in bob("GET", "/workflows") if w["name"] == name)
     assert shown["owner"] == alice.name and shown["about"]["inputs"] == ["build"]
     assert {"workflow": name, "step": "Call the lab", "gap": "Booking"} in bob("GET", "/skills")["gaps"]
@@ -321,28 +322,6 @@ def test_publishing_and_what_the_next_person_sees(api, user, admin):
     bob("POST", f"/workflows/{name}/2/activate", status=403)
 
 
-def test_people_activate_their_own_workflow_and_no_other(api, company, user):
-    from fastapi.testclient import TestClient
-
-    web = TestClient(api.app, headers={"X-Batonlane-Platform": "dashboard"})
-    web.post("/v1/auth/session", json={"username": "alice", "password": "alice-demo"})  # may not approve
-    d = web.post("/v1/designs", json={}).json()
-    d = web.put(
-        f"/v1/designs/{d['id']}", json={"rev": d["rev"], "draft": draft("alices", WHOLE), "settled": TOPICS}
-    ).json()
-    assert web.post(f"/v1/designs/{d['id']}/publish").json()["state"] == "active"
-    other = user()
-    other.api.post(
-        "/v1/workflows", content="name: others\nsteps: [{key: a, title: A}]", headers=other.headers
-    )
-    assert web.post("/v1/workflows/others/1/activate").status_code == 403
-    agent = user(name="alice")  # her agent has her name, but it is not her
-    agent.api.post(
-        "/v1/workflows", content="name: alices\nsteps: [{key: b, title: B}]", headers=agent.headers
-    )
-    agent("POST", "/workflows/alices/2/activate", status=403)
-
-
 def test_a_draft_that_makes_no_sense_is_refused(user):
     w = user()
     d = w("POST", "/designs", {}, 201)
@@ -366,19 +345,19 @@ def test_what_the_model_understood_waits_for_the_person(folder, user, model):
         return finished(w, path.rpartition("/")[2])
 
     step = {"op": "step", "key": "a", "title": "Plan", "skill": "test-planner", "assignee": "@starter"}
-    says = {"gates": "Nowhere", "confidential": "Only on the file server"}
+    says = {"inputs": "None", "gates": "Nowhere", "confidential": "Only on the file server"}
     d = turn({"op": "workflow", "name": "wf-" + w.name, "description": "d"}, step,
              *({"op": "settle", "topic": k, "summary": v} for k, v in says.items()))  # fmt: skip
     assert d["proposed"] == says and d["settled"] == [] and {p["kind"] for p in d["open"]} == set(says)
     w("POST", path + "/publish", status=422)
 
-    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["gates", "confidential"]})
+    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["inputs", "gates", "confidential"]})
     assert d["proposed"] == {} and d["open"] == []
     d = turn({**step, "approve_before": True})  # the model changes what was confirmed
-    assert d["settled"] == ["confidential"]
+    assert d["settled"] == ["confidential", "inputs"]
     w("POST", path + "/publish", status=422)
     d = turn({"op": "settle", "topic": "gates", "summary": "Before the plan"})
-    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["confidential", "gates"]})
+    d = w("PUT", path, {"rev": d["rev"], "draft": d["draft"], "settled": ["inputs", "confidential", "gates"]})
     assert w("POST", path + "/publish")["name"] == "wf-" + w.name
 
 

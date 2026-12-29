@@ -180,11 +180,11 @@ def test_projects_are_hidden_from_other_tokens(case, user):
     other("POST", "/claim", {}, 204)
 
 
-def test_schedule_fires_once(user, api):
+def test_schedule_fires_once(user, api, admin):
     boss = user(scopes=["work", "approve"], projects=["nightly"])
     src = "name: nightly\nsteps:\n  - {key: a, title: 'Run {{build}}'}\n"
     r = api.post("/v1/workflows", content=src, headers=boss.headers).json()
-    boss("POST", f"/workflows/nightly/{r['version']}/activate")
+    admin("POST", f"/workflows/nightly/{r['version']}/activate")
     boss("PUT", "/schedules/n1", {"cron": "0 2 * * *", "timezone": "Asia/Taipei", "workflow": "nightly",
                                   "project": "nightly", "title": "Nightly", "inputs": {"build": "B7"}})  # fmt: skip
     with db.tx() as c:

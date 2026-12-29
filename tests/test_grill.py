@@ -1,6 +1,7 @@
 """The interview as plain functions: no server, no database, and a model that says what the test tells it to."""
 
 import json
+import re
 
 import pytest
 from batonlane_server import catalog, config, grill, llm, llm_check
@@ -40,12 +41,14 @@ def test_a_whole_interview_without_a_model():
     say = grill.SAY["zh"]
     iv, turn = talk(
         ["新 build 出來要回歸測試", "1. 撰寫測試計畫\n2. 上機執行測試\n3. 打電話給客戶\n4. 產生測試報告", say["match_yes"],
-         say["hand"], "2 bob", "計畫檔案", "log 連結", "2 前，4 後", "2 退回 1，計畫漏了項目", say["confidential_none"], "Build regression"],
+         say["hand"], "2 bob", "計畫檔案", "log 連結", "build 編號、客戶", "2 前，4 後", "2 bob、4 alice", "2 退回 1，計畫漏了項目", say["confidential_none"], "Build 回歸測試"],
         lang="zh",
     )  # fmt: skip
     assert kinds(iv) == [] and turn.reply.message == say["done"]
     d = iv.draft
-    assert d.name == "build-regression"
+    assert d.title == "Build 回歸測試" and re.fullmatch("wf-[0-9a-f]{6}", d.name)
+    assert d.inputs == ["build_編號", "客戶"]
+    assert [s.reviewer for s in d.steps] == [None, "bob", None, "alice"]
     assert [s.skill for s in d.steps] == ["test-planner", "bench-runner", None, "report-writer"]
     assert [s.assignee for s in d.steps] == ["@starter", "bob", "@starter", "@starter"]
     assert d.steps[2].by == "person" and d.steps[1].gate.before and d.steps[3].gate.after
@@ -65,9 +68,9 @@ def test_a_missing_skill_is_written_down_and_nonsense_is_asked_again():
 def test_what_is_open_depends_on_who_goes_on():
     step = {"by": "agent", "title": "x"}
     same = Draft(description="d", name="n", steps=[{**step, "key": "a", "assignee": "bob"}, {**step, "key": "b", "needs": ["a"], "assignee": "bob"}])  # fmt: skip
-    assert grill.open_points(same, {"gates", "rework", "confidential"}) == []
+    assert grill.open_points(same, set(grill.TOPICS)) == []
     same.steps[1].assignee = "@anyone"
-    assert grill.open_points(same, {"gates", "rework", "confidential"}) == [{"kind": "deliver", "step": "a"}]
+    assert grill.open_points(same, set(grill.TOPICS)) == [{"kind": "deliver", "step": "a"}]
 
 
 def change(**kw):
@@ -191,10 +194,11 @@ def test_every_fixed_question_after_the_first_two_suggests_an_answer():
             assert turn.reply.options[0].label == label
             iv, turn = talk([m["text"] for m in iv.messages if m["who"] == "person"] + [label], lang)
         assert turn.reply.message == say["done"]
-        assert [k for k, _ in iv.suggested] == ["match", "how:phone-a-friend" if lang == "en" else "how:step-2", "who", *grill.TOPICS, "name"]  # fmt: skip
+        assert [k for k, _ in iv.suggested] == ["match", "how:phone-a-friend" if lang == "en" else "how:step-2", "who", "inputs", "gates", "reviewer", "rework", "confidential", "name"]  # fmt: skip
         plan, call = iv.draft.steps
         assert plan.skill == "test-planner" and call.by == "person" and call.gate.after
-        assert plan.title in call.instructions and iv.draft.name == "test-planner-flow"
+        assert plan.title in call.instructions and iv.draft.title == "新 build 要測試"
+        assert call.reviewer == "@other" and iv.draft.inputs  # nobody checks their own work
         assert plan.instructions and call.instructions.count("\n") == 1  # confidential, for every step
 
 
@@ -231,10 +235,11 @@ def test_only_the_person_settles_a_topic():
     everything, gate = grill.TOPICS, change(op="step", key="run", approve_before=True)
     assert after(everything, {}, change(op="step", key="run", instructions="x"))[1] == set(everything)
     assert after(everything, {}, settle("gates"))[1:] == (set(everything), {})
-    assert after(everything, {}, gate)[1] == {"rework", "confidential"}
+    rest = set(everything) - {"gates"}
+    assert after(everything, {}, gate)[1] == rest
     assert after(["rework"], {"gates": "Nowhere"}, gate)[1:] == ({"rework"}, {})
-    assert after(everything, {}, change(op="step", title="New"))[1] == set()
-    assert after(everything, {}, gate, settle("gates", "Before run"))[1:] == ({"rework", "confidential"}, {"gates": "Before run"})  # fmt: skip
+    assert after(everything, {}, change(op="step", title="New"))[1] == {"inputs"}
+    assert after(everything, {}, gate, settle("gates", "Before run"))[1:] == (rest, {"gates": "Before run"})  # fmt: skip
 
     with pytest.raises(llm.ModelError, match="needs a summary"):
         silent = json.dumps({**GOOD, "changes": [{"op": "settle", "topic": "rework"}]})

@@ -15,12 +15,15 @@ Object.assign(BUILDER_ZH, {
   "Attach a file": "附上檔案", "I attached {name} ({id}).": "我附上了 {name}（{id}）。",
   "Give this step back": "交還這一步", "What should whoever goes on know? What was changed in other systems is added by itself.": "接手的人需要知道什麼？對其他系統做過的更動會自動附上。", "Let the agent write it": "讓 agent 寫", "Not now": "先不要",
   "Write a short note for whoever goes on with this step: what is done, what is still open, and what to watch out for. Only the note, without a greeting.": "請為接手這一步的人寫一份簡短說明：做完了什麼、還剩什麼、要注意什麼。只要說明本身，不用開場白。",
-  "The handoff": "交接內容", "The next person sees this, the files and the links, but not the conversation. Change what you like.": "下一個人只看得到這份交接、檔案和連結，看不到對話。你可以直接修改。",
+  "read ticket": "看這一步的內容", "read case": "看整個執行的內容", "read file": "看檔案", "read skill file": "看 skill 的檔案", "read result": "看完整結果", "attach text": "附上檔案", "attach result": "把結果附成檔案", "attach link": "附上連結",
+  "The handoff": "這一步的結果", "The next person sees this, the files and the links, but not the conversation. Change what you like.": "下一個人只看得到這些內容、檔案和連結，看不到對話。你可以直接修改。", "Decisions, next steps and risks ({n})": "決定、待辦和風險（{n}）",
+  "Finish, and do the next step": "完成，做下一步", "Finish, and stop here": "完成，先停在這裡", "Finish, and hand over to {who}": "完成，交給 {who}", "Send it to {who} for review": "送給 {who} 審核",
+  "The agent wants to do this in {system}": "agent 想在「{system}」做這件事", "The agent wants to do {n} things": "agent 想做 {n} 件事", "Yes: {label}": "可以，{label}", "What exactly": "技術細節",
   "What was done and what came out": "做了什麼、結果如何", "Decisions, one per line": "決定（一行一項）", "Next, one per line": "接下來要做的（一行一項）", "Risks, one per line": "風險（一行一項）",
-  "This step is finished.": "這一步完成了。", "It now waits for a review.": "接下來等待審查。", "Go on with the next step: {title}": "接著做下一步：{title}", "To the case": "回到案件",
+  "This step is finished.": "這一步完成了。", "It now waits for a review.": "接下來等待審核。", "Go on with the next step: {title}": "接著做下一步：{title}", "To the whole run": "看整個執行",
   "The conversation is still here, but the step is not held from this page: {why}": "對話還在，但這一步目前不由這個頁面執行：{why}", "it was given back": "已經交還", "it is in the hands of {who}": "正由 {who} 執行", "its state is: {state}": "目前狀態是「{state}」",
   "You interrupted the agent.": "你中斷了 agent。", "You came back to this step.": "你回到這一步了。", "refused": "已拒絕", "did not work": "沒有成功", "not known whether it arrived": "不確定是否送達", "working on it": "執行中", "What was sent": "送出的內容", "What came back": "傳回的結果", "Show all of it": "顯示全部",
-  "The step": "這一步", "From the steps before": "前面步驟的交接", "Files of this step": "這一步的檔案", "Model calls: {n}, tokens: {k} thousand": "呼叫模型 {n} 次，約 {k} 千 token",
+  "The step": "這一步", "From the steps before": "前面步驟的交接", "Files of this step": "這一步的檔案", "What this is about": "這次要完成的事", "Model calls: {n}, tokens: {k} thousand": "呼叫模型 {n} 次，約 {k} 千 token",
   "The conversation stays here, and you can go on later.": "對話會留著，之後可以回來繼續。", "Given back on the web page": "在網頁上交還",
   "ticket.action": "在其他系統執行", "ticket.lookup": "查詢其他系統", "refused by {who}": "{who} 拒絕", "approved by {who}": "{who} 核准",
 });
@@ -33,7 +36,7 @@ const WHY_ZH = [
   [/^The skill needs the connection '(.+)', which.*$/, "這個 skill 需要「$1」連接，但管理員還沒有設定。"], [/^The connection '(.+)' may not be used in the project '(.+)'\.$/, "專案「$2」不能使用「$1」連接。"],
   [/^The administrator's list of connections has a mistake\..*$/, "管理員的連接設定檔有錯誤。"],
 ];
-const because = (why) => (lang === "zh" && WHY_ZH.filter(([x]) => x.test(why)).map(([x, y]) => why.replace(x, y))[0]) || why;
+const because = (why) => (lang === "zh" && [...WHY_ZH, ...SERVER_ZH].filter(([x]) => x.test(why)).map(([x, y]) => why.replace(x, y))[0]) || why;
 
 const WEB = "batonlane-web";
 async function startRun(ticket, takeover) {
@@ -53,7 +56,11 @@ function runButton(x) {
 /* Just enough of Markdown to read what a model writes. Links stay text, so nobody is led to a place that looks harmless. */
 function rich(s) {
   const line = (x) => x.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((p) => (/^`.+`$/.test(p) ? h("code", {}, p.slice(1, -1)) : /^\*\*.+\*\*$/.test(p) ? h("b", {}, p.slice(2, -2)) : p));
-  return s.split(/^```[^\n]*\n?/m).map((part, i) => (i % 2 ? h("pre", {}, h("div", {}, part.replace(/\n$/, ""))) : part.trim() && h("p", { class: "text" }, line(part.trim().replace(/^#{1,6} +(.+)$/gm, "**$1**")))));
+  const words = (x) => x.trim() && h("p", { class: "text" }, line(x.trim().replace(/^#{1,6} +(.+)$/gm, "**$1**")));
+  const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((x) => line(x.trim()));
+  const table = (x) => { const [head, , ...rows] = x.trim().split("\n"); return h("div", { class: "grid" }, h("table", {}, h("thead", {}, h("tr", {}, cells(head).map((c) => h("th", {}, c)))), h("tbody", {}, rows.map((r) => h("tr", {}, cells(r).map((c) => h("td", {}, c))))))); };
+  const plain = (x) => x.split(/^(\|.+\|[ \t]*\n\|[ :|-]+\|[ \t]*(?:\n\|.*\|[ \t]*)*)$/m).map((p, i) => (i % 2 ? table(p) : words(p)));
+  return s.replace(/\r/g, "").split(/^```[^\n]*\n?/m).map((part, i) => (i % 2 ? h("pre", {}, h("div", {}, part.replace(/\n$/, ""))) : plain(part)));
 }
 
 let R = null; // { r: the run from the server, ticket, case, timer, draft: what the person changed in the handoff }
@@ -66,7 +73,7 @@ async function runPage(id) {
   const ticket = await get("/tickets/" + r.ticket_id), c = await get("/cases/" + ticket.case_id);
   if (mine !== visit) return;
   R = { r, ticket, case: c, timer: 0, draft: null };
-  frame(PAGES[0], [title(ticket.title, t("Do a step together with Batonlane's agent. It asks before it changes anything in another system."), h("span", { id: "run-actions", class: "actions" }), ["cases/" + c.id, c.id + " " + c.title, ticket.id]),
+  frame(PAGES.find((p) => p[0] === "cases"), [title(ticket.title, h("span", { id: "run-where" }), h("span", { id: "run-actions", class: "actions" }), ["cases/" + c.id, c.title, t("The step")]), h("div", { id: "run-rail" }),
     h("div", { class: "run" }, h("section", { id: "run", "aria-label": t("Conversation") }, h("div", { id: "run-log", role: "log" }), h("div", { id: "run-ask" }), composer()), h("section", { id: "run-step" }))], true);
   drawRun(true);
   drawStep();
@@ -136,7 +143,7 @@ function attachButton(box) {
 
 const argument = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 1));
 const args = (x) => h("dl", { class: "args" }, Object.entries(x.args).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "text" }, argument(v)))));
-const system = (x) => [x.connection && h("b", {}, x.connection), " ", h("code", {}, x.tool)];
+const system = (x) => (x.system ? [h("b", {}, x.system), " ", x.label] : t(x.label));
 
 /* One line per tool the agent used. What went out and what came back is one click away. */
 function callLine(x) {
@@ -145,7 +152,7 @@ function callLine(x) {
   const brief = Object.values(x.args).map(argument).join(", ").replace(/\s+/g, " ").slice(0, 80);
   const all = x.size > 600 && h("button", { type: "button", class: "link small", onclick: (e) => guard(async () => { const b = e.target; const whole = await (await api("GET", "/runs/" + R.r.id + "/calls/" + x.n)).text(); b.previousSibling.replaceChildren(h("div", {}, whole)); b.remove(); }) }, t("Show all of it"));
   return h("details", { class: "call " + x.state + (busy ? " thinking" : ""), "data-n": x.n }, h("summary", { class: "small" }, icon(x.kind === "confirm" ? "right" : "find", true), system(x), brief && h("span", { class: "soft" }, " " + brief), how && h("span", { class: "soft" }, " · " + t(how))),
-    Object.keys(x.args).length > 0 && [h("p", { class: "key" }, t("What was sent")), args(x)], x.result && [h("p", { class: "key" }, t("What came back")), h("pre", {}, h("div", {}, x.result)), all]);
+    h("p", { class: "small soft mono" }, [x.connection, x.tool].filter(Boolean).join(" ")), Object.keys(x.args).length > 0 && [h("p", { class: "key" }, t("What was sent")), args(x)], x.result && [h("p", { class: "key" }, t("What came back")), h("pre", {}, h("div", {}, x.result)), all]);
 }
 
 function drawRun(first) {
@@ -156,7 +163,7 @@ function drawRun(first) {
   const open = new Set([...log.querySelectorAll("details[open]")].map((d) => d.dataset.n));
   const items = [...r.messages.map((m) => [m.at, m]), ...r.calls.filter((x) => !waits(x)).map((x) => [x.at, x])].sort((a, b) => new Date(a[0]) - new Date(b[0]));
   log.replaceChildren(...items.map(([, m]) => m.tool ? callLine(m)
-    : m.job ? h("p", { class: "soft small" }, t({ finished: "{job} in {system} is over.", late: "{job} in {system} is still not over. Batonlane stops waiting for it.", unreachable: "{job} in {system} cannot be followed any more, because its system does not answer." }[m.job.over], { job: m.job.id, system: m.job.connection }))
+    : m.job ? h("p", { class: "soft small" }, t({ finished: "{job} in {system} is over.", late: "{job} in {system} is still not over. Batonlane stops waiting for it.", unreachable: "{job} in {system} cannot be followed any more, because its system does not answer." }[m.job.over], { job: m.job.id, system: m.job.system || m.job.connection }))
     : m.stopped || m.back ? h("p", { class: "soft small" }, t(m.stopped ? "You interrupted the agent." : "You came back to this step."))
     : h("div", { class: "bubble " + (m.error ? "bad" : m.who) }, m.who !== "person" && h("span", { class: "key" }, "Batonlane"), rich(m.text))),
     busy && r.live ? h("div", { class: "bubble batonlane live" }, h("span", { class: "key" }, "Batonlane"), rich(r.live)) : "",
@@ -170,7 +177,7 @@ function drawRun(first) {
   drawAsk();
   if (atEnd) scrollTo({ top: document.documentElement.scrollHeight });
 }
-const jobLine = (x) => h("div", { class: "panel job", "data-job": x.job }, h("p", { class: "thinking" }, t("Waiting for {job} in {system}. You can close this page: the agent goes on by itself when it is over.", { job: x.job, system: x.connection })),
+const jobLine = (x) => h("div", { class: "panel job", "data-job": x.job }, h("p", { class: "thinking" }, t("Waiting for {job} in {system}. You can close this page: the agent goes on by itself when it is over.", { job: x.job, system: x.system })),
   h("p", { class: "small soft" }, x.asked_at ? [t("Last answer, {time}:", { time: new Date(x.asked_at).toLocaleTimeString() }), " ", h("code", {}, x.status.replace(/\s+/g, " "))] : t("Not asked yet.")));
 const waits = (x) => ["asked", "unknown"].includes(x.state) && !x.decided_by;
 
@@ -189,7 +196,7 @@ function confirmCard(list) {
   const go = h("button", { type: "button", class: "go", onclick: () => tell("/decide", { decisions: list.map((x) => ({ n: x.n, do: choice[x.n], reason: choice[x.n] === "no" ? why.value.trim() : "" })) }) });
   const redraw = () => {
     const n = list.filter((x) => choice[x.n] === "yes").length, unknown = list.some((x) => x.state === "unknown");
-    go.replaceChildren(unknown || !n ? t("Send my decision") : t("Approve and do it ({n})", { n }));
+    go.replaceChildren(unknown || !n ? t("Send my decision") : list.length === 1 ? t("Yes: {label}", { label: list[0].label }) : t("Approve and do it ({n})", { n }));
     go.disabled = list.some((x) => !choice[x.n]);
     why.hidden = !list.some((x) => choice[x.n] === "no");
   };
@@ -197,11 +204,12 @@ function confirmCard(list) {
     if (x.state === "asked") choice[x.n] = "yes";
     const pick = x.state === "asked"
       ? list.length > 1 && h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { choice[x.n] = e.target.checked ? "yes" : "no"; redraw(); } }), t("Do this"))
-      : [h("p", { class: "message bad" }, icon("alert"), t("It is not known whether this arrived. Look in {system} first.", { system: x.connection })), h("div", { class: "row", role: "radiogroup" }, [["already", "It has been done"], ["yes", "Do it again"], ["no", "Leave it"]].map(([v, label]) =>
+      : [h("p", { class: "message bad" }, icon("alert"), t("It is not known whether this arrived. Look in {system} first.", { system: x.system })), h("div", { class: "row", role: "radiogroup" }, [["already", "It has been done"], ["yes", "Do it again"], ["no", "Leave it"]].map(([v, label]) =>
         h("label", { class: "check" }, h("input", { type: "radio", name: "call-" + x.n, onchange: () => { choice[x.n] = v; redraw(); } }), t(label))))];
-    return h("div", { class: "quote", "data-call": x.n }, h("p", {}, system(x), x.shared && h("span", { class: "soft small" }, " · " + t("with a shared account"))), args(x), pick);
+    return h("div", { class: "quote", "data-call": x.n }, h("p", {}, system(x), x.shared && h("span", { class: "soft small" }, " · " + t("with a shared account"))), args(x), pick,
+      h("details", {}, h("summary", { class: "small" }, t("What exactly")), h("code", { class: "small" }, x.connection + " " + x.tool)));
   };
-  const card = h("div", { class: "confirm panel", role: "group", "aria-label": t("Please check and approve") }, h("h2", {}, t("Please check and approve")), h("p", { class: "soft" }, t(list.some((x) => x.shared) ? "Batonlane will do this for you:" : "Batonlane will do this in your name:")), list.map(row), why,
+  const card = h("div", { class: "confirm panel", role: "group", "aria-label": t("Please check and approve") }, h("h2", {}, list.length === 1 ? t("The agent wants to do this in {system}", { system: list[0].system }) : t("The agent wants to do {n} things", { n: list.length })), h("p", { class: "soft" }, t(list.some((x) => x.shared) ? "Batonlane will do this for you:" : "Batonlane will do this in your name:")), list.map(row), why,
     h("div", { class: "actions" }, go, list.every((x) => x.state === "asked") && h("button", { type: "button", class: "stop", onclick: () => {
       if (why.hidden) { why.hidden = false; why.focus(); go.hidden = true; return; }
       tell("/decide", { decisions: list.map((x) => ({ n: x.n, do: "no", reason: why.value.trim() })) });
@@ -209,29 +217,42 @@ function confirmCard(list) {
   redraw();
   return card;
 }
+/* What happens once this step is finished, so that the button can say it. */
+function afterwards() {
+  const x = R.ticket, all = R.case.tickets.filter((s) => s.state !== "superseded");
+  if (x.gate_after) return { label: t("Send it to {who} for review", { who: reviewing(x.reviewer) }) };
+  const ready = all.filter((s) => s.needs.includes(x.id) && s.needs.every((n) => n === x.id || ["done", "skipped"].includes((all.find((y) => y.id === n) || {}).state)));
+  const mine = ready.find((s) => !s.gate_before && s.by !== "person" && s.assignee === me.name);
+  if (mine) return { next: true, label: t("Finish, and do the next step") };
+  const to = ready.find((s) => s.assignee && s.assignee !== me.name);
+  return { label: to ? t("Finish, and hand over to {who}", { who: to.assignee }) : t("Finish this step") };
+}
 function handoffForm(d) {
+  const after = afterwards(), more = d.decisions.length + d.next.length + d.risks.length;
   const lines = (x) => x.value.split("\n").map((y) => y.trim()).filter(Boolean);
   const area = (id, value, rows) => h("textarea", { id: "ho-" + id, rows, maxlength: 4000 }, Array.isArray(value) ? value.join("\n") : value);
   const summary = area("summary", d.summary, 5), parts = Object.fromEntries(["decisions", "next", "risks"].map((k) => [k, area(k, d[k].map((x) => x.replace(/\s*\n\s*/g, " ")), Math.max(2, d[k].length))]));
   return h("form", { class: "panel confirm", onsubmit: async (e) => {
     e.preventDefault();
     const handoff = { summary: summary.value.trim(), ...Object.fromEntries(Object.entries(parts).map(([k, x]) => [k, lines(x)])) };
-    if (await tell("/done", { handoff })) { const id = R.r.id, r = await get("/runs/" + id); if (runHere(id)) { note(""); await took(r); } }
+    const onward = after.next && e.submitter?.id !== "run-finish";
+    if (await tell("/done", { handoff })) { const id = R.r.id, r = await get("/runs/" + id); if (runHere(id)) { note(""); await took(r); const next = nextStep(); if (onward && next) await startRun(next.id); } }
   } }, h("h2", {}, t("The handoff")), h("p", { class: "soft" }, t("The next person sees this, the files and the links, but not the conversation. Change what you like.")),
-  field(t("What was done and what came out"), summary), field(t("Decisions, one per line"), parts.decisions), field(t("Next, one per line"), parts.next), field(t("Risks, one per line"), parts.risks),
-  h("div", { class: "actions" }, h("button", { class: "go" }, t("Finish this step"))));
+  field(t("What was done and what came out"), summary), h("details", { id: "ho-more" }, h("summary", {}, t("Decisions, next steps and risks ({n})", { n: more })), field(t("Decisions, one per line"), parts.decisions), field(t("Next, one per line"), parts.next), field(t("Risks, one per line"), parts.risks)),
+  h("div", { class: "actions" }, h("button", { class: "go" }, after.label), after.next && h("button", { id: "run-finish" }, t("Finish, and stop here"))));
 }
 const nextStep = () => R.case.tickets.find((x) => x.state === "ready" && x.needs.includes(R.r.ticket_id) && x.not_here === "");
 function finished() {
   const next = nextStep();
   return h("div", { class: "panel" }, h("p", {}, h("b", {}, t("This step is finished.")), " ", R.ticket.state === "review" && t("It now waits for a review.")),
-    h("div", { class: "actions" }, next && h("button", { type: "button", class: "go", onclick: () => startRun(next.id) }, t("Go on with the next step: {title}", { title: next.title })), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the case"))));
+    R.case.trial_of && R.case.state === "done" && trialDone(R.case),
+    h("div", { class: "actions" }, next && h("button", { type: "button", class: "go", onclick: () => startRun(next.id) }, t("Go on with the next step: {title}", { title: next.title })), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the whole run"))));
 }
 function elsewhere() {
   const x = R.ticket, own = x.state === "running" && x.lease_owner === me.name;
   const why = x.state === "ready" ? t("it was given back") : x.state === "running" ? t("it is in the hands of {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : t("its state is: {state}", { state: t(x.state) });
   return h("div", { class: "panel" }, h("p", {}, t("The conversation is still here, but the step is not held from this page: {why}", { why })),
-    h("div", { class: "actions" }, (x.state === "ready" || own) && h("button", { type: "button", class: "go", onclick: () => startRun(x.id, own) }, t(own ? "Bring it here" : "Go on here")), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the case"))));
+    h("div", { class: "actions" }, (x.state === "ready" || own) && h("button", { type: "button", class: "go", onclick: () => startRun(x.id, own) }, t(own ? "Bring it here" : "Go on here")), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the whole run"))));
 }
 /* Whoever goes on does not see this conversation, so a note helps. The agent can write it, the person has the last word. */
 function leavingCard() {
@@ -253,19 +274,33 @@ function leavingCard() {
     } }, t("Give it back")), R.r.state === "asking" && write, h("button", { type: "button", onclick: () => { R.leaving = false; drawAsk(); } }, t("Not now"))));
 }
 
+/* All steps of this run, who does them, and where this one is. */
+function drawRail() {
+  const { ticket: x, case: c } = R, all = c.tickets.filter((s) => s.state !== "superseded"), i = all.findIndex((s) => s.id === x.id);
+  const next = all.find((s) => s.needs.includes(x.id));
+  const then = x.gate_after ? t("then {who} reviews it", { who: reviewing(x.reviewer) }) : next && (next.assignee === me.name ? t("then you go on") : t("then {who} goes on", { who: next.assignee || t("anyone who is free") }));
+  document.getElementById("run-where").replaceChildren(...[t("Step {i} of {n}", { i: i + 1, n: all.length }) + (then ? "，" + then : ""), trial(c)].filter(Boolean).flatMap((y) => [y, " "]));
+  document.getElementById("run-rail").replaceChildren(h("ol", { class: "rail", "aria-label": t("Steps") }, all.map((s, k) => {
+    const done = ["done", "skipped"].includes(s.state);
+    return h("li", { class: s.id === x.id ? "now" : done ? "ok" : "", "aria-current": s.id === x.id ? "step" : null }, h("span", { class: "no" }, done ? icon("check", true) : String(k + 1)),
+      h("span", {}, s.title, h("small", {}, [done || s.state === "review" ? s.worked_by : s.lease_owner || s.assignee || t("anyone who is free"), ["review", "approval", "waiting", "failed"].includes(s.state) && t(s.state)].filter(Boolean).join(" · "))));
+  })));
+}
 function drawStep() {
   const root = document.getElementById("run-step");
   if (!R || !root) return;
   const { ticket: x, case: c, r } = R;
+  drawRail();
   const own = c.artifacts.filter((a) => a.ticket_id === x.id), before = c.tickets.filter((s) => x.needs.includes(s.id) && s.handoff);
   const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.k));
   root.replaceChildren(
-    h("div", { class: "panel" }, h("h2", {}, t("The step")), h("p", { class: "row" }, h("span", { class: "small soft mono" }, x.id), state(x.state), x.skill && h("span", { class: "chip skill" }, x.skill)),
+    h("div", { class: "panel" }, h("h2", {}, t("The step")), h("p", { class: "row" }, state(x.state), x.skill && h("span", { class: "chip skill" }, x.skill)),
       x.instructions && text(x.instructions), x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Feedback")), text(x.feedback)),
       x.deliver && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver), x.outputs.length > 0 && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
-      c.goal && h("p", { class: "small text soft" }, t("Goal") + ": " + c.goal)),
+      c.goal && h("p", { class: "small text soft" }, t("What this is about") + ": " + c.goal),
+      Object.keys(c.inputs).length > 0 && h("p", { class: "small text" }, Object.entries(c.inputs).map(([k, v]) => k.replace(/_/g, " ") + ": " + v).join("\n"))),
     own.length ? h("div", { class: "panel" }, h("h2", {}, t("Files of this step")), files(own)) : "",
-    before.length ? h("div", { class: "panel" }, h("h2", {}, t("From the steps before")), before.map((b) => h("details", { "data-k": b.id, open: before.length === 1 }, h("summary", {}, b.id + " " + b.title), handoff(b.handoff), files(c.artifacts.filter((a) => a.ticket_id === b.id))))) : "",
+    before.length ? h("div", { class: "panel" }, h("h2", {}, t("From the steps before")), before.map((b) => h("details", { "data-k": b.id, open: before.length === 1 }, h("summary", {}, b.title + (b.worked_by ? " · " + b.worked_by : "")), handoff(b.handoff), files(c.artifacts.filter((a) => a.ticket_id === b.id))))) : "",
     r.usage.calls ? h("p", { class: "small soft" }, t("Model calls: {n}, tokens: {k} thousand", { n: r.usage.calls, k: Math.round((r.usage.input + r.usage.output) / 1000) })) : "");
   root.querySelectorAll("details").forEach((d) => { if (open.has(d.dataset.k)) d.open = true; });
 }

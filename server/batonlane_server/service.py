@@ -48,8 +48,11 @@ class Actor:
         if scope not in self.scopes and "admin" not in self.scopes:
             raise Forbidden(f"this token does not have the '{scope}' scope")
 
-    def sees(self, project: str) -> bool:
-        return "*" in self.projects or project in self.projects
+    def sees(self, project: str, trial_of: str | None = None) -> bool:
+        """A trial belongs to one person, whatever project it is in."""
+        return ("*" in self.projects or project in self.projects) and (
+            trial_of in (None, self.name) or self is SYSTEM
+        )
 
 
 SYSTEM = Actor("batonlane-scheduler", {"admin"})
@@ -140,7 +143,7 @@ def _account(who: str | None) -> str | None:
 
 def _lock_case(c, actor: Actor, case_id: str) -> dict:
     case = c.execute("SELECT * FROM cases WHERE id=%s FOR NO KEY UPDATE", (case_id,)).fetchone()
-    if not case or not actor.sees(case["project"]):
+    if not case or not actor.sees(case["project"], case["trial_of"]):
         raise NotFound(f"no case {case_id}")
     return case
 
@@ -251,31 +254,57 @@ def _insert_tickets(
 def create_case(
     actor: Actor, *, project: str, title: str, goal: str = "", workflow_name: str | None = None,
     inputs: dict | None = None, steps: list[Step] | None = None, external_ref: str | None = None,
+    trial: int | None = None,
 ) -> str:  # fmt: skip
+    """Start work. `trial` is a version to try, open or not: the whole case is the starter's, and nobody else sees it."""
     actor.need("work")
     if not actor.sees(project):
         raise Forbidden(f"this token cannot use project '{project}'")
     if bool(workflow_name) == bool(steps):
         raise Invalid("give either a workflow or steps")
+    if trial is not None and not workflow_name:
+        raise Invalid("only a workflow can be tried")
     inputs = inputs or {}
     with db.tx() as c:
         label = None
         if workflow_name:
             row = c.execute(
-                "SELECT source, version FROM workflows WHERE name=%s AND state='active'", (workflow_name,)
+                """SELECT source, version FROM workflows w
+                   WHERE name=%(name)s AND CASE WHEN %(trial)s::int IS NULL THEN state='active'
+                     ELSE version=%(trial)s AND (state <> 'draft' OR created_by=%(me)s OR EXISTS (SELECT 1
+                       FROM workflow_reviews r WHERE r.workflow=w.name AND r.version=w.version AND r.closed_at IS NULL)) END""",
+                {"name": workflow_name, "trial": trial, "me": actor.name},
             ).fetchone()
             if not row:
-                raise NotFound(f"no active workflow '{workflow_name}'")
+                raise NotFound(
+                    f"no active workflow '{workflow_name}'"
+                    if trial is None
+                    else f"no workflow {workflow_name}@{trial}"
+                )
             steps = workflow.render(workflow.parse(row["source"]), inputs)
+            if trial is not None:
+                alone = {"assignee": workflow.STARTER, "gate": workflow.Gate(), "reviewer": None}
+                steps = [s.model_copy(update=alone) for s in steps]
             label = f"{workflow_name}@{row['version']}"
         row = c.execute(
-            """INSERT INTO cases(project, title, goal, workflow, inputs, external_ref, created_by)
-               VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (external_ref) DO NOTHING RETURNING id""",
-            (project, title, goal, label, Jsonb(inputs), external_ref, actor.name),
+            """INSERT INTO cases(project, title, goal, workflow, inputs, external_ref, created_by, trial_of)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (external_ref) DO NOTHING RETURNING id""",
+            (
+                project,
+                title,
+                goal,
+                label,
+                Jsonb(inputs),
+                external_ref,
+                actor.name,
+                None if trial is None else actor.name,
+            ),
         ).fetchone()
         if not row:  # the same external_ref again: return the case it already made
-            old = c.execute("SELECT id, project FROM cases WHERE external_ref=%s", (external_ref,)).fetchone()
-            if not actor.sees(old["project"]):
+            old = c.execute(
+                "SELECT id, project, trial_of FROM cases WHERE external_ref=%s", (external_ref,)
+            ).fetchone()
+            if not actor.sees(old["project"], old["trial_of"]):
                 raise Conflict("external_ref is already used")
             return old["id"]
         _event(c, row["id"], None, "case.created", actor, {"title": title, "workflow": label})
@@ -297,9 +326,10 @@ def add_ticket(actor: Actor, case_id: str, step: Step) -> str:
 
 
 def cancel_case(actor: Actor, case_id: str, reason: str) -> None:
-    actor.need("approve")
     with db.tx() as c:
-        if _lock_case(c, actor, case_id)["state"] != "open":
+        case = _lock_case(c, actor, case_id)
+        actor.need("work" if case["trial_of"] else "approve")
+        if case["state"] != "open":
             raise Conflict(f"{case_id} is not open")
         rows = c.execute(
             "SELECT id FROM tickets WHERE case_id=%s AND state <> ALL(%s) FOR UPDATE", (case_id, list(CLOSED))
@@ -311,7 +341,7 @@ def cancel_case(actor: Actor, case_id: str, reason: str) -> None:
 
 
 def save_workflow(actor: Actor, source: str) -> dict:
-    """Store a new version as a draft. It does nothing until a person activates it."""
+    """Store a new version as a draft. Only trials can use it until a person opens it to everyone."""
     actor.need("work")
     wf = workflow.parse(source)
     with db.tx() as c:
@@ -332,19 +362,161 @@ def workflow_owner(c, name: str) -> str | None:
     return row and row["created_by"]
 
 
+def _may_open(c, actor: Actor, w: dict) -> str:
+    """Why this person may not open this version to everyone. Empty if they may.
+
+    Whoever wrote a version never opens it, or a mistake would reach everybody unseen. The owner of the workflow
+    decides about other people's changes, so that nobody finds their own work changed. An administrator may do
+    both, for a first setup and for the day when an owner has left.
+    """
+    if "admin" in actor.scopes:
+        return ""
+    owner = workflow_owner(c, w["name"])
+    person = "approve" in actor.scopes or (actor.human and "work" in actor.scopes)  # not an agent on its own
+    if w["activated_by"]:  # back to a version that was reviewed before
+        return (
+            ""
+            if owner == actor.name and person
+            else f"this workflow belongs to {owner}, who has to agree to changes"
+        )
+    if w["created_by"] == actor.name:
+        return "you wrote this version, so someone else has to review it"
+    if owner != w["created_by"]:
+        if owner == actor.name:
+            return "" if person else "a person has to decide this, on the web page"
+        return f"this workflow belongs to {owner}, who has to agree to changes"
+    ask = c.execute(
+        "SELECT reviewer FROM workflow_reviews WHERE workflow=%s AND version=%s AND closed_at IS NULL",
+        (w["name"], w["version"]),
+    ).fetchone()
+    if ask and ask["reviewer"] not in (None, actor.name):
+        return f"{ask['reviewer']} was asked to review this"
+    if ask and ask["reviewer"]:
+        return "" if person else "a person has to decide this, on the web page"
+    return "" if "approve" in actor.scopes else "this token does not have the 'approve' scope"
+
+
+def _version(c, name: str, version: int) -> dict:
+    c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("workflow:" + name,))
+    row = c.execute("SELECT * FROM workflows WHERE name=%s AND version=%s", (name, version)).fetchone()
+    if not row:
+        raise NotFound(f"no workflow {name}@{version}")
+    return row
+
+
+def _active(c, name: str) -> int | None:
+    row = c.execute("SELECT version FROM workflows WHERE name=%s AND state='active'", (name,)).fetchone()
+    return row and row["version"]
+
+
+def _tell(c, kind: str, name: str, version: int, to: str | None, text: str) -> None:
+    if config.WEBHOOK_URL:
+        link = f"{config.PUBLIC_URL}/#/review/{name}/{version}" if config.PUBLIC_URL else None
+        body = {"kind": kind, "workflow": name, "version": version, "title": name, "text": text, "to": to, "url": link}  # fmt: skip
+        c.execute("INSERT INTO outbox(payload) VALUES (%s)", (Jsonb(body),))
+
+
+def _open_version(c, actor: Actor, name: str, version: int) -> None:
+    c.execute("UPDATE workflows SET state='retired' WHERE name=%s AND state='active'", (name,))
+    c.execute(
+        "UPDATE workflows SET state='active', activated_by=%s WHERE name=%s AND version=%s",
+        (actor.name, name, version),
+    )
+    c.execute(
+        """UPDATE workflow_reviews SET approved=true, decided_by=%s, closed_at=now()
+           WHERE workflow=%s AND version=%s AND closed_at IS NULL""",
+        (actor.name, name, version),
+    )
+    _event(c, None, None, "workflow.activated", actor, {"name": name, "version": version})
+
+
 def activate_workflow(actor: Actor, name: str, version: int) -> None:
-    """People may publish their own workflow in the browser. Anything else needs 'approve'."""
+    """Everyone uses this version from now on. For a version that was never open, this is the review."""
     with db.tx() as c:
-        if not (actor.human and "work" in actor.scopes and workflow_owner(c, name) == actor.name):
-            actor.need("approve")
-        c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("workflow:" + name,))
-        c.execute("UPDATE workflows SET state='retired' WHERE name=%s AND state='active'", (name,))
+        if no := _may_open(c, actor, _version(c, name, version)):
+            raise Forbidden(no)
+        _open_version(c, actor, name, version)
+
+
+def ask_review(actor: Actor, name: str, version: int, reviewer: str | None, note: str) -> None:
+    """The author wants everyone to use this version. A change to someone's workflow goes to its owner."""
+    actor.need("work")
+    with db.tx() as c:
+        w = _version(c, name, version)
+        if w["created_by"] != actor.name:
+            raise Forbidden("only its author can ask for a review")
+        if w["state"] != "draft":
+            raise Conflict(f"{name}@{version} was open already")
+        owner = workflow_owner(c, name)
+        reviewer = reviewer if owner == actor.name else owner
+        if reviewer == actor.name:
+            raise Invalid("name someone else as the reviewer")
+        c.execute(  # a newer version replaces what was asked before
+            "UPDATE workflow_reviews SET closed_at=now() WHERE workflow=%s AND asked_by=%s AND closed_at IS NULL",
+            (name, actor.name),
+        )
+        c.execute(
+            """INSERT INTO workflow_reviews(workflow, version, base, reviewer, note, asked_by)
+               VALUES (%s,%s,%s,%s,%s,%s)""",
+            (name, version, _active(c, name), reviewer, note, actor.name),
+        )
+        _event(c, None, None, "workflow.review-asked", actor, {"name": name, "version": version})
+        _tell(c, "workflow-review", name, version, reviewer, f"{actor.name} asks for a review")
+
+
+def withdraw_review(actor: Actor, name: str, version: int) -> None:
+    with db.tx() as c:
         if not c.execute(
-            "UPDATE workflows SET state='active', activated_by=%s WHERE name=%s AND version=%s",
-            (actor.name, name, version),
+            """UPDATE workflow_reviews SET closed_at=now()
+               WHERE workflow=%s AND version=%s AND asked_by=%s AND closed_at IS NULL""",
+            (name, version, actor.name),
         ).rowcount:
-            raise NotFound(f"no workflow {name}@{version}")
-        _event(c, None, None, "workflow.activated", actor, {"name": name, "version": version})
+            raise NotFound(f"you have not asked for a review of {name}@{version}")
+
+
+def decide_review(actor: Actor, name: str, version: int, approve: bool, comment: str) -> None:
+    if not approve and not comment.strip():
+        raise Invalid("say what has to change")
+    with db.tx() as c:
+        w = _version(c, name, version)
+        ask = c.execute(
+            "SELECT * FROM workflow_reviews WHERE workflow=%s AND version=%s AND closed_at IS NULL FOR UPDATE",
+            (name, version),
+        ).fetchone()
+        if not ask:
+            raise Conflict(f"nobody is waiting for a review of {name}@{version} any more")
+        if no := _may_open(c, actor, w):
+            raise Forbidden(no)
+        if approve and ask["base"] != _active(c, name):
+            raise Conflict("the workflow was changed since this was asked. Send it back, so that the author starts from the new version")  # fmt: skip
+        c.execute("UPDATE workflow_reviews SET comment=%s WHERE id=%s", (comment, ask["id"]))
+        if approve:
+            _open_version(c, actor, name, version)
+        else:
+            c.execute(
+                "UPDATE workflow_reviews SET approved=false, decided_by=%s, closed_at=now() WHERE id=%s",
+                (actor.name, ask["id"]),
+            )
+            _event(c, None, None, "workflow.sent-back", actor, {"name": name, "version": version, "comment": comment})  # fmt: skip
+        verdict = "opened to everyone" if approve else f"sent back: {comment}"
+        _tell(c, "workflow-decided", name, version, ask["asked_by"], verdict)
+
+
+def reviews(actor: Actor) -> list[dict]:
+    """The last review of each version that was not taken back: `may` this person decide it, are they the author."""
+    with db.tx() as c:
+        rows = c.execute(
+            """SELECT DISTINCT ON (r.workflow, r.version) r.*, w.name, w.state, w.source, w.created_by, w.activated_by,
+                 (SELECT source FROM workflows a WHERE a.name=r.workflow AND a.version=r.base) AS base_source,
+                 (SELECT max(version) FROM workflows a WHERE a.name=r.workflow AND a.created_by=w.created_by) AS newest
+               FROM workflow_reviews r JOIN workflows w ON w.name=r.workflow AND w.version=r.version
+               WHERE r.closed_at IS NULL OR r.approved IS NOT NULL ORDER BY r.workflow, r.version, r.id DESC"""
+        ).fetchall()
+        for r in rows:
+            r["may"] = r["closed_at"] is None and not _may_open(c, actor, r)
+            r["owner"] = workflow_owner(c, r["name"])
+    rows = [r for r in rows if not r["closed_at"] or actor.name in (r["created_by"], r["decided_by"])]
+    return sorted(rows, key=lambda r: r["asked_at"], reverse=True)[:200]
 
 
 # --- claiming and working -------------------------------------------------------------------------
@@ -375,6 +547,7 @@ def claim(
                 WHERE t.state='ready' AND s.state='open' AND t.not_before <= now()
                   AND (t.assignee IS NULL OR t.assignee=%(me)s)
                   AND ('*' = ANY(%(projects)s) OR s.project = ANY(%(projects)s))
+                  AND (s.trial_of IS NULL OR s.trial_of=%(me)s)
                   AND (%(case)s::text IS NULL OR t.case_id=%(case)s)
                   AND CASE WHEN %(id)s::text IS NULL THEN t.requires <@ %(caps)s::text[] ELSE t.id=%(id)s END
                   AND (t.by IS DISTINCT FROM 'person' OR NOT %(alone)s)
@@ -419,11 +592,11 @@ def claim(
 
 def _why_not(c, actor: Actor, ticket_id: str) -> str:
     t = c.execute(
-        f"""SELECT t.state, t.assignee, t.by, t.lease_owner, t.not_before, t.not_before > now() AS early, s.project,
+        f"""SELECT t.state, t.assignee, t.by, t.lease_owner, t.not_before, t.not_before > now() AS early, s.project, s.trial_of,
               ARRAY({_BUSY}) AS busy FROM tickets t JOIN cases s ON s.id=t.case_id WHERE t.id=%s""",
         (ticket_id,),
     ).fetchone()
-    if not t or not actor.sees(t["project"]):
+    if not t or not actor.sees(t["project"], t["trial_of"]):
         raise NotFound(f"no ticket {ticket_id}")
     if t["state"] == "running":
         mine = " (you, use takeover to move it here)" if t["lease_owner"] == actor.name else ""
@@ -697,8 +870,9 @@ def suggestions(actor: Actor, name: str | None = None) -> list[dict]:
                  g.text, g.created_by, g.created_at
                FROM suggestions g JOIN tickets t ON t.id=g.ticket_id JOIN cases s ON s.id=t.case_id
                WHERE g.closed_at IS NULL AND (%(name)s::text IS NULL OR g.workflow=%(name)s)
-                 AND ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s)) ORDER BY g.id LIMIT 200""",
-            {"name": name, "p": actor.projects},
+                 AND ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s))
+                 AND (s.trial_of IS NULL OR s.trial_of=%(me)s) ORDER BY g.id LIMIT 200""",
+            {"name": name, "p": actor.projects, "me": actor.name},
         ).fetchall()
 
 
@@ -746,10 +920,10 @@ def add_artifact(
 def get_artifact(actor: Actor, artifact_id: str) -> dict:
     with db.tx() as c:
         a = c.execute(
-            "SELECT a.*, s.project FROM artifacts a JOIN cases s ON s.id=a.case_id WHERE a.id=%s",
+            "SELECT a.*, s.project, s.trial_of FROM artifacts a JOIN cases s ON s.id=a.case_id WHERE a.id=%s",
             (artifact_id,),
         ).fetchone()
-    if not a or not actor.sees(a["project"]):
+    if not a or not actor.sees(a["project"], a["trial_of"]):
         raise NotFound(f"no artifact {artifact_id}")
     return a
 
@@ -761,11 +935,12 @@ def get_ticket(actor: Actor, ticket_id: str) -> dict:
     with db.tx() as c:
         t = c.execute(
             f"""SELECT {TICKET_COLUMNS}, (SELECT project FROM cases WHERE id=case_id) AS project,
+                  (SELECT trial_of FROM cases WHERE id=case_id) AS trial_of,
                   ARRAY(SELECT needs_id FROM ticket_deps WHERE ticket_id=tickets.id ORDER BY 1) AS needs
                 FROM tickets WHERE id=%s""",
             (ticket_id,),
         ).fetchone()
-        if not t or not actor.sees(t["project"]):
+        if not t or not actor.sees(t["project"], t["trial_of"]):
             raise NotFound(f"no ticket {ticket_id}")
         t["questions"] = c.execute(
             "SELECT question, options, answer, answered_by FROM questions WHERE ticket_id=%s ORDER BY id",
@@ -798,8 +973,9 @@ def list_tickets(actor: Actor, states: list[str], mine: bool) -> list[dict]:
     with db.tx() as c:
         return c.execute(
             f"""SELECT t.id, t.case_id, t.key, t.title, t.state, t.priority, t.requires, t.resources, t.assignee, t.skill, t.by,
-                 t.reviewer, t.worked_by, {SINCE} AS since,
-                 t.lease_owner, t.lease_platform, t.lease_expires_at, t.updated_at, s.title AS case_title, s.project,
+                 t.reviewer, t.worked_by, t.feedback, {SINCE} AS since,
+                 t.lease_owner, t.lease_platform, t.lease_expires_at, t.updated_at, s.title AS case_title, s.project, s.workflow, s.trial_of,
+                 s.created_by AS started_by,
                  (SELECT question FROM questions q WHERE q.ticket_id=t.id AND q.answer IS NULL LIMIT 1) AS question,
                  (SELECT options FROM questions q WHERE q.ticket_id=t.id AND q.answer IS NULL LIMIT 1) AS options,
                  CASE WHEN t.state='failed' THEN (
@@ -807,7 +983,7 @@ def list_tickets(actor: Actor, states: list[str], mine: bool) -> list[dict]:
                    WHERE e.case_id=t.case_id AND e.ticket_id=t.id AND e.type IN ('ticket.failed','ticket.rejected')
                    ORDER BY e.id DESC LIMIT 1) END AS failure
                FROM tickets t JOIN cases s ON s.id=t.case_id
-               WHERE ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s)) AND t.state = ANY(%(states)s)
+               WHERE ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s)) AND (s.trial_of IS NULL OR s.trial_of=%(me)s) AND t.state = ANY(%(states)s)
                  AND (NOT %(mine)s OR t.assignee=%(me)s OR t.lease_owner=%(me)s)
                ORDER BY t.priority, t.seq LIMIT 200""",
             {"p": actor.projects, "states": states, "mine": mine, "me": actor.name},
@@ -817,13 +993,17 @@ def list_tickets(actor: Actor, states: list[str], mine: bool) -> list[dict]:
 def list_cases(actor: Actor, state: str | None) -> list[dict]:
     with db.tx() as c:
         return c.execute(
-            """SELECT s.id, s.project, s.title, s.state, s.workflow, s.created_by, s.created_at,
+            """SELECT s.id, s.project, s.title, s.state, s.workflow, s.created_by, s.created_at, s.trial_of,
                  (SELECT jsonb_object_agg(state, n) FROM
-                    (SELECT state, count(*) n FROM tickets WHERE case_id=s.id GROUP BY state) x) AS tickets
+                    (SELECT state, count(*) n FROM tickets WHERE case_id=s.id GROUP BY state) x) AS tickets,
+                 (SELECT jsonb_agg(jsonb_build_object('title', title, 'state', state, 'assignee', assignee,
+                    'lease_owner', lease_owner, 'reviewer', reviewer, 'worked_by', worked_by) ORDER BY seq) FROM tickets
+                  WHERE case_id=s.id AND state IN ('ready','running','approval','review','waiting','failed')) AS now
                FROM cases s WHERE ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s))
+                 AND (s.trial_of IS NULL OR s.trial_of=%(me)s)
                  AND (%(state)s::text IS NULL OR s.state=%(state)s)
                ORDER BY s.created_at DESC LIMIT 200""",
-            {"p": actor.projects, "state": state},
+            {"p": actor.projects, "state": state, "me": actor.name},
         ).fetchall()
 
 
@@ -831,13 +1011,13 @@ def context(actor: Actor, case_id: str) -> dict:
     """What the next worker needs to know. Always built from stored state, never written by hand."""
     with db.tx() as c:
         case = c.execute(
-            "SELECT id, project, title, goal, state, workflow, inputs, created_by FROM cases WHERE id=%s",
+            "SELECT id, project, title, goal, state, workflow, inputs, created_by, trial_of FROM cases WHERE id=%s",
             (case_id,),
         ).fetchone()
-        if not case or not actor.sees(case["project"]):
+        if not case or not actor.sees(case["project"], case["trial_of"]):
             raise NotFound(f"no case {case_id}")
         tickets = c.execute(
-            """SELECT id, key, title, state, assignee, lease_owner, lease_platform, handoff, worked_by, supersedes,
+            """SELECT id, key, title, state, assignee, gate_before, gate_after, lease_owner, lease_platform, handoff, worked_by, supersedes,
                  requires, resources, feedback, skill, by, deliver, outputs, reviewer, skill_version,
                  ARRAY(SELECT needs_id FROM ticket_deps WHERE ticket_id=tickets.id ORDER BY 1) AS needs
                FROM tickets WHERE case_id=%s ORDER BY seq""",
@@ -910,13 +1090,18 @@ def table(actor: Actor, name: str) -> list[dict]:
     sql = {
         "workflows": """SELECT name, version, state, source, created_by, activated_by, created_at,
                           (SELECT created_by FROM workflows o WHERE o.name=w.name AND o.version=1) AS owner
-                        FROM workflows w ORDER BY name, version DESC""",
+                        FROM workflows w
+                        WHERE state <> 'draft' OR created_by=%(me)s OR %(admin)s OR EXISTS (SELECT 1 FROM workflow_reviews r
+                          WHERE r.workflow=w.name AND r.version=w.version AND r.closed_at IS NULL)
+                        ORDER BY name, version DESC""",
         "schedules": "SELECT * FROM schedules WHERE '*' = ANY(%(p)s) OR project = ANY(%(p)s) ORDER BY name",
         "resources": """SELECT name, capacity, (SELECT count(*) FROM tickets
                           WHERE state='running' AND r.name = ANY(resources)) AS in_use FROM resources r ORDER BY name""",
     }[name]
     with db.tx() as c:
-        return c.execute(sql, {"p": actor.projects}).fetchall()
+        return c.execute(
+            sql, {"p": actor.projects, "me": actor.name, "admin": "admin" in actor.scopes}
+        ).fetchall()
 
 
 # --- the periodic tick ----------------------------------------------------------------------------

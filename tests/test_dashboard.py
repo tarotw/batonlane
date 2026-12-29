@@ -54,12 +54,12 @@ def state(w, tid):
 
 def test_approve_send_back_and_accept(case, boss, open_as):
     w, c, ids = case([step("a", gate={"before": True, "after": True}, instructions="Use bench 2")])
-    page = open_as(boss(c))
+    page = open_as(boss(c), "review")
     card = page.locator(f"[data-ticket={ids['a']}]")
     expect(card).to_contain_text("Use bench 2")
     card.get_by_role("button", name="Approve").click()
     expect(page.get_by_role("status")).to_contain_text("approved")
-    expect(page.get_by_text("Nothing needs you right now.")).to_be_visible()
+    expect(page.get_by_text("No step waits for you.")).to_be_visible()
 
     tid, lease = claim(w)
     page.reload()  # the token survives a reload of the same tab
@@ -93,7 +93,7 @@ def test_answer_and_retry(case, boss, open_as):
     w("POST", f"/tickets/{a}/ask", {"lease": lease, "text": "Which build?"})
     b, lease = claim(w)
     w("POST", f"/tickets/{b}/fail", {"lease": lease, "text": "bench is on fire", "retry": False})
-    page = open_as(boss(c), lang="zh-TW")
+    page = open_as(boss(c), "review", lang="zh-TW")
     first, second = (page.locator(f"[data-ticket={x}]") for x in (a, b))
     expect(first).to_contain_text("Which build?")
     expect(second).to_contain_text("bench is on fire")
@@ -105,7 +105,7 @@ def test_answer_and_retry(case, boss, open_as):
         "換一台設備"
     )  # acting on one card keeps the other's draft
     second.get_by_role("button", name="重試").click()
-    expect(page.get_by_text("目前沒有需要你處理的事。")).to_be_visible()
+    expect(page.get_by_text("沒有等你處理的步驟")).to_be_visible()
     assert w("GET", f"/tickets/{a}")["questions"][0]["answer"] == "B7"
     assert [n["text"] for n in w("GET", f"/tickets/{b}")["notes"]] == ["bench is on fire", "換一台設備"]
 
@@ -113,7 +113,7 @@ def test_answer_and_retry(case, boss, open_as):
 def test_someone_else_was_faster(case, boss, open_as):
     w, c, ids = case([step("a", gate={"before": True})])
     lead = boss(c)
-    page = open_as(lead)
+    page = open_as(lead, "review")
     card = page.locator(f"[data-ticket={ids['a']}]")
     expect(card).to_be_visible()
     lead("POST", f"/tickets/{ids['a']}/decision", {"approve": True})
@@ -163,18 +163,18 @@ def test_history_shows_who_and_which_tool(case, boss, open_as):
     expect(page.locator("ol.log")).to_contain_text(f"{w.name} (codex)")
     expect(page.locator("ol.log")).to_contain_text("one item is missing")
     expect(page.get_by_text("Earlier versions (2)")).to_be_visible()
-    page.get_by_role("button", name="Cancel case").click()
+    page.get_by_role("button", name="Cancel this run").click()
     expect(page.get_by_role("status")).to_contain_text("cancelled")
     assert w("GET", f"/cases/{c['id']}")["state"] == "cancelled"
 
 
 def test_workflow_diff_activation_and_schedules(api, admin, user, open_as):
-    lead = user(scopes=["work", "approve"], projects=["dash"])
+    author, lead = user(), user(scopes=["work", "approve"], projects=["dash"])
     for title in ("Run it", "Run it twice"):
         api.post(
             "/v1/workflows",
             content=f"name: dash\nsteps:\n  - {{key: a, title: {title}}}\n",
-            headers=lead.headers,
+            headers=author.headers,
         )
     lead("POST", "/workflows/dash/1/activate")
     lead(
@@ -182,22 +182,25 @@ def test_workflow_diff_activation_and_schedules(api, admin, user, open_as):
         "/schedules/dash",
         {"cron": "0 2 * * *", "workflow": "dash", "project": "dash", "title": "Nightly"},
     )
+    author("POST", "/workflows/dash/2/review", {}, 201)  # until then nobody else sees it
     admin("PUT", "/resources/scope?capacity=3")
     page = open_as(lead, "workflows/dash")
     area = page.locator("main")
+    area.get_by_text("Versions", exact=True).click()
     area.get_by_text("Changes from the active version (dash@1)").click()
     expect(area.locator(".add")).to_have_text("+   - {key: a, title: Run it twice}")
     assert "false" not in area.inner_text()
     area.get_by_role("button", name="Activate").first.click()
     expect(page.get_by_role("status")).to_contain_text("dash@2 is now active")
-    page.get_by_role("link", name="Schedules").click()
+    expect(page.get_by_role("link", name="Schedules")).to_have_count(0)  # it works, but is not in the menu
+    page.goto(page.url.split("#")[0] + "#/schedules")
     expect(page.locator("main")).to_contain_text("0 2 * * * (UTC)")
     expect(page.locator("tr", has_text="scope")).to_contain_text("0 / 3")
 
 
 def test_tokens_that_cannot_decide(case, open_as, site, browser):
     w, _, ids = case([step("a", gate={"before": True})])
-    page = open_as(w)
+    page = open_as(w, "review")
     expect(page.locator(f"[data-ticket={ids['a']}]")).to_be_visible()
     expect(page.locator("main")).to_contain_text("can look but not decide")
     assert page.get_by_role("button", name="Approve").count() == 0

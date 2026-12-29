@@ -3,34 +3,32 @@
    Uses h, t, api, get, note, frame and act from index.html. Like there: textContent only, never innerHTML. */
 
 const BUILDER_ZH = {
-  "Skills": "Skill 目錄", "My agents": "我的 agent", "New workflow": "建立工作流", "Not finished yet": "還沒完成的",
-  "Untitled": "未命名", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
+  "Skills": "Skill 目錄", "New workflow": "建立工作流", "Not finished yet": "還沒完成的",
+  "Untitled": "未命名", "Nightly regression": "每晚回歸測試", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
   "Answer the questions, and the workflow takes shape. You can also change every step by hand.": "回答訪談的問題，工作流會跟著成形，每個步驟也可以直接修改。", "Who does what with which skill, and when it is handed on.": "每條工作流記錄誰用哪個 skill 做哪一步，以及何時交棒。",
   "All skills": "全部 skill", "Uses skills": "使用的 skill", "Owners": "負責人", "Owner": "擁有者", "Version": "版本", "Handed on": "交付內容", "Handoff": "交付內容", "Approval": "核准點", "Rework": "退回規則",
   "What the departments have shared. The builder picks from these.": "各部門貢獻的 skill，建立工作流時會從這裡挑選。", "Last read {when}": "最近同步 {when}", "Departments": "部門", "Used in workflows": "已用於工作流", "Missing": "缺少",
   "The tools that may take and finish steps under your name.": "可以用你的名義接手並完成步驟的工具。",
-  "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條任何人都能在自己的 agent 接手的工作流。",
+  "Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that your colleagues can go on with.": "說說你平常怎麼做事。Batonlane 會追問缺少的部分、幫你對應 skill，最後變成一條同事都能接手的工作流。",
   "Delete this draft and its conversation?": "要刪除這份草稿和對話嗎？", "Not active yet": "尚未啟用",
   "Conversation": "對話", "Your answer": "你的回答", "Send": "送出", "Thinking…": "思考中…", "Reading {what}…": "正在查閱 {what}…", "Looked at: {list}": "查閱了：{list}", "Enter sends, Shift+Enter starts a new line.": "Enter 送出，Shift+Enter 換行。",
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "Waiting for a free place, {n} before you…": "排隊中，前面還有 {n} 個…",
-  "Short name": "英文短名", "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
-  "Publish": "發布", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
-  "{n} things are still open. Decide them, then publish.": "還有 {n} 件事沒決定，決定後才能發布。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審查。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a short name first.": "請先取一個英文短名。", "Add at least one step first.": "請先加入至少一個步驟。",
-  "{id} is published. You can start it now.": "{id} 已發布，現在就可以開始。", "{id} is saved. Someone with approve rights has to activate it.": "{id} 已儲存，需要有核准權限的人啟用。",
-  "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "gates": "哪裡需要人核准或審查", "rework": "出錯時退回哪一步", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
+  "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
+  "Publish": "發布", "Finish building": "完成", "Everything is decided.": "都決定好了。", "{n} things are still open": "還有 {n} 件事沒決定",
+  "{n} things are still open. Decide them first.": "還有 {n} 件事沒決定，決定後才能完成。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審核。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a name first.": "請先取個名稱。", "Add at least one step first.": "請先加入至少一個步驟。",
+  "{id} is ready. Try it yourself before others use it.": "{id} 建好了。開放給別人之前，先自己試跑一次。",
+  "goal": "用途是什麼", "steps": "有哪些步驟", "how": "怎麼做", "who": "誰來做", "deliver": "要交給下一個人什麼", "inputs": "每次開始時要填什麼", "gates": "哪裡需要人核准或審核", "rework": "出錯時退回哪一步", "confidential": "哪些步驟碰到機密資料", "Confidential data": "機密資料", "name": "名稱",
   "That is settled": "已確認", "Steps appear here as you talk. You can also add them yourself.": "步驟會隨著對話出現在這裡，你也可以自己加。", "Add a step": "加一個步驟", "New step": "新的步驟",
   "Hand over to {who}": "交棒給 {who}", "whoever starts it": "啟動的人", "anyone who is free": "有空的人", "Not decided": "未決定",
-  "By hand": "人工", "By hand, a skill is missing": "人工，缺 skill", "The agent itself": "agent 自己做", "Approval before": "開始前核准", "Review after": "完成後審查",
+  "By hand": "人工", "By hand, a skill is missing": "人工，缺 skill", "The agent itself": "agent 自己做", "Approval before": "開始前核准", "Review after": "完成後審核",
   "Step": "步驟", "How it is done": "執行方式", "The agent, without a special skill": "agent 自己做，不用特別的 skill", "Someone, by hand": "由人動手做", "Missing skill, if one should exist": "缺少的 skill（如果應該要有）",
   "Not in the catalog any more": "目錄裡已經沒有", "Who does it": "負責人", "A colleague": "指定同事", "Account name": "帳號", "What the next person must find": "要留給下一個人的東西", "Instructions": "做法說明",
-  "Someone approves before it starts": "開始前要有人核准", "Someone reviews the result": "結果要有人審查", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
-  "Start it": "開始這條工作流", "Title": "標題", "Start here": "在這裡開始", "Or say this to your agent": "或直接跟你的 agent 說", "Copy": "複製", "Copied": "已複製",
-  "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}", "{id} has started. Say this to your agent: {say}": "{id} 已開始。跟你的 agent 說：{say}",
+  "Someone approves before it starts": "開始前要有人核准", "Someone reviews the result": "結果要有人審核", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
+  "Start it": "開始這條工作流", "Title": "標題", "Start here": "開始執行", "Copy": "複製", "Copied": "已複製",
+  "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}",
   "Versions": "版本", "Fill in {name}.": "請填寫 {name}。",
-  "Your steps": "輪到你的步驟", "Say this to your agent to go on:": "跟你的 agent 說這句話就能繼續：", "How to begin": "開始使用",
-  "Connect your agent, once per machine.": "連接你的 agent，每台電腦做一次。", "Build a workflow out of how you already work.": "把你平常的做法建成一條工作流。", "Start it, and go on in your own agent.": "開始它，然後在你自己的 agent 裡繼續。",
   "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonlane 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
   "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "Skills people are missing": "大家還缺的 skill", "Written down while building a workflow. Whoever can write one of these helps the most.": "這些是建立工作流時記下的缺口，最值得先補。",
   "Used in a workflow, but not in the catalog: {list}": "工作流有用到、但目錄裡沒有：{list}", "{n} folders could not be read": "有 {n} 個資料夾讀不進來", "Publish a skill": "發布一個 skill",
@@ -46,10 +44,10 @@ const BUILDER_ZH = {
   "Sign in with your company account to do this.": "請用公司帳號登入後再操作。",
 };
 const BUILDER_EN = {
-  goal: "What it is for", steps: "Which steps there are", how: "How it is done", who: "Who does it", deliver: "What the next person must find", gates: "Where a person approves or reviews", rework: "Where it goes back to when it fails", confidential: "Which steps handle confidential data", name: "A name",
+  goal: "What it is for", steps: "Which steps there are", how: "How it is done", who: "Who does it", deliver: "What the next person must find", inputs: "What is filled in at the start", gates: "Where a person approves or reviews", rework: "Where it goes back to when it fails", confidential: "Which steps handle confidential data", name: "A name",
 };
 
-const TOPICS = [["goal", "Goal"], ["steps", "Steps"], ["how", "Skill"], ["who", "Owners"], ["deliver", "Handoff"], ["gates", "Approval"], ["rework", "Rework"], ["confidential", "Confidential data"], ["name", "Name"]];
+const TOPICS = [["goal", "Goal"], ["steps", "Steps"], ["how", "Skill"], ["who", "Owners"], ["deliver", "Handoff"], ["inputs", "Inputs"], ["gates", "Approval"], ["rework", "Rework"], ["confidential", "Confidential data"], ["name", "Name"]];
 
 const STARTER = "@starter", ANYONE = "@anyone", OTHER = "@other";
 const who = (a) => (!a ? t("Not decided") : a === STARTER ? t("whoever starts it") : a === ANYONE ? t("anyone who is free") : a);
@@ -85,18 +83,18 @@ function rows(steps) {
   for (const s of steps) (out[level[s.key]] ||= []).push(s);
   return out;
 }
-/* `edit` is left out when the picture is only to look at. */
-function flow(steps, edit) {
+/* `edit` is left out when the picture is only to look at. `diffs` says for each step what is different from before. */
+function flow(steps, edit, diffs) {
   const byKey = Object.fromEntries(steps.map((s) => [s.key, s]));
   return h("ol", { class: "flow" }, rows(steps).map((row, i) => h("li", {},
     i > 0 && h("div", { class: "arrow" }, handover(row, byKey)),
-    h("div", { class: "lane" }, row.map((s) => card(s, steps, edit))))));
+    h("div", { class: "lane" }, row.map((s) => card(s, steps, edit, diffs && diffs[s.key]))))));
 }
 function handover(row, byKey) {
   const next = [...new Set(row.filter((s) => s.assignee && (s.assignee === ANYONE || s.needs.some((n) => byKey[n]?.assignee !== s.assignee))).map((s) => who(s.assignee)))];
   return next.length > 0 && h("span", {}, icon("right", true), t("Hand over to {who}", { who: next.join(", ") }));
 }
-function card(s, steps, edit) {
+function card(s, steps, edit, diff) {
   const how = s.skill ? h("span", { class: "chip skill" }, s.skill)
     : s.gap ? h("span", { class: "chip gap" }, t("By hand, a skill is missing"))
     : s.by === "person" ? h("span", { class: "chip" }, t("By hand"))
@@ -105,13 +103,15 @@ function card(s, steps, edit) {
   const open = edit && edit.selected === s.key;
   const cell = (label, value) => h("span", {}, h("span", { class: "key" }, t(label)), value);
   const head = [h("span", { class: "no", "aria-hidden": "true" }, String(steps.indexOf(s) + 1)), h("span", {},
-    h("span", { class: "name" }, s.title, s.gate.before && h("span", { class: "chip gate" }, t("Approval before")), s.gate.after && h("span", { class: "chip gate" }, t("Review after"))),
+    h("span", { class: "name" }, s.title, s.gate.before && h("span", { class: "chip gate" }, t("Approval before")), s.gate.after && h("span", { class: "chip gate" }, t("Review after")), diff && diff.length > 0 && h("span", { class: "chip gate" }, t(diff === "new" ? "new" : "changed"))),
     !open && h("span", { class: "cells small" }, cell("How it is done", [how, s.gap && h("span", { class: "text soft" }, " " + s.gap)]),
       cell("Who does it", s.assignee ? who(s.assignee) : h("span", { class: "chip open" }, t("Not decided"))),
       s.deliver && cell("Handed on", h("span", { class: "text" }, s.deliver)),
       s.outputs?.length > 0 && cell("Must be attached", h("span", { class: "text" }, s.outputs.join(", "))),
-      s.reviewer && cell("Who decides", h("span", { class: "text" }, s.reviewer === OTHER ? t("someone other than its author") : s.reviewer))))];
-  return h("div", { class: "card" + (open ? " selected" : ""), "data-step": s.key },
+      s.reviewer && cell("Who decides", h("span", { class: "text" }, s.reviewer === OTHER ? t("someone other than its author") : s.reviewer))),
+    !open && s.instructions && !(diff && diff !== "new" && diff.some(([label]) => label === "Instructions")) && h("span", { class: "small soft text hint-lines" }, s.instructions),
+    Array.isArray(diff) && diff.length > 0 && wasNow(diff))];
+  return h("div", { class: "card" + (open ? " selected" : "") + (diff && diff.length ? " changed" : ""), "data-step": s.key },
     edit ? h("button", { type: "button", class: "head", id: "head-" + s.key, "aria-expanded": String(open), onclick: () => edit.select(open ? null : s.key) }, head) : h("div", { class: "head" }, head),
     open && editor(s, steps, edit));
 }
@@ -128,7 +128,7 @@ async function build(id) {
   if (mine !== visit) return;
   B = { d, skills: c.skills, selected: null, naming: null, queue: [], busy: false, timer: 0 };
   frame(PAGES.find((p) => p[0] === "workflows"), [title(t("Workflow builder"), t("Answer the questions, and the workflow takes shape. You can also change every step by hand."),
-    h("button", { type: "button", class: "go", onclick: publish }, t("Publish")), ["workflows", "Workflows", t("Draft")]), h("div", { class: "builder" }, h("section", { id: "chat", "aria-label": t("Conversation") }), h("section", { id: "draft" }))], true);
+    h("button", { type: "button", class: "go", onclick: publish }, t("Finish building")), ["workflows", "Workflows", t("Draft")]), h("div", { class: "builder" }, h("section", { id: "chat", "aria-label": t("Conversation") }), h("section", { id: "draft" }))], true);
   drawChat();
   drawDraft();
   watch();
@@ -265,15 +265,15 @@ function drawDraft() {
   const typing = root.contains(active) && active.id ? { id: active.id, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
   const wasOpen = root.querySelector("details.todo")?.open;
   const { draft, open } = B.d;
-  const name = h("input", { id: "wf-name", value: draft.name, maxlength: 64, spellcheck: "false", placeholder: "nightly-regression",
-    onchange: (e) => { const v = e.target.value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, ""); change((d) => { d.name = v; }); } });
+  const name = h("input", { id: "wf-name", value: draft.title || draft.name, maxlength: 100, placeholder: t("Nightly regression"),
+    onchange: (e) => { const v = e.target.value.trim(); change((d) => { d.title = v; if (!B.d.base) d.name = ""; }); } }); // the server makes the name for addresses out of it
   const about = h("textarea", { id: "wf-about", rows: 2, maxlength: 2000, onchange: (e) => { const v = e.target.value; change((d) => { d.description = v; }); } }, draft.description);
   const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById("s-title"); if (x) x.focus(); else document.getElementById("head-" + key)?.focus(); } };
   const points = open.map((p) => {
     const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
     return h("li", {}, p.step ? h("button", { type: "button", class: "link", onclick: () => edit.select(p.step) }, i + 1 + ". " + draft.steps[i].title + ": " + label) : label,
       p.kind in B.d.proposed ? h("span", { class: "soft small" }, " " + t("Waiting for you to confirm"))
-        : ["gates", "rework", "confidential"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
+        : ["inputs", "gates", "rework", "confidential"].includes(p.kind) && [" ", h("button", { type: "button", class: "small-button", onclick: () => change((d, settled) => settled.add(p.kind)) }, t("That is settled"))]);
   });
   // Until there are steps, nothing about steps can be settled, and what to hand on depends on who comes next.
   const left = new Set(open.map((p) => p.kind));
@@ -281,8 +281,8 @@ function drawDraft() {
   if (left.has("who") && draft.steps.length > 1) left.add("deliver");
   root.replaceChildren(
     h("div", { class: "panel" }, h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))),
-      h("div", { class: "two" }, field(t("Short name"), name), field(t("What it is for"), about)),
-      draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.join(", ") })),
+      h("div", { class: "two" }, field(t("Name"), name), field(t("What it is for"), about)),
+      draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.map((x) => x.replace(/_/g, " ")).join(", ") })),
       open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t("{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, t("Everything is decided."))),
     draft.steps.length ? flow(draft.steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")),
     h("button", { type: "button", onclick: () => addStep(draft.steps.length ? draft.steps[draft.steps.length - 1].key : null) }, icon("plus", true), t("Add a step")));
@@ -347,7 +347,7 @@ function editor(s, steps, edit) {
     [...owners].map(([owner, list]) => h("optgroup", { label: owner }, list.map((x) => option("skill:" + x.name, x.name, x.description)))));
   const whom = person("s-who", s.assignee, [["", t("Not decided")], [STARTER, t("whoever starts it")], [ANYONE, t("anyone who is free")]], (v) => changeStep(s.key, (x) => { x.assignee = v; }));
   const check = (id, label, on, set) => h("label", { class: "check", for: id }, h("input", { type: "checkbox", id, checked: on, onchange: (e) => { const v = e.target.checked; changeStep(s.key, (x) => set(x, v)); } }), label);
-  const gate = (when) => (x, v) => { x.gate[when] = v; if (!x.gate.before && !x.gate.after) x.reviewer = null; };
+  const gate = (when) => (x, v) => { const had = x.gate.before || x.gate.after; x.gate[when] = v; if (!x.gate.before && !x.gate.after) x.reviewer = null; else if (!had) x.reviewer = OTHER; }; // nobody checks their own work
   const judge = person("s-judge", s.reviewer, [["", t("anyone who may approve")], [OTHER, t("someone other than its author")]], (v) => changeStep(s.key, (x) => { x.reviewer = v; }));
   // A step cannot come after something that waits for it.
   const after = new Set([s.key]);
@@ -380,44 +380,57 @@ async function publish() {
   while (B.busy) await new Promise((r) => setTimeout(r, 50));
   const { draft, open, id } = B.d;
   if (!draft.steps.length) return note(t("Add at least one step first."), true);
-  if (!draft.name) { note(t("Give it a short name first."), true); return document.getElementById("wf-name").focus(); }
+  if (!draft.name) { note(t("Give it a name first."), true); return document.getElementById("wf-name").focus(); }
   if (open.length) {
     const todo = document.querySelector("#draft details.todo");
     todo.open = true;
     todo.scrollIntoView({ block: "center" });
-    return note(t("{n} things are still open. Decide them, then publish.", { n: open.length }), true);
+    return note(t("{n} things are still open. Decide them first.", { n: open.length }), true);
   }
   await guard(async () => {
     const r = await (await api("POST", "/designs/" + id + "/publish")).json();
-    flash = t(r.state === "active" ? "{id} is published. You can start it now." : "{id} is saved. Someone with approve rights has to activate it.", { id: r.name });
+    flash = t("{id} is ready. Try it yourself before others use it.", { id: draft.title || r.name });
     location.hash = "#/workflows/" + r.name;
   });
 }
 
 /* --- workflows --- */
 
-async function design(base) {
-  await guard(async () => { location.hash = "#/build/" + (await (await api("POST", "/designs", { lang, base })).json()).id; });
+async function design(base, version) {
+  await guard(async () => { location.hash = "#/build/" + (await (await api("POST", "/designs", { lang, base, version })).json()).id; });
 }
-workflows.load = async () => { const [list, drafts, ideas] = await Promise.all([get("/workflows"), get("/designs"), get("/suggestions")]); return { list, drafts, ideas }; };
-function workflows({ list, drafts, ideas }) {
+workflows.load = async () => { const [list, drafts, ideas, asked] = await Promise.all([get("/workflows"), get("/designs"), get("/suggestions"), get("/reviews")]); return { list, drafts, ideas, asked }; };
+/* The person's own newest version, if it is newer than the one that everyone uses. */
+function ownNewest(versions) {
+  const active = versions.find((w) => w.state === "active"), own = versions.find((w) => w.state === "draft" && w.created_by === me.name);
+  return own && (!active || own.version > active.version) ? own : null;
+}
+const reviewOf = (asked, w) => asked.find((x) => x.name === w.name && x.version === w.version);
+function openness(w, asked) {
+  if (w.state === "active") return h("span", { class: "state active" }, t("Open to everyone"));
+  const x = reviewOf(asked, w);
+  if (x && !x.closed_at) return h("span", { class: "state review" }, t("Waiting for {who}", { who: reviewing(x.reviewer) }));
+  return h("span", { class: "state" + (x && x.approved === false ? " failed" : "") }, t(x && x.approved === false ? "Sent back" : "Only you can see it"));
+}
+function workflows({ list, drafts, ideas, asked }) {
   const names = [...new Set(list.map((w) => w.name))], told = (name) => ideas.filter((x) => x.workflow === name).length;
+  const shown = names.map((name) => { const all = list.filter((w) => w.name === name); return { name, active: all.find((w) => w.state === "active"), own: ownNewest(all), owner: all[0].owner }; }).filter((x) => x.active || x.own);
   return [
     title(t("Workflows"), t("Who does what with which skill, and when it is handed on."), h("button", { class: "go", onclick: () => design(null) }, icon("plus", true), t("New workflow"))),
-    !names.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that anyone can pick up in their own agent.")),
+    !shown.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that your colleagues can go on with.")),
     drafts.length > 0 && [h("h2", {}, t("Not finished yet")), h("ul", { class: "panel table plain list" }, drafts.map((d) => {
-      const title = d.name || (d.description || "").slice(0, 60) || t("Untitled");
+      const title = d.title || d.name || (d.description || "").slice(0, 60) || t("Untitled");
       return h("li", { class: "row" }, h("a", { href: "#/build/" + d.id }, title), h("span", { class: "small soft" }, t("{n} steps", { n: d.steps }) + " · " + when(d.updated_at)),
         h("button", { class: "link quiet small push", "aria-label": t("Delete") + " " + title, onclick: () => confirm(t("Delete this draft and its conversation?")) && guard(async () => { await api("DELETE", "/designs/" + d.id); show(true); }) }, t("Delete")));
     }))],
-    names.length > 0 && drafts.length > 0 && h("h2", {}, t("Workflows")),
-    names.map((name) => {
-      const active = list.find((w) => w.name === name && w.state === "active"), any = list.find((w) => w.name === name);
-      return h("section", { class: "panel" },
-        h("div", { class: "row" }, h("h3", {}, h("a", { href: "#/workflows/" + encodeURIComponent(name) }, name)), !active && h("span", { class: "state" }, t("Not active yet")), h("span", { class: "small soft" }, any.owner), told(name) > 0 && h("a", { class: "small", href: "#/workflows/" + encodeURIComponent(name) }, t("{n} suggestions", { n: told(name) })),
-          active && h("a", { class: "button small-button push", href: "#/workflows/" + encodeURIComponent(name) }, t("Start"))),
-        active && [active.about.description && h("p", { class: "text soft" }, active.about.description),
-          h("div", { class: "chain" }, active.about.steps.map((s, i) => [i > 0 && icon("next", true), h("span", {}, s.title)]))]);
+    shown.length > 0 && drafts.length > 0 && h("h2", {}, t("Workflows")),
+    shown.map(({ name, active, own, owner }) => {
+      const w = active || own, href = "#/workflows/" + encodeURIComponent(name);
+      return h("section", { class: "panel", "data-workflow": name },
+        h("div", { class: "row" }, h("h3", {}, h("a", { href }, called(w))), h("span", { class: "small soft" }, owner), openness(w, asked), active && own && h("a", { class: "small", href }, t("Your version {n} is not open yet", { n: own.version })),
+          told(name) > 0 && h("a", { class: "small", href }, t("{n} suggestions", { n: told(name) })), h("a", { class: "button small-button push" + (active ? " go" : ""), href }, t(active ? "Run" : "Open"))),
+        w.about.description && h("p", { class: "text soft" }, w.about.description),
+        h("div", { class: "chain" }, w.about.steps.map((s, i) => [i > 0 && icon("next", true), h("span", {}, s.title)])));
     }),
   ];
 }
@@ -432,52 +445,65 @@ function heard(ideas, mayClose) {
       return area;
     }))];
 }
-function workflowPage({ list, ideas }, name) {
-  const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active");
+/* The same rules as on the server, which has the last word. */
+function mayOpen(w) {
+  if (me.scopes.includes("admin")) return true;
+  if (w.activated_by && w.owner === me.name) return true;
+  return mayDecide() && w.created_by !== me.name && w.owner === w.created_by && !w.activated_by;
+}
+function workflowPage({ list, ideas, asked }, name) {
+  const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active"), own = ownNewest(versions);
   if (!versions.length) return h("p", { class: "message bad" }, t("Not found. It may be in a project you cannot see."));
-  const mayActivate = mayDecide() || (me.human && versions[0].owner === me.name);
+  const owner = versions[0].owner, w = active || own;
   return [
-    title(name, active && active.about.description, h("button", { onclick: () => design(name) }, t("Change")), ["workflows", "Workflows", name]),
-    active && [facts([["Owner", versions[0].owner], ["Version", String(active.version)], ["Steps", String(active.about.steps.length)], ["Uses skills", [...new Set(active.about.steps.map((s) => s.skill).filter(Boolean))].join(", ")]]),
-      starter(active), h("h2", {}, t("Steps")), flow(active.about.steps)],
-    heard(ideas.filter((x) => x.workflow === name), mayActivate),
-    h("h2", {}, t("Versions")),
-    h("section", { class: "panel" }, versions.map((w) => {
-      const id = w.name + "@" + w.version, area = h("div", { class: "step" });
+    title(w ? called(w) : name, w && w.about.description, active && !own && h("button", { onclick: () => design(name) }, t(owner === me.name ? "Change" : "Suggest a change")), ["workflows", "Workflows", w ? called(w) : name]),
+    active && [facts([["Owner", owner], ["Version", String(active.version)], ["Steps", String(active.about.steps.length)], ["Uses skills", [...new Set(active.about.steps.map((s) => s.skill).filter(Boolean))].join(", ")]]),
+      starter(active)],
+    own && ownVersion(own, reviewOf(asked, own), owner),
+    w && [h("h2", {}, t("Steps")), flow(own ? own.about.steps : active.about.steps, null, own && active ? changesOf(active.about, own.about).steps : null)],
+    heard(ideas.filter((x) => x.workflow === name), mayDecide() || owner === me.name),
+    h("details", { class: "panel", "data-k": "versions", open: !w }, h("summary", {}, t("Versions")), versions.map((w) => {
+      const id = w.name + "@" + w.version, area = h("div", { class: "step" }), x = reviewOf(asked, w);
       area.append(
-        h("div", { class: "row" }, h("b", {}, t("Version {n}", { n: w.version })), state(w.state), h("span", { class: "small soft" }, t("by {who}", { who: w.created_by }))),
+        h("div", { class: "row" }, h("b", {}, t("Version {n}", { n: w.version })), state(w.state), h("span", { class: "small soft" }, t("by {who}", { who: w.created_by }), x && !x.closed_at && " · " + t("Waiting for {who}", { who: reviewing(x.reviewer) }))),
         ...(active && active !== w ? [h("details", { "data-k": "d" + id }, h("summary", { class: "small" }, t("Changes from the active version ({id})", { id: name + "@" + active.version })),
           active.source === w.source ? h("p", { class: "soft" }, t("Same as the active version.")) : diff(active.source, w.source))] : []),
         h("details", { "data-k": "s" + id }, h("summary", { class: "small" }, t("Show the file")), h("pre", {}, w.source.split("\n").map((l) => h("div", {}, l)))),
         h("div", { class: "problem", role: "alert" }));
-      if (mayActivate && w !== active) area.append(h("div", { class: "actions" }, h("button", { onclick: () =>
-        confirm(t("Activate {id}? New cases will use it. Cases already running keep their version.", { id })) &&
+      if (w !== active && mayOpen(w)) area.append(h("div", { class: "actions" }, h("button", { onclick: () =>
+        confirm(t("Use {id} from now on? What already runs keeps its version.", { id })) &&
         act(area, "/workflows/" + encodeURIComponent(w.name) + "/" + w.version + "/activate", null, t("{id} is now active.", { id })) }, t("Activate"))));
       return area;
     })),
   ];
 }
-function starter(w) {
-  const inputs = w.about.inputs.map((name) => h("input", { id: "in-" + name, required: true, "data-keep": true }));
-  const name = h("input", { id: "case-title", maxlength: 200, placeholder: w.name, "data-keep": true });
-  const project = h("input", { id: "case-project", value: me.projects.includes("*") ? "default" : me.projects[0] || "default", required: true });
-  const go = h("button", { class: "go" }, t("Start here"));
-  const form = h("form", { class: "panel", id: "start", onsubmit: async (e) => {
+/* Fill in what differs each time, and the first step opens right away. A trial belongs to one person alone. */
+function starter(w, trial) {
+  const at = (trial ? "try-" + w.name + w.version : "in") + "-";
+  const inputs = w.about.inputs.map((name) => h("input", { id: at + name, required: true, "data-keep": true }));
+  const name = h("input", { id: at + "-title", maxlength: 200, placeholder: called(w), "data-keep": true });
+  const project = h("input", { id: at + "-project", class: "project", value: me.projects.includes("*") ? "default" : me.projects[0] || "default", required: true });
+  const go = h("button", { class: "go" }, t(trial ? "Start a trial" : "Start here"));
+  return h("form", { class: trial ? "quote" : "panel", onsubmit: async (e) => {
     e.preventDefault();
     go.disabled = true;
     await guard(async () => {
-      const values = Object.fromEntries(inputs.map((x) => [x.id.slice(3), x.value.trim()]));
-      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [w.name, ...Object.values(values)].join(" ").slice(0, 200) })).json();
-      const first = c.tickets.find((x) => x.state === "ready") || c.tickets[0];
+      const values = Object.fromEntries(inputs.map((x, i) => [w.about.inputs[i], x.value.trim()]));
+      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [called(w), ...Object.values(values)].join(" ").slice(0, 200), trial: trial ? w.version : null })).json();
       inputs.concat(name).forEach((x) => (x.value = ""));
-      flash = t("{id} has started. Say this to your agent: {say}", { id: c.id, say: t("Use Batonlane to take {id}", { id: first.id }) });
+      const mine = me.human && c.tickets.find((x) => x.state === "ready" && (!x.assignee || x.assignee === me.name));
+      if (mine) {
+        try { const r = await (await api("POST", "/tickets/" + encodeURIComponent(mine.id) + "/run", { lang, takeover: false })).json(); location.hash = "#/run/" + r.id; return; } catch (err) { if (err instanceof Gone) throw err; } // done by hand, for example: the next page says so
+      }
+      const first = c.tickets.find((x) => ["ready", "approval"].includes(x.state));
+      flash = t("It has started. Now it is up to {who}.", { who: !first ? "?" : first.state === "approval" ? reviewing(first.reviewer) : mine ? t("you") : first.assignee || t("anyone who is free") });
       location.hash = "#/cases/" + c.id;
     });
     go.disabled = false;
   } },
-    h("h3", {}, t("Start it")), h("div", { class: "fields" }, inputs.map((x, i) => field(w.about.inputs[i], x)), field(t("Title"), name), field(t("Project"), project)),
-    h("div", { class: "actions" }, go), h("p", { class: "key or" }, t("Or say this to your agent")), say(t("Use Batonlane to start the workflow {name}", { name: w.name })));
-  return form;
+    !trial && h("h3", {}, t("Start it")), h("div", { class: "fields" }, inputs.map((x, i) => field(w.about.inputs[i].replace(/_/g, " "), x))),
+    h("div", { class: "actions" }, go),
+    h("details", {}, h("summary", { class: "small" }, t("More options")), h("div", { class: "fields" }, field(t("Title"), name), field(t("Project"), project)), !trial && [h("p", { class: "key or" }, t("Use my own agent instead")), say(t("Use Batonlane to start the workflow {name}", { name: w.name }))]));
 }
 
 /* --- skills --- */
@@ -522,7 +548,7 @@ agents.load = async (code) => ({ code, list: await get("/agents"), ask: code && 
 function agents({ code, list, ask }) {
   const origin = location.origin;
   return [
-    title(t("My agents"), t("The tools that may take and finish steps under your name.")),
+    title(t("Connect your own agent"), t("The tools that may take and finish steps under your name.")),
     code && !me.human && h("p", { class: "message bad" }, t("Sign in with your company account to do this.")),
     ask && ask.problem && h("p", { class: "message bad", role: "alert" }, ask.problem),
     ask && ask.connected && h("p", { class: "message plain" }, t("This agent is already connected.")),

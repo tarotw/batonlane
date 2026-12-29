@@ -46,6 +46,7 @@ class Connection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=r"^[a-z][a-z0-9-]{0,30}$")
+    title: str = ""  # what people call this system
     description: str = ""
     url: str = Field(pattern=r"^https?://")
     # signed: the person who works on the step, in a token that Batonlane signs. service: one account for everybody.
@@ -55,12 +56,15 @@ class Connection(BaseModel):
     projects: list[str] = ["*"]
     limit: int = Field(default=4, ge=1)  # calls at the same time, for all people together
     tools: dict[str, Literal["read", "confirm"]]  # a tool that is not here does not exist for the agent
+    labels: dict[str, str] = {}  # what a tool does, in the words of the people who confirm it
     jobs: dict[str, LongJob] = {}  # by the tool that starts it
 
     @model_validator(mode="after")
     def _fits(self):
         if self.identity == "service" and self.token_env and not os.environ.get(self.token_env):
             raise ValueError(f"the environment variable {self.token_env} is not set")
+        if unknown := self.labels.keys() - self.tools.keys():
+            raise ValueError(f"labels: {', '.join(sorted(unknown))} is not one of the tools")
         for tool, job in self.jobs.items():
             if tool not in self.tools:
                 raise ValueError(f"jobs: {tool} is not one of the tools")
@@ -120,6 +124,15 @@ def shared() -> set[str]:
         return {n for n, x in all_().items() if x.identity == "service"}
     except Invalid:
         return set()
+
+
+def words(name: str | None, tool: str) -> dict:
+    """What to call a system and what it does, for a person who does not know its tools."""
+    try:
+        x = all_().get(name or "")
+    except Invalid:
+        x = None
+    return {"system": (x and x.title) or name, "label": (x and x.labels.get(tool)) or tool.replace("_", " ")}
 
 
 # --- who is calling ---

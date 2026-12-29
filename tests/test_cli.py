@@ -148,7 +148,7 @@ def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, t
         "  - {key: b, title: Call, by: person, needs: [a]}\n",
         headers=lead.headers,
     )
-    lead("POST", "/workflows/cli-flow/1/activate")
+    user(scopes=["approve"])("POST", "/workflows/cli-flow/1/activate")
 
     home = tmp_path / "home"
     home.mkdir()

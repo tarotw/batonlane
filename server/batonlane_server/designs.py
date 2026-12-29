@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from . import catalog, config, db, grill, interviewer, llm, work, workflow
 from .errors import Conflict, Invalid, NotFound
-from .service import Actor, _event, activate_workflow, save_workflow, suggestions, workflow_owner
+from .service import Actor, _event, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
 log = logging.getLogger("batonlane")
@@ -89,23 +89,24 @@ def get(actor: Actor, design_id: str) -> dict:
 def mine(actor: Actor) -> list[dict]:
     with db.tx() as c:
         return c.execute(
-            """SELECT id, base, draft->>'name' AS name, draft->>'description' AS description,
+            """SELECT id, base, draft->>'name' AS name, draft->>'title' AS title, draft->>'description' AS description,
                  jsonb_array_length(draft->'steps') AS steps, updated_at
                FROM designs WHERE owner=%s ORDER BY updated_at DESC LIMIT 100""",
             (actor.name,),
         ).fetchall()
 
 
-def create(actor: Actor, lang: str, base: str | None) -> dict:
-    """Start with a question, or with an existing workflow to change."""
+def create(actor: Actor, lang: str, base: str | None, version: int | None = None) -> dict:
+    """Start with a question, or with an existing workflow to change. Without a version, that is the open one."""
     actor.need("work")
     draft, settled = Draft(), []
     heard = suggestions(actor, base)[-20:] if base else []
     with db.tx() as c:
         if base:
             row = c.execute(
-                "SELECT source FROM workflows WHERE name=%s ORDER BY (state='active') DESC, version DESC LIMIT 1",
-                (base,),
+                """SELECT source FROM workflows WHERE name=%s AND (%s::int IS NULL OR version=%s)
+                   ORDER BY (state='active') DESC, version DESC LIMIT 1""",
+                (base, version, version),
             ).fetchone()
             if not row:
                 raise NotFound(f"no workflow '{base}'")
@@ -260,7 +261,7 @@ def _turn(row: dict, job: work.Job | None = None) -> None:
 
 
 def publish(actor: Actor, design_id: str) -> dict:
-    """Make it a workflow that cases can use, once nothing is open. All of it can be decided without a model."""
+    """Finish building: a version to try, and to ask a review for. All of it can be decided without a model."""
     actor.need("work")
     with db.tx() as c:
         row = _row(c, actor, design_id)
@@ -278,10 +279,6 @@ def publish(actor: Actor, design_id: str) -> dict:
     if owner and row["base"] != draft.name:
         raise Conflict(f"there is already a workflow '{draft.name}', by {owner}. Choose another name")
     saved = save_workflow(actor, workflow.dump(draft))
-    # A colleague's workflow, or an agent without a person: it stays a draft until someone activates it.
-    if actor.human and (owner in (None, actor.name) or "approve" in actor.scopes):
-        activate_workflow(actor, saved["name"], saved["version"])
-        saved["state"] = "active"
     with db.tx() as c:
         c.execute("DELETE FROM designs WHERE id=%s", (design_id,))
         _event(c, None, None, "design.published", actor, {"design": design_id, "name": saved["name"]})
