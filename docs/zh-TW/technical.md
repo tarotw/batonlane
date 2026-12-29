@@ -356,4 +356,6 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_relay.py` | 必交成果、審核人、提醒、選項、skill 版本、改善建議 |
 | `tests/test_dashboard.py` | 在真實瀏覽器操作每一個人工步驟，包括惡意內容 |
 
+`tests/load.py` 不在 `pytest` 裡，用來測很多人同時接受訪談，見[多人同時使用](harness.md#9-多人同時使用從單人-agent-到-web-service)。
+
 目前還沒有 CI。這些測試都不使用真的模型，檢查真的模型請見[語言模型](builder.md#語言模型)。

@@ -137,7 +137,7 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 | [接上 agent](docs/zh-TW/agents.md) | 安裝 skill、agent 之間怎麼交接、無人值守的 worker |
 | [建立工作流](docs/zh-TW/builder.md) | 訪談、LDAP 登入、skill 目錄、接上語言模型 |
 | [技術文件](docs/zh-TW/technical.md) | 架構、狀態、排程規則、HTTP API、資料庫、安全 |
-| [訪談 AI harness](docs/zh-TW/harness.md) | 訪談的 agent 怎麼做的、怎麼改成符合公司流程、工作站怎麼向它提問 |
+| [訪談 AI harness](docs/zh-TW/harness.md) | 訪談的 agent 怎麼做的、Pydantic AI 入門、怎麼改成符合公司流程、多人同時使用 |
 | [驗證紀錄](docs/zh-TW/acceptance.md) | 測試結果，以及還沒有人試過的部分 |
 
 ## 目前狀態

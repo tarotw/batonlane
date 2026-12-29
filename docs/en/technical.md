@@ -371,4 +371,6 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |
 | `tests/test_dashboard.py` | Every human step, in a real browser, including hostile content |
 
+`tests/load.py` is not part of `pytest`. It measures many interviews at the same time, with a made-up model.
+
 There is no CI yet. None of these tests uses a real model; for that see [the model check](builder.md#the-language-model).
