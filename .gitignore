@@ -8,4 +8,5 @@ dist/
 deploy/k8s/secret.env
 /catalog/
 /certs/
+/connections/
 /guides/

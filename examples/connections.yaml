@@ -1,0 +1,28 @@
+# The systems that steps on the web page may use. BATONLANE_CONNECTIONS_FILE points here; changes count at once.
+# These three are made up: `examples/made_up_systems.py` runs them.
+#
+#   identity   signed: Batonlane says who the person is, in a token for this one system, valid for five minutes.
+#              service: one shared account. `token_env` names the server's environment variable with its token.
+#   audience   Whom a signed token is for. Without it, the url.
+#   projects   Where the connection may be used. Without it, everywhere.
+#   limit      Calls at the same time, for all people together. Default 4.
+#   tools      read: used without asking. confirm: a person approves every single call.
+#              A tool that is not listed does not exist for the agent.
+
+- name: lab
+  description: Benches, test runs and their logs
+  url: http://localhost:8101/mcp
+  identity: signed
+  tools: { list_benches: read, run_status: read, run_log: read, start_run: confirm }
+
+- name: issues
+  description: The issue tracker
+  url: http://localhost:8102/mcp
+  identity: signed
+  tools: { find_issues: read, create_issue: confirm }
+
+- name: reports
+  description: Where finished reports are published
+  url: http://localhost:8103/mcp
+  identity: signed
+  tools: { publish_report: confirm }

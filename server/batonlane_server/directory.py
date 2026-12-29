@@ -147,6 +147,23 @@ def sign_in(username: str, password: str) -> Person | None:
     return _guard(work)
 
 
+def person(username: str) -> Person | None:
+    """Someone who signed in before, as the directory knows them now. None once the account is gone or disabled."""
+
+    def work():
+        conn = _service()
+        try:
+            found = _find(conn, f"({config.LDAP_USER_ATTR}={escape_filter_chars(username)})", 2)
+            if len(found) != 1:
+                return None
+            groups = _groups(conn, found[0])
+            return Person(username, _one(found[0], config.LDAP_NAME_ATTR), groups)
+        finally:
+            conn.unbind()
+
+    return _guard(work)
+
+
 def search(text: str) -> list[dict]:
     """Colleagues whose account or name contains `text`, for picking who gets a step."""
 

@@ -108,7 +108,7 @@ button.link.quiet { color: var(--soft); }
 button:disabled { opacity: .5; cursor: default; }
 button.small-button, a.small-button { min-height: 28px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; font-size: 14px; margin: 8px 0 0; } label.check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
+label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; font-size: 14px; margin: 8px 0 0; } label.check input { flex: none; width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 20px; } .key.or { margin-top: 16px; }
 .find { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 16px; } .find .icon { position: absolute; left: 10px; top: 9px; color: var(--soft); } .find input { flex: 0 1 420px; padding-left: 36px; }
 .say { display: flex; gap: 10px; align-items: center; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 6px 6px 6px 12px; margin: 8px 0; }
@@ -173,6 +173,16 @@ ol.flow { list-style: none; margin: 0 0 16px; padding: 0; }
 .topics li.done { border-color: var(--good); color: var(--good); font-weight: 600; }
 .todo { margin-top: 14px; } .todo summary, p.settled { font-weight: 600; } .todo summary { color: var(--warn); } .todo ul { margin: 6px 0 0; } .todo li { padding: 2px 0; } p.settled { color: var(--good); margin-top: 14px; }
 
+/* --- a step on the page: the conversation grows with the page, and the line to write in stays at the bottom --- */
+.run { display: grid; grid-template-columns: minmax(0, 7fr) minmax(280px, 4fr); gap: 24px; align-items: start; } #run-step { position: sticky; top: 20px; }
+#run-log { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; } #run-log pre div { white-space: pre-wrap; width: auto; overflow-wrap: anywhere; }
+#run-log .text { margin-bottom: 6px; } #run-log .text:last-child { margin-bottom: 0; } code { font-family: var(--mono); font-size: .93em; }
+.call { border-left: 2px solid var(--line); padding-left: 10px; } .call.started { border-color: var(--accent); } .call.failed, .call.unknown { border-color: var(--bad); }
+.call summary { list-style: none; overflow-wrap: anywhere; } .call summary::-webkit-details-marker { display: none; } .call summary .icon { vertical-align: -2px; margin-right: 6px; } .call pre { max-height: 340px; overflow: auto; }
+.args { margin: 6px 0; } .args > div { display: grid; grid-template-columns: minmax(72px, 150px) 1fr; gap: 12px; padding: 3px 0; } .args dt { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; } .args dd { margin: 0; max-height: 260px; overflow-y: auto; }
+#run-ask .confirm { border-color: var(--accent); } #run-ask textarea { min-height: 40px; } #run-ask .row .check { margin-right: 12px; } #run-actions { display: flex; }
+#run-form { position: sticky; bottom: 0; padding: 12px 0 16px; background: var(--bg); } #run-form .row { margin-top: 8px; flex-direction: row-reverse; justify-content: space-between; } #run-form textarea { min-height: 56px; }
+
 ol.begin { list-style: none; counter-reset: n; padding: 0; } ol.begin li { counter-increment: n; display: flex; gap: 12px; align-items: baseline; padding: 12px 20px; border-top: 1px solid var(--line); } ol.begin li:first-child { border: 0; }
 ol.begin li::before { content: counter(n); flex: none; width: 22px; line-height: 22px; border-radius: 50%; background: var(--idle-tint); font-size: 12px; font-weight: 650; text-align: center; }
 .code { font: 600 28px/1.4 var(--mono); letter-spacing: .06em; }
@@ -185,7 +195,7 @@ ol.begin li::before { content: counter(n); flex: none; width: 22px; line-height:
 .login .panel { padding: 28px 28px 24px; margin: 20px 0 14px; } .login h1 { font-size: 18px; margin-bottom: 4px; } .login .actions .go { width: 100%; min-height: 40px; }
 .login .foot { display: flex; justify-content: space-between; gap: 16px; }
 
-@media (max-width: 1080px) { .builder { grid-template-columns: minmax(0, 1fr); } #chat { position: static; height: auto; min-height: 0; max-height: none; } .talk { max-height: 45vh; } }
+@media (max-width: 1080px) { .run { grid-template-columns: minmax(0, 1fr); } #run-step { position: static; } .builder { grid-template-columns: minmax(0, 1fr); } #chat { position: static; height: auto; min-height: 0; max-height: none; } .talk { max-height: 45vh; } }
 @media (max-width: 860px) {
   #app.framed { display: block; }
   header { position: static; height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); border-right: 0; border-bottom: 1px solid var(--line); }

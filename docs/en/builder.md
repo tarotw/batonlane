@@ -3,7 +3,7 @@
 [繁體中文](../zh-TW/builder.md) · See also: [installing](install.md), [connecting agents](agents.md)
 
 People describe how they work, Batonlane asks about what is missing and finds the skills, and the result is a workflow that
-anyone can start and hand over in their own agent.
+anyone can start and hand over, in their own agent or [on the web page](web-steps.md).
 
 - [For people](#for-people)
 - [Signing in with LDAP](#signing-in-with-ldap)

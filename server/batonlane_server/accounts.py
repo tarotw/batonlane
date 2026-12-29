@@ -67,7 +67,21 @@ def sign_out(secret: str) -> None:
         c.execute("DELETE FROM tokens WHERE token_hash=%s AND kind='session'", (_hash(secret),))
 
 
-def _person(actor: Actor) -> None:
+def still(username: str) -> tuple[list[str], list[str]]:
+    """Scopes and projects of someone who is not at the page just now. Empty when they may not use Batonlane any more."""
+    if directory.enabled():
+        person = directory.person(username)
+        return role(person.groups) if person else ([], [])
+    with db.tx() as c:
+        rows = c.execute(
+            """SELECT scopes, projects FROM tokens WHERE principal=%s AND kind='session' AND revoked_at IS NULL
+                 AND (expires_at IS NULL OR expires_at > now())""",
+            (username,),
+        ).fetchall()
+    return sorted({s for r in rows for s in r["scopes"]}), sorted({p for r in rows for p in r["projects"]})
+
+
+def need_person(actor: Actor) -> None:
     if not actor.human:
         raise Forbidden("only a person who is signed in on the web page can do this")
 
@@ -87,7 +101,7 @@ def device_start(label: str) -> dict:
 
 
 def device_show(actor: Actor, code: str) -> dict:
-    _person(actor)
+    need_person(actor)
     with db.tx() as c:
         row = c.execute(
             "SELECT user_code, label, principal FROM device_logins WHERE user_code=%s AND expires_at > now()",
@@ -99,7 +113,7 @@ def device_show(actor: Actor, code: str) -> dict:
 
 
 def device_confirm(actor: Actor, code: str) -> None:
-    _person(actor)
+    need_person(actor)
     actor.need("work")
     with db.tx() as c:
         if not c.execute(
@@ -143,7 +157,7 @@ def agents(actor: Actor) -> list[dict]:
 
 
 def disconnect(actor: Actor, agent_id: int) -> None:
-    _person(actor)
+    need_person(actor)
     with db.tx() as c:
         if not c.execute(
             "UPDATE tokens SET revoked_at=now() WHERE id=%s AND principal=%s AND kind='agent' AND revoked_at IS NULL",

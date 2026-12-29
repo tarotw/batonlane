@@ -50,6 +50,7 @@ Batonlane 讓人和 AI coding agent 一起完成耗時的工作。一個人在 C
 - **決定權在人。** 在瀏覽器核准、審查、回答問題。使用者連接的 agent 永遠不能核准。
 - **工作流建立介面。** 網頁會問你怎麼做事、替步驟找到對應的 skill，並指出還缺什麼。可以接任何 OpenAI 相容的語言模型，
   沒有模型時就用內建的問題。
+- **在網頁上執行步驟。** 沒有自己的 agent，也能和內建的 agent 一起完成步驟。它透過你允許的 MCP server 工作，每次更動前都會先問你。需要語言模型。
 - **Skill 目錄。** 收集各團隊的 `SKILL.md` 資料夾，有人的版本過期時會提醒。
 - **無人值守的 worker。** runner 在容器裡領 ticket，啟動 agent 或你自己的程式。
 - **在自己的網路裡執行。** 一個無狀態的 server 加上 PostgreSQL，可用 Docker 或 Kubernetes 部署，以 LDAP 或 Active Directory
@@ -136,6 +137,7 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 | [安裝 server](docs/zh-TW/install.md) | Docker、Kubernetes、token、排程、通知、備份、升級 |
 | [接上 agent](docs/zh-TW/agents.md) | 安裝 skill、agent 之間怎麼交接、無人值守的 worker |
 | [建立工作流](docs/zh-TW/builder.md) | 訪談、LDAP 登入、skill 目錄、接上語言模型 |
+| [在網頁上執行步驟](docs/zh-TW/web-steps.md) | 連接其他系統、身分、確認 |
 | [技術文件](docs/zh-TW/technical.md) | 架構、狀態、排程規則、HTTP API、資料庫、安全 |
 | [訪談 AI harness](docs/zh-TW/harness.md) | 訪談的 agent 怎麼做的、Pydantic AI 入門、怎麼改成符合公司流程、多人同時使用 |
 | [驗證紀錄](docs/zh-TW/acceptance.md) | 測試結果，以及還沒有人試過的部分 |
@@ -182,7 +184,7 @@ Batonlane 還是早期版本，細節見[驗證紀錄](docs/zh-TW/acceptance.md)
 <details>
 <summary><b>Batonlane 需要語言模型或 API key 嗎？</b></summary>
 
-不需要。大家用的是自己的 agent，建立工作流時也有內建的問題。接上模型，訪談會更有彈性。無人值守的 worker 如果要啟動 agent，
+用自己的 agent 就不需要，建立工作流時也有內建的問題。接上模型，訪談會更有彈性；[在網頁上執行步驟](docs/zh-TW/web-steps.md)則一定要有模型。無人值守的 worker 如果要啟動 agent，
 那個 agent 需要能連到模型。
 </details>
 

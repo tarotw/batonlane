@@ -21,10 +21,10 @@ from .test_interviewer import reply
 @pytest.fixture
 def quiet(api, monkeypatch):
     """The queue without this process's own dispatcher, and a kind of work that only this test knows."""
-    monkeypatch.setattr(work, "_free", lambda: False)
+    monkeypatch.setattr(work, "_free", lambda _: False)
     time.sleep(0.1)  # a look at the queue that has already begun
     given_up = []
-    monkeypatch.setattr(work, "_kinds", {"test": (None, lambda c, job: given_up.append(job.ref))})
+    monkeypatch.setattr(work, "_kinds", {"test": (None, lambda c, job: given_up.append(job.ref), "talk")})
     yield given_up
     with db.tx() as c:
         c.execute("DELETE FROM jobs WHERE kind='test'")
@@ -96,7 +96,7 @@ def test_work_that_nobody_needs_any_more_is_not_begun(quiet):
 
 
 def test_an_interview_and_a_question_say_when_they_are_given_up(folder, user, tool_model, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(work, "_free", lambda: False)
+    monkeypatch.setattr(work, "_free", lambda _: False)
     time.sleep(0.1)
     w = user()
     did = w("POST", "/designs", {}, 201)["id"]
@@ -136,7 +136,7 @@ def servers(model):
         c.execute(f"CREATE DATABASE {name}")
     running = []
 
-    def start():
+    def start(**more):
         port = free_port()
         env = {
             **os.environ,
@@ -145,6 +145,7 @@ def servers(model):
             "BATONLANE_LLM_MODEL": "fake",
             "BATONLANE_ALIVE_SECONDS": "2",
             "NO_PROXY": "127.0.0.1",
+            **more,
         }
         p = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "batonlane_server.main:app", "--port", str(port), "--log-level", "warning"],
@@ -167,6 +168,7 @@ def servers(model):
             time.sleep(0.1)
         raise AssertionError("the server did not start")
 
+    start.dsn = ADMIN_DSN.rsplit("/", 1)[0] + "/" + name
     yield start
     for p in running:
         p.kill()

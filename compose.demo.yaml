@@ -10,5 +10,17 @@ services:
       BATONLANE_LDAP_BIND_DN: cn=lookup,dc=example,dc=com
       BATONLANE_LDAP_BIND_PASSWORD: lookup-demo
       BATONLANE_LDAP_BASE_DN: ou=people,dc=example,dc=com
-    volumes: ["./examples/skills:/catalog:ro"]
+      BATONLANE_CONNECTIONS_FILE: /examples/connections.yaml
+      BATONLANE_SIGNING_KEY_FILE: /key/key.pem
+    volumes: ["./examples/skills:/catalog:ro", "./examples:/examples:ro", "key:/key:ro"]
+    # The made-up systems are in the same network place as the server, so `localhost` in connections.yaml fits both.
     depends_on: { ldap: { condition: service_started } }
+  systems:   # a lab, an issue tracker and a place for reports, for steps on the web page. Those need BATONLANE_LLM_* in .env
+    image: batonlane-server:0.3.0
+    user: root   # it writes the key into a new volume
+    command: [python, /examples/made_up_systems.py, /key/key.pem]
+    network_mode: "service:server"
+    volumes: ["./examples:/examples:ro", "key:/key"]
+    environment: { BATONLANE_PUBLIC_URL: "${BATONLANE_PUBLIC_URL:-http://localhost:8080}" }
+    depends_on: { server: { condition: service_healthy } }
+volumes: { key: {} }

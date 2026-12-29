@@ -18,7 +18,20 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
-from . import accounts, catalog, config, db, designs, directory, helper, service, work, workflow
+from . import (
+    accounts,
+    catalog,
+    config,
+    connections,
+    db,
+    designs,
+    directory,
+    helper,
+    runs,
+    service,
+    work,
+    workflow,
+)
 from .errors import BatonlaneError
 from .service import Actor
 from .workflow import SLUG, Step, Steps
@@ -53,6 +66,7 @@ def _tick_forever(stop: threading.Event) -> None:
             service.expire_leases,
             service.run_schedules,
             service.remind,
+            runs.tidy,
             lambda: service.send_outbox(_post_webhook),
         ):
             try:
@@ -242,6 +256,23 @@ class DecisionIn(BaseModel):
     comment: str = Field(default="", max_length=4000)
 
 
+class RunIn(BaseModel):
+    lang: Literal["en", "zh"] = "en"
+    takeover: bool = False
+
+
+class RunSayIn(BaseModel):
+    text: str = Field(min_length=1, max_length=50_000)  # people paste logs
+
+
+class DecideIn(BaseModel):
+    decisions: list[runs.Decision] = Field(min_length=1, max_length=200)
+
+
+class RunDoneIn(BaseModel):
+    handoff: Handoff
+
+
 class ScheduleIn(BaseModel):
     cron: str
     timezone: str = "UTC"
@@ -267,6 +298,12 @@ def readyz():
     return {"ok": True}
 
 
+@app.get("/.well-known/jwks.json")
+def public_keys():
+    """For the connections: the key that shows a token was signed by this server."""
+    return connections.public_keys()
+
+
 @app.get("/metrics", response_class=PlainTextResponse)
 def metrics():
     return "\n".join([service.metrics(), *work.metrics(), ""])
@@ -287,6 +324,7 @@ def _web_file(name: str, kind: str) -> None:
 
 
 _web_file("builder.js", "text/javascript")
+_web_file("run.js", "text/javascript")
 _web_file("batonlane.css", "text/css")
 _web_file("icon.svg", "image/svg+xml")
 
@@ -482,7 +520,13 @@ def _steps(steps: list[Step]) -> list[Step]:
 
 @app.get("/v1/cases/{case_id}")
 def case(a: Me, case_id: str):
-    return service.context(a, case_id)
+    case = service.context(a, case_id)
+    if a.human:  # which of them can this person do on the web page?
+        for t in case["tickets"]:
+            holder = t["lease_owner"] if t["state"] == "running" else t["assignee"]
+            if t["state"] in ("ready", "running") and holder in (None, a.name):
+                t["not_here"] = runs.why_not(t, case["project"])
+    return case
 
 
 @app.get("/v1/cases/{case_id}/events")
@@ -521,7 +565,11 @@ def tickets(
     a: Me, state: Annotated[list[str] | None, Query()] = None, mine: bool = False,
 ):  # fmt: skip
     active = ["ready", "running", "waiting", "review", "approval", "failed"]
-    return service.list_tickets(a, state or active, mine)
+    rows = service.list_tickets(a, state or active, mine)
+    if mine:  # may they be done on the web page?
+        for t in rows:
+            t["not_here"] = runs.why_not(t, t["project"])
+    return rows
 
 
 @app.get("/v1/tickets/{tid}")
@@ -532,6 +580,58 @@ def ticket(a: Me, tid: str):
 @app.post("/v1/tickets/{tid}/claim")
 def claim_one(a: Me, tid: str, b: ClaimIn):
     return service.claim(a, capabilities=b.capabilities, ttl=b.ttl, ticket_id=tid, takeover=b.takeover)
+
+
+@app.post("/v1/tickets/{tid}/run")
+def start_run(a: Me, tid: str, b: RunIn):
+    """Do this step on the web page, or go on with it there. Everything about runs is only for people in a browser."""
+    return runs.start(a, tid, b.lang, b.takeover)
+
+
+@app.get("/v1/runs")
+def my_runs(a: Me):
+    return runs.mine(a)
+
+
+@app.get("/v1/runs/{rid}")
+def run(a: Me, rid: str):
+    return runs.get(a, rid)
+
+
+@app.get("/v1/runs/{rid}/calls/{n}", response_class=PlainTextResponse)
+def run_result(a: Me, rid: str, n: int):
+    return runs.result(a, rid, n)
+
+
+@app.post("/v1/runs/{rid}/say")
+def run_say(a: Me, rid: str, b: RunSayIn):
+    return runs.say(a, rid, b.text)
+
+
+@app.post("/v1/runs/{rid}/again")
+def run_again(a: Me, rid: str):
+    return runs.again(a, rid)
+
+
+@app.post("/v1/runs/{rid}/stop")
+def run_stop(a: Me, rid: str):
+    return runs.stop(a, rid)
+
+
+@app.post("/v1/runs/{rid}/decide")
+def run_decide(a: Me, rid: str, b: DecideIn):
+    return runs.decide(a, rid, b.decisions)
+
+
+@app.post("/v1/runs/{rid}/done")
+def run_done(a: Me, rid: str, b: RunDoneIn):
+    return {"state": runs.done(a, rid, b.handoff.model_dump())}
+
+
+@app.post("/v1/runs/{rid}/leave")
+def run_leave(a: Me, rid: str, b: CommentIn):
+    runs.leave(a, rid, b.text)
+    return {"ok": True}
 
 
 @app.post("/v1/tickets/{tid}/heartbeat")

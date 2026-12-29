@@ -136,7 +136,7 @@ async function build(id) {
 /* Redrawing between the press and the release of a mouse button would swallow the click, and redrawing while someone
    puts a Chinese word together would break the word. Both wait. */
 let held = null, waiting = new Set();
-const letGo = () => setTimeout(() => { held = null; const all = waiting; waiting = new Set(); if (document.getElementById("draft") && B) all.forEach((draw) => draw()); });
+const letGo = () => setTimeout(() => { held = null; const all = waiting; waiting = new Set(); all.forEach((draw) => { if ([drawRun, drawStep].includes(draw) || (document.getElementById("draft") && B)) draw(); }); });
 addEventListener("pointerdown", () => { held = "pointer"; }, true);
 for (const e of ["pointerup", "pointercancel", "dragend"]) addEventListener(e, letGo, true);
 addEventListener("change", (e) => { if (e.target.tagName === "SELECT") letGo(); }, true); // its list swallows the release

@@ -1,0 +1,20 @@
+name: build-check
+description: Test a build, sort the failures, publish a report. Every step can be done on the web page
+inputs: [build]
+steps:
+  - key: run
+    title: Test {{build}}
+    skill: bench-runner
+    instructions: Use the suite `nightly`.
+    deliver: The id of the run and how many tests passed
+    outputs: [run.log]
+  - key: triage
+    title: Sort the failures of {{build}}
+    skill: log-triage
+    needs: [run]
+    deliver: Each cause, with the number of its issue
+  - key: report
+    title: Report on {{build}}
+    skill: report-writer
+    needs: [triage]
+    gate: { after: true }

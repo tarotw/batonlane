@@ -76,17 +76,48 @@ def responses() -> bool:
     return bool(known.get("openai_chat_function_tools_require_reasoning_off"))
 
 
-def _extra() -> dict:
+def extra() -> dict:
     """BATONLANE_LLM_EXTRA for this call. It is written for chat completions, and the other API has other names."""
-    extra = dict(config.LLM_EXTRA)
+    more = dict(config.LLM_EXTRA)
     if not responses():
-        return {"extra_body": extra}
+        return {"extra_body": more}
     own = {"max_completion_tokens": "max_output_tokens", "max_tokens": "max_output_tokens"}
-    settings = {"openai_reasoning_effort": e} if (e := extra.pop("reasoning_effort", None)) else {}
-    return {**settings, "extra_body": {own.get(k, k): v for k, v in extra.items()}}
+    settings = {"openai_reasoning_effort": e} if (e := more.pop("reasoning_effort", None)) else {}
+    return {**settings, "extra_body": {own.get(k, k): v for k, v in more.items()}}
 
 
-def _model(client: AsyncOpenAI):
+def client() -> AsyncOpenAI:
+    """A connection to the model for one run. It never follows a redirect: that would carry the key to another place."""
+
+    async def without_key(request):  # the library insists on a key, some servers insist on none
+        if request.headers.get("Authorization") == "Bearer none":
+            del request.headers["Authorization"]
+
+    http = httpx2.AsyncClient(
+        verify=ssl.create_default_context(),
+        follow_redirects=False,
+        timeout=config.LLM_TIMEOUT,
+        event_hooks={"request": [without_key]},
+    )
+    return AsyncOpenAI(
+        base_url=config.LLM_URL,
+        api_key=config.LLM_API_KEY or "none",
+        default_headers=config.LLM_HEADERS,
+        max_retries=0,
+        http_client=http,
+    )
+
+
+def in_words(e: ModelAPIError) -> str:
+    """What went wrong between Batonlane and the model, for the person who waits."""
+    if isinstance(e, ModelHTTPError):
+        return f"The model server answered HTTP {e.status_code}: {str(e.body)[:500]}"
+    if isinstance(e.__cause__, TimeoutError) or "timed out" in str(e).lower():
+        return f"The model did not answer within {config.LLM_TIMEOUT:g} seconds."
+    return f"The model server cannot be reached: {e}"
+
+
+def model(client: AsyncOpenAI):
     provider = OpenAIProvider(openai_client=client)
     if responses():
         # Nothing stays with the model's provider: a run sends all it needs with every call.
@@ -147,24 +178,7 @@ async def _run(instructions, prompt, answer, tools, guides, check) -> Result:
             ) from None
         return output
 
-    async def without_key(request):  # the library insists on a key, some servers insist on none
-        if request.headers.get("Authorization") == "Bearer none":
-            del request.headers["Authorization"]
-
-    # A client for this run alone. It never follows a redirect: that would carry the key to another place.
-    http = httpx2.AsyncClient(
-        verify=ssl.create_default_context(),
-        follow_redirects=False,
-        timeout=config.LLM_TIMEOUT,
-        event_hooks={"request": [without_key]},
-    )
-    async with AsyncOpenAI(
-        base_url=config.LLM_URL,
-        api_key=config.LLM_API_KEY or "none",
-        default_headers=config.LLM_HEADERS,
-        max_retries=0,
-        http_client=http,
-    ) as client:
+    async with client() as connected:
         # `keep_first`: a folder that comes earlier may replace a guide of a later one.
         shelf = guides and Skills(
             [str(g) for g in guides],
@@ -172,12 +186,12 @@ async def _run(instructions, prompt, answer, tools, guides, check) -> Result:
             duplicate_names="keep_first",
         )
         agent = Agent(
-            _model(client),
+            model(connected),
             instructions=instructions,
             output_type=ToolOutput(answer, name="reply", description="Your answer. This ends your turn."),
             tools=[Tool(t) for t in tools],
             capabilities=[shelf] if guides else [],
-            model_settings=_extra(),
+            model_settings=extra(),
             retries=1,
         )
         agent.output_validator(accept)
@@ -191,17 +205,13 @@ async def _run(instructions, prompt, answer, tools, guides, check) -> Result:
                 said = str(e.body)[:500]
                 if e.status_code in (400, 404, 405, 422, 501) and "tool" in said.lower():
                     raise NoTools(said) from None
-                raise llm.ModelError(f"The model server answered HTTP {e.status_code}: {said}") from None
+                raise llm.ModelError(in_words(e)) from None
             except TimeoutError:
                 raise llm.ModelError(
                     f"The model did not finish its answer within {seconds():g} seconds."
                 ) from None
             except ModelAPIError as e:
-                if isinstance(e.__cause__, TimeoutError) or "timed out" in str(e).lower():
-                    raise llm.ModelError(
-                        f"The model did not answer within {config.LLM_TIMEOUT:g} seconds."
-                    ) from None
-                raise llm.ModelError(f"The model server cannot be reached: {e}") from None
+                raise llm.ModelError(in_words(e)) from None
             except (UnexpectedModelBehavior, UsageLimitExceeded) as e:
                 if not _calls(messages):
                     raise NoTools("it was offered tools, and answered without using one") from None

@@ -19,6 +19,7 @@ services:
     volumes:
       - ${BATONLANE_CATALOG_PATH:-./catalog}:/catalog:ro   # everyone's skills
       - ${BATONLANE_GUIDES_PATH:-./guides}:/guides:ro      # your own guides for Batonlane's agent, may be empty
+      - ${BATONLANE_CONNECTIONS_PATH:-./connections}:/connections:ro   # connections.yaml and the key, for steps on the web page
       - ${BATONLANE_CERTS_PATH:-./certs}:/certs:ro         # a company CA, for BATONLANE_LDAP_CA_FILE and SSL_CERT_FILE
     ports: ["127.0.0.1:8080:8080"]
     healthcheck:   # so that `up --wait` returns when the page really answers

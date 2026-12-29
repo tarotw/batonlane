@@ -10,10 +10,12 @@ and `bob` used below.
 | [release](workflows/release.yaml) | Steps side by side, a question with buttons, an approval, a step done by hand | notes + tests + docs → publish |
 | [disk-report](workflows/disk-report.yaml) | A script as an unattended worker, without AI | measure → judge |
 | [regression](workflows/regression.yaml) | A longer test cycle that needs a worker with a certain ability | plan → cases → run → report |
+| [build-check](workflows/build-check.yaml) | Every step [on the web page](../docs/en/web-steps.md), with three made-up systems. Needs a language model | run → triage → report |
 
 [`skills/`](skills) holds the made-up team skills that you see on the *Skills* page of the demo.
 [`equipment.yaml`](equipment.yaml) is a made-up list of equipment. It shows the format of the file that
 [lets the interviewer look up equipment](../docs/en/builder.md#teaching-the-interviewer).
+[`connections.yaml`](connections.yaml) and [`made_up_systems.py`](made_up_systems.py) are the systems that steps on the web page use in the demo.
 [`pydantic_ai_steps.py`](pydantic_ai_steps.py) shows the library behind Batonlane's agent in seven small steps, without a model.
 
 ## Use one
@@ -82,5 +84,6 @@ belongs [in a container](../docs/en/agents.md#6-unattended-workers).
 
 ## What was tried
 
-All workflows here except `regression` were run from start to end on the Docker demo, by a program that typed the commands
+All workflows here except `regression` and `build-check` were run from start to end on the Docker demo, by a program that typed the commands
 and clicked the buttons. The sentences for the agent were not tried with a real agent.
+`build-check` runs in the automated tests, with a made-up model.
