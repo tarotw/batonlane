@@ -11,8 +11,8 @@ import yaml
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import catalog, config, db, grill, interviewer, llm, work, workflow
-from .errors import Conflict, Invalid, NotFound
+from . import catalog, config, db, directory, grill, interviewer, llm, work, workflow
+from .errors import Conflict, Invalid, NotFound, Unavailable
 from .service import Actor, _event, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
@@ -43,6 +43,14 @@ class Library:
             return [{"name": str(r["name"]), "description": str(r["description"])} for r in rows]
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
             log.warning("the equipment file cannot be used: %s", e)  # the interview goes on without it
+            return []
+
+    def people(self, words: str) -> list[dict] | None:
+        if not config.LDAP_URL:
+            return None
+        try:
+            return directory.search(words.strip()) if words.strip() else []
+        except Unavailable:
             return []
 
     def skill(self, name: str) -> str:
@@ -260,6 +268,22 @@ def _turn(row: dict, job: work.Job | None = None) -> None:
         )
 
 
+def strangers(draft: Draft) -> list[str]:
+    """Accounts in the workflow that the company directory does not have. A step for them would never go on."""
+    if not config.LDAP_URL:
+        return []
+    named = dict.fromkeys(
+        a
+        for s in draft.steps
+        for who in (s.assignee, *s.approvers, *s.reviewers)
+        for a in workflow.accounts(who)
+    )
+    try:
+        return [a for a in named if not directory.person(a)]
+    except Unavailable:  # that must not keep anyone from finishing
+        return []
+
+
 def publish(actor: Actor, design_id: str) -> dict:
     """Finish building: a version to try, and to ask a review for. All of it can be decided without a model."""
     actor.need("work")
@@ -276,6 +300,8 @@ def publish(actor: Actor, design_id: str) -> dict:
                 + ", ".join(p["kind"] + (f" of step '{p['step']}'" if p["step"] else "") for p in left)
             )
         owner = workflow_owner(c, draft.name)
+    if unknown := strangers(draft):
+        raise Invalid(f"there is no account called: {', '.join(unknown)}. A step for them would wait forever")
     if owner and row["base"] != draft.name:
         raise Conflict(f"there is already a workflow '{draft.name}', by {owner}. Choose another name")
     saved = save_workflow(actor, workflow.dump(draft))

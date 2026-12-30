@@ -48,7 +48,7 @@ in the browser. If it cannot reach the server, read `references/setup.md`.
 
 | Situation | Command |
 |---|---|
-| Finished | `batonlane done -f handoff.json` |
+| Finished | `batonlane done -f handoff.json`, with `--result "..."` if the ticket lists results |
 | A person must decide or knows the answer | `batonlane ask "question"`, with `--option "..."` for each likely answer |
 | Waiting for something slow, such as a long test run | `batonlane release --after 2h "job 881 is running, check its result"` |
 | Someone else should continue | `batonlane release --to bob "what is done, what is left"` |
@@ -82,7 +82,7 @@ true and run it again. Never invent something to satisfy it. Say what failed or 
 ## Rules
 
 - **Only people approve.** If a ticket is waiting for approval or an answer, tell the user it is waiting
-  on the dashboard. Do not look for another way to do that step.
+  on the web page, under Review. Do not start that step or look for another way to do it.
 - **`consult` gives advice, not permission.** Check it against the ticket. Before a command it proposes that ends or takes a
   ticket, tell the user, unless they told you to go on by yourself.
 - **If a command says you no longer hold the ticket, stop.** Someone else has it. Do not take it again

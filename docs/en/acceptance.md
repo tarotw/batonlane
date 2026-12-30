@@ -1,6 +1,6 @@
 # What has been verified
 
-[繁體中文](../zh-TW/acceptance.md) · Last updated 2026-12-25. P0 to P4 were checked on 2026-12-23 with version 0.1, on Linux arm64.
+[繁體中文](../zh-TW/acceptance.md) · Last updated 2026-12-30. P0 to P4 were checked on 2026-12-23 with version 0.1, on Linux arm64.
 
 | Stage | Check | Result |
 |---|---|---|
@@ -13,10 +13,12 @@
 | **P5** | LDAP sign-in, tokens that expire | Pass in tests with a real OpenLDAP and with an Active Directory domain served by Samba, also over TLS. **Not tried with Microsoft's own server** |
 | **P5** | Retention | Not started |
 | **P6** | Building a workflow on the page, starting it, handing it over | Pass in automated browser tests, with the fixed questions and with a fake model |
-| **P6** | The interview with a real model | **Not tried.** Run [`llm_check`](builder.md#the-language-model) in your network |
+| **P6** | The interview with a real model | [Tried with Claude](builder.md#the-language-model) playing the model and the employees, on the real page: 11 workflows built. **Not tried with a company model or with real people.** Run `llm_check --hard` in your network |
 | **P6** | Promised results, reviewers, reminders, options, skill versions, suggestions | Pass in automated tests. **Not tried with a real agent or a real chat webhook** |
 | **P6** | Compose with LDAP, and the server image | Built, started, and [first steps](quickstart.md) and four [examples](../../examples/README.md) run to the end by a program that types and clicks. **Not with the exact base images:** the Debian package server was out of reach, so the server used `python:3.12` without the `apt-get` line, and the demo directory used Ubuntu 24.04 |
-| **P6** | The runner image of version 0.3 | **Never built.** The runner itself finished a ticket with a script, outside a container |
+| **P6** | The runner image of version 0.3 | Built, and finished five tickets in a row in a container with OpenCode 1.19.6. The model's answers were written beforehand, and the base image was `node:22`. Found and fixed on the way: OpenCode 1.x writes files to `$PWD`, not to the ticket's folder |
+| **P6** | The skill of version 0.3 in OpenCode, over `/v1/responses` | [`relay.py`](../../examples/evaluation/relay.py), with an approval, a step sent back, two ways and a review: 13 of 13 once with 1.19.6 and once with 2.7.0. Claude (Sonnet) played the model. **Not tried with the real GPT-6.2 Sol** |
+| **P6** | Moving it into a closed network | The [guide](../zh-TW/handover.md) (Chinese) was followed once: git bundle, images saved and loaded, start, sign-in. With substitute base images, and not in a really closed network |
 
 ## P1: the relay
 

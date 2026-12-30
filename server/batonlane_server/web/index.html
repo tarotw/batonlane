@@ -29,7 +29,7 @@ const ZH = {
   "Showing the first {n}. The rest appear as you clear these.": "先顯示前 {n} 件，處理完會接著出現其他的。",
   "Approve before it starts": "開始前需要核准", "Review the result": "審核結果", "Answer a question": "回答問題", "It failed": "執行失敗",
   "approval": "等核准", "review": "等審核", "waiting": "等回答", "failed": "失敗", "ready": "可以開始", "running": "進行中",
-  "blocked": "等前面的步驟", "done": "完成", "skipped": "已跳過", "superseded": "已被新版取代", "cancelled": "已取消", "open": "進行中",
+  "blocked": "等前面的步驟", "unused": "這次沒走到", " ({when})": "（{when}）", "done": "完成", "skipped": "已跳過", "superseded": "已被新版取代", "cancelled": "已取消", "open": "進行中",
   "draft": "草稿", "active": "使用中", "retired": "已停用",
   "What will be done": "要做的事", "What was asked for": "原本的要求", "Result": "結果", "Question": "問題", "Why it failed": "失敗原因",
   "Decisions": "決定", "Next": "接下來", "Risks": "風險", "Files": "檔案", "Finished before this": "前面已完成的步驟",
@@ -72,7 +72,7 @@ Object.assign(ZH, {
 const EN = {
   ...BUILDER_EN,
   approval: "Waiting for approval", review: "Waiting for review", waiting: "Waiting for an answer", failed: "Failed", ready: "Ready", running: "Running",
-  blocked: "Waiting for earlier steps", done: "Done", skipped: "Skipped", superseded: "Replaced", cancelled: "Cancelled", open: "Open",
+  blocked: "Waiting for earlier steps", done: "Done", unused: "Not needed this time", "ticket.unused": "Not needed this time", skipped: "Skipped", superseded: "Replaced", cancelled: "Cancelled", open: "Open",
   draft: "Draft", active: "Active", retired: "Retired",
   "case.created": "Started", "case.done": "All steps finished", "case.reopened": "Reopened", "case.cancelled": "Cancelled", "ticket.created": "Step added",
   "ticket.ready": "Ready to start", "ticket.approval": "Waiting for approval", "ticket.claimed": "Taken", "ticket.note": "Note", "ticket.consulted": "Asked Batonlane's agent", "ticket.checked": "The handoff may lack", "ticket.done": "Finished",
@@ -99,8 +99,21 @@ const age = (iso) => { const n = (Date.now() - new Date(iso)) / 36e5; return n <
 const waited = (x) => x.since && age(x.since) && h("span", { class: "small soft" }, t("waiting for {age}", { age: age(x.since) }));
 /* A decision that belongs to someone else. The server has the last word; this only spares people a form it would refuse. */
 const forOthers = (x) => ["approval", "review"].includes(x.state) && x.reviewer && !me.scopes.includes("admin") &&
-  (x.reviewer === OTHER ? me.name === (x.worked_by || x.assignee || x.started_by) : x.reviewer !== me.name);
-const reviewer = (r) => (r === OTHER ? t("someone other than its author") : r);
+  (x.reviewer === OTHER ? me.name === (x.worked_by || x.assignee || x.started_by) || x.judged?.includes(me.name) : !people(x.reviewer).includes(me.name));
+const reviewer = (r) => oneJudge(r);
+/* A step that is not taken yet: whether this person may take it, and whose it is, in words. */
+const forMe = (x) => (x.assignee ? x.assignee === me.name : !x.candidates?.length || x.candidates.includes(me.name));
+const whose = (x) => x.assignee || (x.candidates?.length ? who(x.candidates.join(", ")) : t("anyone who is free"));
+const shownAs = (x) => (x.unused ? "unused" : x.state);
+const turnedOut = (x) => h("p", {}, h("span", { class: "chip result" }, icon("flow", true), t("It turned out: {result}", { result: x.result })));
+/* The earlier steps that the work can go back to. Those that the workflow foresees come first, with their reason. */
+function waysBack(c, x) {
+  const at = Object.fromEntries(c.tickets.map((s) => [s.id, s])), found = new Set(), todo = [...x.needs];
+  while (todo.length) { const s = at[todo.pop()]; if (s && !found.has(s)) { found.add(s); todo.push(...s.needs); } }
+  const list = c.tickets.filter((s) => found.has(s) && s.state === "done").map((s) => ({ ...s, when: (x.routes || []).filter((r) => r.to === s.key).map((r) => r.when).join(" / ") }));
+  return [...list.filter((s) => s.when), ...list.filter((s) => !s.when).reverse()];
+}
+const wayBack = (s) => t("{step}, done again by {who}", { step: s.title, who: s.worked_by || whose(s) }) + (s.when ? t(" ({when})", { when: s.when }) : "");
 const mayDecide = () => me && me.scopes.some((s) => s === "approve" || s === "admin");
 
 /* h("p", {class: "soft"}, "text", node, [more]) builds an element. Strings always become text nodes. */
@@ -278,7 +291,7 @@ async function show(force) {
 }
 /* Do not redraw under someone who is writing or reading a dialog. */
 function refresh() {
-  const writing = [...document.querySelectorAll("textarea, [data-keep]")].some((x) => x.value.trim() || x === document.activeElement);
+  const writing = [...document.querySelectorAll("textarea, [data-keep], input[type=file], .hand input")].some((x) => (x.type === "radio" ? x.checked : x.value.trim()) || x === document.activeElement);
   if (document.hidden || writing) timer = setTimeout(refresh, 5000);
   else return show(false);
   if (!document.hidden && picked && location.hash === "#/cases/" + picked.id) caseData(picked.id).then((d) => { if (document.querySelector("#case-graph .graph")) caseGraph(d); }).catch(() => {}); // the graph goes on
@@ -383,15 +396,20 @@ function decide(x) {
     !approve && !say ? need(t("Write a comment first, so the next worker knows what to change.")) : act(area, path + "/decision", { approve, comment: say }, t(done, { id: x.title }));
   const skip = button("Skip this step", "", (say) =>
     confirm(t("Skip this step? Later steps will go on without it.")) && act(area, path + "/skip", { text: say || "Skipped on the dashboard" }, t("{id} skipped.", { id: x.title })));
+  // A result can go back to whoever made it, or to an earlier step. One that the workflow foresees is offered with its reason.
+  const back = x.state === "review" && x.back?.length > 0 && h("select", { id: "back-" + x.id }, h("option", { value: "" }, t("{step}, done again by {who}", { step: x.title, who: x.worked_by || t("Someone") })), x.back.map((s) => h("option", { value: s.id }, wayBack(s))));
+  const refuse = (say) => (!back || !back.value ? decision(false, "{id} sent back.")(say) : !say ? need(t("Write a comment first, so the next worker knows what to change."))
+    : act(area, path + "/decision", { approve: false, comment: say, back_to: back.value }, t("{id} went back to an earlier step.", { id: x.back.find((s) => s.id === back.value).title })));
   const [label, buttons] = {
     approval: ["Comment (needed to refuse)", [button("Approve", "go", decision(true, "{id} approved.")), button("Refuse", "stop", decision(false, "{id} refused."))]],
-    review: ["Comment (needed to send it back)", [button("Accept", "go", decision(true, "{id} accepted.")), button("Send back", "stop", decision(false, "{id} sent back."))]],
-    waiting: ["Your answer", [button("Send answer", "go", (say) => say ? act(area, path + "/answer", { text: say }, t("{id} answered.", { id: x.title })) : need(t("Write an answer first."))), skip]],
-    failed: ["Note for the next attempt", [button("Try again", "go", (say) => act(area, path + "/retry", { text: say || "Retried on the dashboard" }, t("{id} will be tried again.", { id: x.title }))), skip]],
+    review: ["Comment (needed to send it back)", [button("Accept", "go", decision(true, "{id} accepted.")), button("Send back", "stop", refuse)]],
+    waiting: ["Your answer", [button("Send answer", "go", (say) => say ? act(area, path + "/answer", { text: say }, t("{id} answered.", { id: x.title })) : need(t("Write an answer first."))), !x.results?.length && skip]],
+    failed: ["Note for the next attempt", [button("Try again", "go", (say) => act(area, path + "/retry", { text: say || "Retried on the dashboard" }, t("{id} will be tried again.", { id: x.title }))), !x.results?.length && skip]],
   }[x.state];
   const options = (x.state === "waiting" && x.options) || [];
   if (options.length) area.append(h("div", { class: "actions" }, options.map((o) => h("button", { onclick: () => act(area, path + "/answer", { text: o }, t("{id} answered.", { id: x.title })) }, o))));
-  area.append(h("label", { for: box.id }, t(options.length ? "Or write your own answer" : label)), box, problem, h("div", { class: "actions" }, buttons));
+  area.append(...(x.judged?.length ? [h("p", { class: "small soft" }, icon("check", true), " ", t("{who} has decided before", { who: x.judged.join(", ") }))] : []),
+    h("label", { for: box.id }, t(options.length ? "Or write your own answer" : label)), box, ...(back ? [field(t("Back to whom?"), back)] : []), problem, h("div", { class: "actions" }, buttons));
   return area;
 }
 
@@ -404,7 +422,7 @@ function turn(c) {
   return (c.now || []).map((x) => {
     const step = x.title, judge = reviewing(x.reviewer);
     if (x.state === "running") return x.lease_owner === me.name ? t("Your turn: {step}", { step }) : t("{who} works on: {step}", { who: x.lease_owner, step });
-    if (x.state === "ready") return x.assignee === me.name ? t("Your turn: {step}", { step }) : t("{who}: {step}", { who: x.assignee || t("Whoever is free"), step });
+    if (x.state === "ready") return x.assignee === me.name || (x.candidates?.includes(me.name) && !x.assignee) ? t("Your turn: {step}", { step }) : t("{who}: {step}", { who: x.assignee || x.candidates?.length ? whose(x) : t("Whoever is free"), step });
     return t({ approval: "{who} has to approve: {step}", review: "{who} has to review: {step}", waiting: "Waiting for an answer: {step}", failed: "Failed: {step}" }[x.state], { who: judge, step });
   }).slice(0, 3).join("　");
 }
@@ -431,30 +449,31 @@ async function caseData(id) {
 /* The step that is shown next to the graph: the one the person clicked on, or else the one that is up now. */
 let picked = null;
 function stepOfInterest(c, now) {
-  const mine = (x) => (PENDING.includes(x.state) ? mayDecide() && !forOthers({ ...x, started_by: c.created_by }) : ["ready", "running"].includes(x.state) && [x.lease_owner, x.assignee].includes(me.name));
+  const mine = (x) => (PENDING.includes(x.state) ? mayDecide() && !forOthers({ ...x, started_by: c.created_by }) : ["ready", "running"].includes(x.state) && ([x.lease_owner, x.assignee].includes(me.name) || (x.state === "ready" && !x.assignee && x.candidates.includes(me.name))));
   return now.find(mine) || now.find((x) => PENDING.includes(x.state)) || now.find((x) => ["running", "ready"].includes(x.state)) || now[now.length - 1];
 }
-const caseGraph = ({ c, log }) => graph("case-" + c.id, runSteps(c), { selected: picked.now, select: (key) => { picked.key = key; show(true); }, inputs: Object.keys(c.inputs), loops: runLoops(c, log), replay: true, filmName: "Replay this run", film: () => replay(c, log) });
+const caseGraph = ({ c, log }) => graph("case-" + c.id, runSteps(c), { selected: picked.now, select: (key) => { picked.key = key; show(true); }, inputs: Object.keys(c.inputs), loops: runLoops(c, log), routes: routesOf(runSteps(c)), replay: true, filmName: "Replay this run", film: () => replay(c, log) });
 function casePage({ c, log }) {
   const lastFailure = (id) => { const e = log.filter((x) => x.ticket_id === id && ["ticket.failed", "ticket.rejected"].includes(x.type)).pop(); return e && (e.data.reason || e.data.comment); };
   const step = (x, i) => h("div", { class: "step counted" + (x.state === "superseded" ? " old" : ""), id: x.id },
     h("span", { class: "no " + x.state, "aria-hidden": "true" }, x.state === "done" ? icon("check", true) : String(i + 1)),
-    h("div", { class: "row" }, h("b", {}, x.title), h("span", { class: "push" }, state(x.state))),
+    h("div", { class: "row" }, h("b", {}, x.title), h("span", { class: "push" }, state(shownAs(x)))),
     h("p", { class: "small soft" }, [
-      x.lease_owner ? t("Held by {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : x.worked_by && ["done", "review"].includes(x.state) ? t("Done by {who}", { who: x.worked_by }) : x.assignee && t("For {who}", { who: x.assignee }),
+      x.lease_owner ? t("Held by {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : x.worked_by && ["done", "review"].includes(x.state) ? t("Done by {who}", { who: x.worked_by }) : (x.assignee || x.candidates.length > 0) && t("For {who}", { who: whose(x) }),
       x.state === "blocked" && t("After step {ids}", { ids: x.needs.map((n) => now.findIndex((s) => s.id === n) + 1).filter(Boolean).join(", ") }),
-      x.skill && t("Skill: {name}", { name: x.skill_version ? t("{name}, version {version}", { name: x.skill, version: x.skill_version }) : x.skill }), x.reviewer && t("Reviewer: {who}", { who: reviewer(x.reviewer) }), x.by === "person" && t("By hand"),
+      x.skill && t("Skill: {name}", { name: x.skill_version ? t("{name}, version {version}", { name: x.skill, version: x.skill_version }) : x.skill }), (x.gate_before || x.gate_after) && t("Reviewer: {who}", { who: [x.gate_before && judges(x.approvers), x.gate_after && judges(x.reviewers)].filter(Boolean).join(" · ") }), x.by === "person" && t("By hand"),
       x.resources.length > 0 && t("Equipment") + ": " + x.resources.join(", "),
     ].filter(Boolean).join(" · ")),
     x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Feedback")), text(x.feedback)),
     x.state === "failed" && !x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(lastFailure(x.id) || t("Nothing was written down."))),
     x.outputs.length > 0 && !x.handoff && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
     x.deliver && !x.handoff && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver),
-    runButton(x), x.state === "ready" && (!x.assignee || x.assignee === me.name) && ownAgent(x),
-    x.handoff && handoff(x.handoff), files(c.artifacts.filter((a) => a.ticket_id === x.id)),
+    byHand(x) && x.by === "person" ? handForm(c, x) : [runButton(x), x.state === "ready" && forMe(x) && ownAgent(x),
+      byHand(x) && x.state === "ready" && h("details", { "data-k": "hand" + x.id }, h("summary", { class: "small" }, t("I did it myself, and only write down the result")), handForm(c, x))],
+    x.result && turnedOut(x), x.handoff && handoff(x.handoff), files(c.artifacts.filter((a) => a.ticket_id === x.id)),
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),
       q.answer ? [h("p", { class: "small soft" }, t("ticket.answered") + " · " + q.answered_by), text(q.answer)] : h("p", { class: "soft" }, t("Not answered yet")))),
-    decide({ ...x, started_by: c.created_by, options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
+    decide({ ...x, started_by: c.created_by, back: waysBack(c, x), options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
   const now = current(c), old = c.tickets.filter((x) => x.state === "superseded"), counts = {};
   if (picked?.id !== c.id) picked = { id: c.id, key: null };
   picked.now = now.some((x) => x.key === picked.key) ? picked.key : stepOfInterest(c, now)?.key;

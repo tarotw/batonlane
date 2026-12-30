@@ -12,7 +12,7 @@ Object.assign(BUILDER_ZH, {
   "It is not known whether this arrived. Look in {system} first.": "無法確定這個動作有沒有送達，請先到 {system} 查看。", "It has been done": "已經完成了", "Do it again": "再做一次", "Leave it": "不要做", "Send my decision": "送出決定",
   "Waiting for {job} in {system}. You can close this page: the agent goes on by itself when it is over.": "正在等 {system} 的 {job}。你可以先關掉這一頁，結束後 agent 會自己接著做。", "Last answer, {time}:": "最近一次回覆，{time}：", "Not asked yet.": "還沒有查詢過。",
   "{job} in {system} is over.": "{system} 的 {job} 已經結束。", "{job} in {system} is still not over. Batonlane stops waiting for it.": "{system} 的 {job} 還沒結束，Batonlane 不再繼續等。", "{job} in {system} cannot be followed any more, because its system does not answer.": "{system} 沒有回應，無法繼續追蹤 {job}。",
-  "Attach a file": "附上檔案", "I attached {name} ({id}).": "我附上了 {name}（{id}）。",
+  "Attach a file": "附上檔案", "Attach {name}": "附上 {name}", "Attach a file, if there is one": "附上檔案（有的話）", "Or a link": "或貼連結", "This step is done by hand. Write down the result when you are finished.": "這一步由人動手做。做完後在這裡寫下結果。", "Send it back to an earlier step": "退回較早的步驟", "What is wrong?": "哪裡有問題？", "{id} is finished.": "「{id}」完成了。", "Not finished yet": "還沒完成", "I did it myself, and only write down the result": "我已經自己做完了，只要填結果", "The work goes back, and everything from there on is done again.": "會從那一步開始重做。", "I attached {name} ({id}).": "我附上了 {name}（{id}）。",
   "Give this step back": "交還這一步", "What should whoever goes on know? What was changed in other systems is added by itself.": "接手的人需要知道什麼？對其他系統做過的更動會自動附上。", "Let the agent write it": "讓 agent 寫", "Not now": "先不要",
   "Write a short note for whoever goes on with this step: what is done, what is still open, and what to watch out for. Only the note, without a greeting.": "請為接手這一步的人寫一份簡短說明：做完了什麼、還剩什麼、要注意什麼。只要說明本身，不用開場白。",
   "read ticket": "看這一步的內容", "read case": "看整個執行的內容", "read file": "看檔案", "read skill file": "看 skill 的檔案", "read result": "看完整結果", "attach text": "附上檔案", "attach result": "把結果附成檔案", "attach link": "附上連結",
@@ -173,7 +173,8 @@ function drawRun(first) {
   document.getElementById("run-form").hidden = r.state === "done" || r.state === "left";
   document.getElementById("run-actions").replaceChildren(
     busy ? h("button", { type: "button", class: "stop", onclick: () => tell("/stop") }, t("Interrupt")) : "",
-    !["done", "left"].includes(r.state) ? h("button", { type: "button", onclick: () => { R.leaving = true; drawAsk(); document.getElementById("run-note").focus(); } }, t("Give it back")) : "");
+    !["done", "left"].includes(r.state) ? h("button", { type: "button", onclick: () => { R.leaving = true; drawAsk(); document.getElementById("run-note").focus(); } }, t("Give it back")) : "",
+    !["done", "left"].includes(r.state) && waysBack(R.case, R.ticket).length ? h("button", { type: "button", id: "run-back", onclick: () => { R.leaving = "back"; drawAsk(); document.getElementById("run-why-back").focus(); } }, t("Send it back to an earlier step")) : "");
   drawAsk();
   if (atEnd) scrollTo({ top: document.documentElement.scrollHeight });
 }
@@ -184,10 +185,10 @@ const waits = (x) => ["asked", "unknown"].includes(x.state) && !x.decided_by;
 /* What the page needs from the person right now. Drawn again only when that changes, so nothing they typed is lost. */
 function drawAsk() {
   const root = document.getElementById("run-ask"), { r } = R;
-  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id, !!R.leaving]);
+  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id, R.leaving || false]);
   if (root.dataset.key === key) return void root.querySelectorAll("button").forEach((b) => (b.disabled = false));
   root.dataset.key = key;
-  root.replaceChildren(...[R.leaving && !["done", "left"].includes(r.state) && leavingCard(), r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
+  root.replaceChildren(...[R.leaving && !["done", "left"].includes(r.state) && (R.leaving === "back" ? backCard() : leavingCard()), r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
     : r.state === "problem" ? h("div", { class: "actions" }, h("button", { type: "button", class: "go", onclick: () => tell("/again") }, t("Try again"))) : null].filter(Boolean));
 }
 function confirmCard(list) {
@@ -220,7 +221,8 @@ function confirmCard(list) {
 /* What happens once this step is finished, so that the button can say it. */
 function afterwards() {
   const x = R.ticket, all = R.case.tickets.filter((s) => s.state !== "superseded");
-  if (x.gate_after) return { label: t("Send it to {who} for review", { who: reviewing(x.reviewer) }) };
+  if (x.gate_after) return { label: t("Send it to {who} for review", { who: reviewing(x.reviewers[0]) }) };
+  if (x.results.length) return { label: t("Finish this step") }; // who goes on depends on the result
   const ready = all.filter((s) => s.needs.includes(x.id) && s.needs.every((n) => n === x.id || ["done", "skipped"].includes((all.find((y) => y.id === n) || {}).state)));
   const mine = ready.find((s) => !s.gate_before && s.by !== "person" && s.assignee === me.name);
   if (mine) return { next: true, label: t("Finish, and do the next step") };
@@ -231,15 +233,70 @@ function handoffForm(d) {
   const after = afterwards(), more = d.decisions.length + d.next.length + d.risks.length;
   const lines = (x) => x.value.split("\n").map((y) => y.trim()).filter(Boolean);
   const area = (id, value, rows) => h("textarea", { id: "ho-" + id, rows, maxlength: 4000 }, Array.isArray(value) ? value.join("\n") : value);
+  const result = pickResult(R.ticket, d.result);
   const summary = area("summary", d.summary, 5), parts = Object.fromEntries(["decisions", "next", "risks"].map((k) => [k, area(k, d[k].map((x) => x.replace(/\s*\n\s*/g, " ")), Math.max(2, d[k].length))]));
   return h("form", { class: "panel confirm", onsubmit: async (e) => {
     e.preventDefault();
     const handoff = { summary: summary.value.trim(), ...Object.fromEntries(Object.entries(parts).map(([k, x]) => [k, lines(x)])) };
     const onward = after.next && e.submitter?.id !== "run-finish";
-    if (await tell("/done", { handoff })) { const id = R.r.id, r = await get("/runs/" + id); if (runHere(id)) { note(""); await took(r); const next = nextStep(); if (onward && next) await startRun(next.id); } }
-  } }, h("h2", {}, t("The handoff")), h("p", { class: "soft" }, t("The next person sees this, the files and the links, but not the conversation. Change what you like.")),
+    if (await tell("/done", { handoff, result: picked_(result) || null })) { const id = R.r.id, r = await get("/runs/" + id); if (runHere(id)) { note(""); await took(r); const next = nextStep(); if (onward && next) await startRun(next.id); } }
+  } }, h("h2", {}, t("The handoff")), h("p", { class: "soft" }, t("The next person sees this, the files and the links, but not the conversation. Change what you like.")), result,
   field(t("What was done and what came out"), summary), h("details", { id: "ho-more" }, h("summary", {}, t("Decisions, next steps and risks ({n})", { n: more })), field(t("Decisions, one per line"), parts.decisions), field(t("Next, one per line"), parts.next), field(t("Risks, one per line"), parts.risks)),
   h("div", { class: "actions" }, h("button", { class: "go" }, after.label), after.next && h("button", { id: "run-finish" }, t("Finish, and stop here"))));
+}
+/* A step that a person did without the agent: they write down what came out, with the files and links, and it is finished. */
+const byHand = (x) => me.human && (x.state === "ready" ? forMe(x) : x.state === "running" && x.lease_owner === me.name && x.lease_platform === "dashboard");
+function pickResult(x, chosen) {
+  const id = "result-" + x.id;
+  return x.results?.length > 0 && h("fieldset", { class: "results", id }, h("legend", {}, t("How did it turn out?")), x.results.map((r) => h("label", { class: "check" }, h("input", { type: "radio", name: id, value: r, required: true, checked: r === chosen }), r)));
+}
+const picked_ = (box) => box && (box.querySelector("input:checked")?.value ?? null);
+function handForm(c, x) {
+  const at = "hand-" + x.id, path = "/tickets/" + encodeURIComponent(x.id), result = pickResult(x), ways = waysBack(c, x);
+  const summary = h("textarea", { id: at, rows: 3, maxlength: 4000 }), problem = h("div", { class: "problem", role: "alert" });
+  const names = x.outputs.length ? x.outputs : [""];
+  const attach = names.map((name, i) => ({ name, file: h("input", { type: "file", id: `${at}-f${i}`, multiple: !name || name.includes("*") }), link: h("input", { type: "url", id: `${at}-l${i}`, "data-keep": true, placeholder: "https://…", "aria-label": t("Or a link") }) }));
+  const target = h("select", { id: at + "-to" }, ways.map((s) => h("option", { value: s.id }, wayBack(s)))), why = h("textarea", { id: at + "-why", rows: 2, maxlength: 4000 });
+  // Whatever happens, the step is held only for this moment.
+  const hold = async (work, done) => {
+    form.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    let lease = null;
+    try {
+      ({ lease } = await (await api("POST", path + "/claim", { takeover: x.state === "running" })).json());
+      const text = await work(lease);
+      flash = text ?? done;
+      form.querySelectorAll("textarea, input").forEach((e) => { if (e.type !== "radio") e.value = ""; else e.checked = false; });
+      await show(true);
+      scrollTo({ top: 0 });
+    } catch (e) {
+      if (e instanceof Gone) return;
+      if (lease) await api("POST", path + "/release", { lease, text: t("Not finished yet") }).catch(() => {});
+      form.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      problem.replaceChildren(h("p", { class: "message bad" }, e.message));
+    }
+  };
+  const fits = (name, own) => (!name.includes("*") ? name : own); // a file with a fixed name gets it, whatever it is called on this machine
+  const form = h("form", { class: "hand quote", onsubmit: (e) => {
+    e.preventDefault();
+    hold(async (lease) => {
+      for (const a of attach) {
+        for (const f of a.file.files) await api("PUT", path + "/files/" + encodeURIComponent(a.name ? fits(a.name, f.name) : f.name) + "?lease=" + encodeURIComponent(lease), f);
+        if (a.link.value.trim()) await api("POST", path + "/links", { lease, name: a.name ? a.name.replace(/\*/g, "link") : a.link.value.trim().slice(0, 200), uri: a.link.value.trim() });
+      }
+      await api("POST", path + "/done", { lease, handoff: { summary: summary.value.trim() }, result: picked_(result) || null });
+    }, t("{id} is finished.", { id: x.title }));
+  } }, h("p", {}, h("b", {}, t(x.by === "person" ? "This step is done by hand. Write down the result when you are finished." : "Write down the result"))),
+    result, h("label", { for: at }, t("What was done and what came out")), summary, x.deliver && h("p", { class: "small soft" }, t("Left for the next step") + ": " + x.deliver),
+    attach.map((a) => h("div", { class: "attach" }, h("label", { for: a.file.id }, a.name ? t("Attach {name}", { name: a.name }) : t("Attach a file, if there is one")), h("div", { class: "row" }, a.file, h("span", { class: "small soft" }, t("Or a link")), a.link))),
+    problem, h("div", { class: "actions" }, h("button", { class: "go" }, t("Finish this step"))),
+    ways.length > 0 && h("details", { "data-k": "back" + x.id }, h("summary", { class: "small" }, t("Send it back to an earlier step")), field(t("Back to whom?"), target), field(t("What is wrong?"), why),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "stop", onclick: () => {
+        if (!why.value.trim()) return why.focus();
+        const to = ways.find((s) => s.id === target.value);
+        hold(async (lease) => { await api("POST", path + "/rework", { lease, target: to.id, text: why.value.trim() }); }, t("{id} went back to an earlier step.", { id: to.title }));
+      } }, t("Send back")))));
+  summary.required = true;
+  return form;
 }
 const nextStep = () => R.case.tickets.find((x) => x.state === "ready" && x.needs.includes(R.r.ticket_id) && x.not_here === "");
 function finished() {
@@ -253,6 +310,15 @@ function elsewhere() {
   const why = x.state === "ready" ? t("it was given back") : x.state === "running" ? t("it is in the hands of {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : t("its state is: {state}", { state: t(x.state) });
   return h("div", { class: "panel" }, h("p", {}, t("The conversation is still here, but the step is not held from this page: {why}", { why })),
     h("div", { class: "actions" }, (x.state === "ready" || own) && h("button", { type: "button", class: "go", onclick: () => startRun(x.id, own) }, t(own ? "Bring it here" : "Go on here")), h("a", { class: "button", href: "#/cases/" + R.case.id }, t("To the whole run"))));
+}
+function backCard() {
+  const ways = waysBack(R.case, R.ticket), target = h("select", { id: "run-back-to" }, ways.map((s) => h("option", { value: s.id }, wayBack(s)))), why = h("textarea", { id: "run-why-back", rows: 3, maxlength: 4000 });
+  return h("div", { class: "panel confirm" }, h("h2", {}, t("Send it back to an earlier step")), h("p", { class: "soft" }, t("The work goes back, and everything from there on is done again.")), field(t("Back to whom?"), target), field(t("What is wrong?"), why),
+    h("div", { class: "actions" }, h("button", { type: "button", class: "stop", onclick: async () => {
+      if (!why.value.trim()) return why.focus();
+      const to = ways.find((s) => s.id === target.value), id = R.case.id;
+      if (await tell("/back", { target: to.id, text: why.value.trim() })) { R.leaving = null; flash = t("{id} went back to an earlier step.", { id: to.title }); location.hash = "#/cases/" + id; }
+    } }, t("Send back")), h("button", { type: "button", onclick: () => { R.leaving = false; drawAsk(); } }, t("Not now"))));
 }
 /* Whoever goes on does not see this conversation, so a note helps. The agent can write it, the person has the last word. */
 function leavingCard() {
@@ -278,7 +344,7 @@ function leavingCard() {
 function drawRail() {
   const { ticket: x, case: c } = R, all = current(c), i = all.findIndex((s) => s.id === x.id);
   const next = all.find((s) => s.needs.includes(x.id));
-  const then = x.gate_after ? t("then {who} reviews it", { who: reviewing(x.reviewer) }) : next && (next.assignee === me.name ? t("then you go on") : t("then {who} goes on", { who: next.assignee || t("anyone who is free") }));
+  const then = x.gate_after ? t("then {who} reviews it", { who: judges(x.reviewers) }) : next && !x.results.length && (next.assignee === me.name ? t("then you go on") : t("then {who} goes on", { who: whose(next) }));
   document.getElementById("run-where").replaceChildren(...[t("Step {i} of {n}", { i: i + 1, n: all.length }) + (then ? "，" + then : ""), trial(c)].filter(Boolean).flatMap((y) => [y, " "]));
   const g = graph("run-" + c.id, runSteps(c), { small: true, plain: true, now: x.key, select: (key) => { if (key !== x.key) { picked = { id: c.id, key }; location.hash = "#/cases/" + c.id; } } });
   const at = document.getElementById("run-rail");

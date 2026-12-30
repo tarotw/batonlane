@@ -80,6 +80,10 @@ How to work
 
 How to finish
 - Attach what the step has to leave behind, under the names that are asked for.
+- If the step lists RESULTS, the next steps depend on which one it is. Name it in hand_over, word for word, and say in the
+  summary what it rests on. If you cannot tell, ask the person.
+- If an earlier step has to be done again, do not finish this one. Say what is wrong and which step it should go back to.
+  The person sends it back with the button on the page. You cannot do that.
 - When everything is done, call hand_over. The next person sees only the handoff, the files and the links, not this
   chat. The person reads your draft, may change it, and finishes the step."""
 
@@ -93,6 +97,11 @@ class HandOver(BaseModel):
     decisions: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default=[], max_length=20)
     next: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default=[], max_length=20)
     risks: list[Annotated[str, Field(min_length=1, max_length=4000)]] = Field(default=[], max_length=20)
+    result: str | None = Field(
+        default=None,
+        max_length=100,
+        description="How it turned out: one of the step's RESULTS, if it lists any",
+    )
 
 
 class Decision(BaseModel):
@@ -394,20 +403,35 @@ def decide(actor: Actor, run_id: str, decisions: list[Decision]) -> dict:
     return get(actor, run_id)
 
 
-def done(actor: Actor, run_id: str, handoff: dict) -> str:
+def done(actor: Actor, run_id: str, handoff: dict, result: str | None = None) -> str:
     """The person finishes the step, with the handoff as they left it."""
     with db.tx() as c:
         run = _run(c, actor, run_id)
     if run["state"] not in ("review", "asking", "problem"):
         raise Conflict("the agent is still working, or waits for your decision")
     version = run["skill"] and run["skill"]["version"]
-    state = service.complete(_web(actor), run["ticket_id"], str(run["lease_id"]), handoff, version)
+    state = service.complete(_web(actor), run["ticket_id"], str(run["lease_id"]), handoff, version, result)
     with db.tx() as c:
         c.execute(
             "UPDATE runs SET state='done', handoff=%s, updated_at=now() WHERE id=%s", (Jsonb(handoff), run_id)
         )
         c.execute("UPDATE run_jobs SET state='dropped' WHERE run_id=%s AND state='open'", (run_id,))
     return state
+
+
+def back(actor: Actor, run_id: str, target: str, reason: str) -> list[str]:
+    """The person sends the work back to an earlier step. The conversation stays."""
+    with db.tx() as c:
+        run = _run(c, actor, run_id)
+    if run["state"] == "thinking":
+        stop(actor, run_id)
+    with db.tx() as c:
+        did = "\n".join([reason, *_facts(c, run_id)])
+    made = service.rework(_web(actor), run["ticket_id"], str(run["lease_id"]), target, did[:20_000])
+    with db.tx() as c:
+        c.execute("UPDATE runs SET state='left', updated_at=now() WHERE id=%s", (run_id,))
+        c.execute("UPDATE run_jobs SET state='dropped' WHERE run_id=%s AND state='open'", (run_id,))
+    return made
 
 
 def attach(actor: Actor, run_id: str, name: str, content: bytes) -> dict:
@@ -501,6 +525,13 @@ def _briefing(ticket: dict, case: dict) -> str:
     parts = [f"YOUR STEP\n{helper._json(step)}"]
     if ticket["outputs"]:
         parts.append("MUST BE ATTACHED, UNDER THESE NAMES\n" + "\n".join(ticket["outputs"]))
+    if ticket["results"]:
+        parts.append("RESULTS, ONE OF WHICH IT ENDS WITH\n" + "\n".join(ticket["results"]))
+    if ticket["back"]:
+        ways = [
+            f"- {b['title']} ({b['id']})" + (f": {b['when']}" if b["when"] else "") for b in ticket["back"]
+        ]
+        parts.append("EARLIER STEPS THE PERSON CAN SEND IT BACK TO\n" + "\n".join(ways))
     parts.append(f"WHAT COMES AFTER IT\n{helper._json(after) if after else '(nothing)'}")
     parts.append(f"THE WHOLE CASE, WITH THE HANDOFFS OF EARLIER STEPS\n{helper._json(helper._brief(case))}")
     return "\n\n".join(parts)
@@ -987,6 +1018,11 @@ async def _agent(run: dict, job: work.Job, web: Actor) -> None:
                 missing = service._missing(c, ticket)
             if missing:
                 raise ModelRetry(f"Not yet: nothing is attached as {', '.join(missing)}. Attach it first.")
+            if ticket["results"] and output.result not in ticket["results"]:
+                raise ModelRetry(
+                    f"Set result to one of these, word for word: {' | '.join(ticket['results'])}. If you cannot tell which, "
+                    "do not hand over: ask the person."
+                )
             with db.tx() as c:
                 sql = "SELECT job FROM run_jobs WHERE run_id=%s AND state='open'"
                 going_on = [r["job"] for r in c.execute(sql, (run["id"],))]

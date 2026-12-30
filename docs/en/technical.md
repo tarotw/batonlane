@@ -174,7 +174,15 @@ steps:
     gap: ""                      # a skill that is missing, listed on the Skills page
     deliver: Link to the logs    # what the next step must find
     outputs: ["log-*.txt"]       # must be attached under these names, or `done` is refused
-    reviewer: "@other"           # who decides at a gate: an account, or anyone but the person who did the step
+    approvers: [leo]             # who agrees before it starts, one after the other. Switches on `gate.before`
+    reviewers: [nina, "mia, @other"]   # who accepts the result: nina first, then mia or anyone who did not do it
+    results: [passed, failed]    # how it can turn out. `done` asks for one of them
+    rework:                      # known ways back, to a step before this one
+      - { to: plan, when: the plan missed something }
+  - key: report
+    title: Write the report
+    needs: [run]
+    only_if: { step: run, results: [passed] }   # else it is left out, and so is what waits only for it
 ```
 
 - `{{name}}` is replaced by text. There are no expressions. A missing input is refused.
@@ -182,10 +190,13 @@ steps:
 - Saving always makes a new draft version. A case keeps the version it started with.
 - `*` in `outputs` stands for anything, and upper and lower case are the same. Files and links both count. Batonlane checks
   that they are there, not what is in them.
-- A `reviewer` without a gate means a review afterwards. Skipping such a step is also theirs to decide. An administrator
-  can stand in.
-- There is no `if`. Write "if X, use rework to go back to Y" in the instructions; the agent decides, and the history shows
-  it.
+- `approvers` and `reviewers` switch on their gate. Without names, anyone with the `approve` scope decides. Skipping such a step is also
+  theirs to decide. An administrator can stand in. `"ann, ben"` as one entry means that either is enough. The older `reviewer: ann` still works.
+- `assignee: "bob, eva"` is offered to both, and belongs to whoever takes it.
+- When a reviewer says no, the step is done again. With `back_to` they send it to an earlier step instead. Then all steps from there on are done again.
+- A step with `only_if` must need the step it asks about. A step whose needs were all left out is left out as well. A step with results cannot be
+  skipped, because what comes next depends on it.
+- There are no other expressions: a person or an agent says how it turned out, and the history shows who.
 
 ## Trial runs and reviews of workflows
 
@@ -226,7 +237,8 @@ The server also publishes an interactive description at `/docs`.
 | `POST /tickets/{id}/release` | lease | `text`, `after` (seconds), `to` |
 | `POST /tickets/{id}/fail` | lease | `text`, `retry` |
 | `POST /tickets/{id}/rework` | lease | `target`, `text` |
-| `POST /tickets/{id}/decision` | approve | `approve`, `comment` |
+| `POST /tickets/{id}/decision` | approve | `approve`, `comment`, `back_to`: an earlier ticket that has to be done again |
+| `POST /runs/{id}/back` | owner, in the browser | `target`, `text`: like `rework`, for a step on the page |
 | `POST /tickets/{id}/answer`, `/retry`, `/skip` | approve | `text` |
 | `GET /artifacts/{id}` | any | The file, or `{"uri": …}` for a link |
 | `GET /workflows`, `POST /workflows` | any, work | The YAML file as the body |
@@ -422,6 +434,8 @@ BATONLANE_TEST_DSN=postgresql://postgres@localhost:5433/postgres uv run pytest -
 | `tests/test_reviews.py` | Trials that only one person sees, who may open which version, and the way from a trial to everyone in a real browser |
 | `tests/test_builder_page.py` | Building and starting a workflow in a real browser |
 | `tests/test_relay.py` | Promised results, reviewers, reminders, options, skill versions, suggestions |
+| `tests/test_ways.py` | Several people who decide in turn, branches, ways back, work by hand, by API and on the page |
+| `tests/test_interviews.py` | Eleven workflows from played interviews, run in every way they can go |
 | `tests/test_dashboard.py` | Every human step, in a real browser, including hostile content |
 
 `tests/load.py` is not part of `pytest`. It measures many interviews at the same time, with a made-up model.

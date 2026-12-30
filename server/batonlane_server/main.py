@@ -217,6 +217,7 @@ class Handoff(BaseModel):
 
 class DoneIn(LeaseIn):
     handoff: Handoff
+    result: str | None = Field(default=None, max_length=100)  # one of the step's results, if it has any
     skill_version: str | None = Field(default=None, max_length=40)
 
 
@@ -258,6 +259,7 @@ class CommentIn(BaseModel):
 class DecisionIn(BaseModel):
     approve: bool
     comment: str = Field(default="", max_length=4000)
+    back_to: str | None = None  # an earlier ticket, when a result is sent back further than to its author
 
 
 class ReviewIn(BaseModel):
@@ -280,6 +282,12 @@ class DecideIn(BaseModel):
 
 class RunDoneIn(BaseModel):
     handoff: Handoff
+    result: str | None = Field(default=None, max_length=100)
+
+
+class RunBackIn(BaseModel):
+    target: str
+    text: Text
 
 
 class ScheduleIn(BaseModel):
@@ -535,7 +543,8 @@ def case(a: Me, case_id: str):
     if a.human:  # which of them can this person do on the web page?
         for t in case["tickets"]:
             holder = t["lease_owner"] if t["state"] == "running" else t["assignee"]
-            if t["state"] in ("ready", "running") and holder in (None, a.name):
+            mine = holder == a.name or not holder and (not t["candidates"] or a.name in t["candidates"])
+            if t["state"] in ("ready", "running") and mine:
                 t["not_here"] = runs.why_not(t, case["project"])
     return case
 
@@ -636,12 +645,18 @@ def run_decide(a: Me, rid: str, b: DecideIn):
 
 @app.post("/v1/runs/{rid}/done")
 def run_done(a: Me, rid: str, b: RunDoneIn):
-    return {"state": runs.done(a, rid, b.handoff.model_dump())}
+    return {"state": runs.done(a, rid, b.handoff.model_dump(), b.result)}
 
 
 @app.put("/v1/runs/{rid}/files/{name}", status_code=201)
 async def run_file(a: Me, rid: str, name: str, request: Request):
     return await run_in_threadpool(runs.attach, a, rid, name, await _upload(request))
+
+
+@app.post("/v1/runs/{rid}/back")
+def run_back(a: Me, rid: str, b: RunBackIn):
+    """The person sends the work back to an earlier step."""
+    return {"new_tickets": runs.back(a, rid, b.target, b.text)}
 
 
 @app.post("/v1/runs/{rid}/leave")
@@ -663,7 +678,7 @@ def note(a: Me, tid: str, b: NoteIn):
 
 @app.post("/v1/tickets/{tid}/done")
 def done(a: Me, tid: str, b: DoneIn):
-    return {"state": service.complete(a, tid, b.lease, b.handoff.model_dump(), b.skill_version)}
+    return {"state": service.complete(a, tid, b.lease, b.handoff.model_dump(), b.skill_version, b.result)}
 
 
 @app.post("/v1/tickets/{tid}/check", status_code=201)
@@ -745,7 +760,7 @@ def artifact(a: Me, aid: str):
 
 @app.post("/v1/tickets/{tid}/decision")
 def decision(a: Me, tid: str, b: DecisionIn):
-    return {"state": service.decide(a, tid, b.approve, b.comment)}
+    return {"state": service.decide(a, tid, b.approve, b.comment, b.back_to)}
 
 
 @app.post("/v1/tickets/{tid}/answer")

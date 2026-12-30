@@ -320,12 +320,32 @@ COMMON = {"the", "and", "for", "with", "use", "when", "this", "that", "from", "i
           "on", "it", "is", "or", "an", "as", "by", "使用", "工具", "可以", "時候", "進行"}  # fmt: skip
 
 
+# People say what they do in one language, and the skill describes itself in the other. These are the words that decide
+# which skill fits a step of ordinary work, so that a search also finds something without a model to translate it.
+SAME = {
+    "spec": "規格", "requirement": "需求", "change": "變更 改動 更動", "compare": "比對 比較 差異", "test": "測試", "plan": "計畫 計劃",
+    "case": "案例 用例", "generate": "產生 生成", "write": "撰寫 寫", "report": "報告 報表", "run": "執行 上機 跑", "bench": "上機 實驗室 機台",
+    "lab": "實驗室", "log": "日誌 紀錄檔", "triage": "分類 分析", "failure": "失敗 錯誤", "group": "分類 歸類", "cause": "原因", "issue": "問題單 議題",
+    "open": "開", "assign": "指派 分派", "review": "審查 審核", "slide": "投影片 簡報", "summary": "摘要 總結", "summarise": "摘要 總結 彙整",
+    "translate": "翻譯 翻成", "book": "預約 預定", "booking": "預約", "device": "設備 裝置", "regression": "回歸", "again": "重跑 重新", "existing": "現有 舊",
+    "choose": "挑選 挑 選出", "release": "發布 上線 釋出", "note": "說明", "build": "版本 新版", "notify": "通知", "notifier": "通知", "tell": "通知 告知",
+    "customer": "客戶", "answer": "回覆 回答", "mail": "寄信 郵件 信件", "personal": "個資", "remove": "移除 拿掉 去除", "anonymizer": "去識別 個資", "name": "姓名 個資",
+    "phone": "電話 個資", "duplicate": "重複", "find": "查 找出", "fix": "修好 修復 修正", "verified": "驗證", "verifier": "驗證 確認", "fixed": "修好", "check": "檢查 確認",
+    "script": "腳本", "automated": "自動化", "field": "路測 外場", "route": "路線 路徑", "track": "軌跡", "collect": "收集 收 蒐集", "merge": "合併", "upload": "上傳",
+    "download": "下載", "flash": "燒錄", "firmware": "韌體", "schedule": "排程", "weekly": "每週 週報", "nightly": "每晚", "chart": "圖表", "diagram": "架構圖 流程圖",
+    "server": "伺服器", "meeting": "會議", "coverage": "覆蓋", "risk": "風險", "performance": "效能", "crash": "當機", "trend": "趨勢", "publish": "發布 公開",
+}  # fmt: skip
+_OTHER = [(zh, en) for en, all_ in SAME.items() for zh in all_.split()]
+OLD = re.compile(r"\bdeprecated\b|\bobsolete\b|\bdo not use\b|停用|淘汰|不要再用", re.IGNORECASE)
+
+
 def words(text: str) -> set[str]:
-    """Latin words, and pairs of characters for Chinese, which has no spaces."""
+    """Latin words, and pairs of characters for Chinese, which has no spaces. Common Chinese words count as English too."""
     text = text.lower()
     found = {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9]{2,}", text)}
     for run in re.findall(r"[\u3400-\u9fff]+", text):
         found |= {run[i : i + 2] for i in range(len(run) - 1)}
+        found |= {en for zh, en in _OTHER if zh in run}
     return found - COMMON
 
 
@@ -339,6 +359,8 @@ def match(text: str, among: list[dict]) -> list[dict]:
         for w in want & (name | description):
             rarity = math.log(1 + len(bags) / sum(w in n or w in d for _, n, d in bags))
             score += rarity * (2 if w in name else 1)
+        if OLD.search(s["description"]):
+            score *= 0.3
         if score:
             scored.append((score, s))
     return [s for _, s in sorted(scored, key=lambda x: (-x[0], x[1]["name"]))]

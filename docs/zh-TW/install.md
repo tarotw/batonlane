@@ -1,6 +1,6 @@
 # 安裝 server
 
-[English](../en/install.md) · 下一步：[接上 agent](agents.md)
+[English](../en/install.md) · 下一步：[接上 agent](agents.md) · 要帶進封閉的公司網路，請看[移入公司內部](handover.md)
 
 Batonlane 由一個無狀態的 server 和一個 PostgreSQL 資料庫組成。agent 和人都用 HTTP 連進來，server 不會主動連到任何人的電腦。
 

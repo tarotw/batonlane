@@ -2,8 +2,10 @@
 
 import json
 import re
+from pathlib import Path
 
 import pytest
+import yaml
 from batonlane_server import catalog, config, grill, llm, llm_check
 from batonlane_server.errors import Invalid
 from batonlane_server.workflow import Draft, dump, parse
@@ -48,11 +50,16 @@ def test_a_whole_interview_without_a_model():
     d = iv.draft
     assert d.title == "Build 回歸測試" and re.fullmatch("wf-[0-9a-f]{6}", d.name)
     assert d.inputs == ["build_編號", "客戶"]
-    assert [s.reviewer for s in d.steps] == [None, "bob", None, "alice"]
+    assert [(s.approvers, s.reviewers) for s in d.steps] == [
+        ([], []),
+        (["bob"], []),
+        ([], []),
+        ([], ["alice"]),
+    ]
     assert [s.skill for s in d.steps] == ["test-planner", "bench-runner", None, "report-writer"]
     assert [s.assignee for s in d.steps] == ["@starter", "bob", "@starter", "@starter"]
     assert d.steps[2].by == "person" and d.steps[1].gate.before and d.steps[3].gate.after
-    assert "撰寫測試計畫" in d.steps[1].instructions
+    assert [(r.to, r.when) for r in d.steps[1].rework] == [("step-1", "計畫漏了項目")]
     assert parse(dump(d)).model_dump() == d.model_dump()  # what is published is what was on the page
 
 
@@ -153,11 +160,17 @@ def test_the_prompt_holds_the_state_and_stays_small(monkeypatch):
     system, user = grill.prompt(grill.Interview(draft, many, set(), said, "zh"))
     assert "Traditional Chinese" in system["content"]
     assert "- tool-7:" in user["content"] and "- bench-runner (lab):" in user["content"]
-    assert "more are not shown" in user["content"] and len(user["content"]) < 6000
+    assert "- tool-24 (others): Something" in user["content"] and "Only by name: tool-" in user["content"]
+    assert len(user["content"]) < 12_000
     assert "- who, step 'a'" in user["content"] and "secret failure" not in user["content"]
 
 
 def test_matching_works_in_both_languages():
+    english = [{**s, "description": s["description"].split("。")[0]} for s in SKILLS]
+    english += [{"name": "bench-reserve", "description": "Book a lab bench (deprecated)", "owner": ""}]
+    english += [{"name": "bench-booking", "description": "Book a bench in the lab calendar", "owner": ""}]
+    found = [s["name"] for s in catalog.match("預約實驗室的設備", english)]
+    assert found.index("bench-booking") < found.index("bench-reserve")
     assert catalog.match("上機跑測試", SKILLS)[0]["name"] == "bench-runner"
     assert catalog.match("Write the final reports", SKILLS)[0]["name"] == "report-writer"
     assert catalog.match("lunch", SKILLS) == []
@@ -197,9 +210,11 @@ def test_every_fixed_question_after_the_first_two_suggests_an_answer():
         assert [k for k, _ in iv.suggested] == ["match", "how:phone-a-friend" if lang == "en" else "how:step-2", "who", "inputs", "gates", "reviewer", "rework", "confidential", "name"]  # fmt: skip
         plan, call = iv.draft.steps
         assert plan.skill == "test-planner" and call.by == "person" and call.gate.after
-        assert plan.title in call.instructions and iv.draft.title == "新 build 要測試"
-        assert call.reviewer == "@other" and iv.draft.inputs  # nobody checks their own work
-        assert plan.instructions and call.instructions.count("\n") == 1  # confidential, for every step
+        assert [r.to for r in call.rework] == [plan.key] and iv.draft.title == "新 build 要測試"
+        assert (
+            "@other" in (*call.approvers, *call.reviewers) and iv.draft.inputs
+        )  # nobody checks their own work
+        assert plan.instructions and call.instructions  # confidential, for every step
 
 
 def test_a_question_without_a_suggestion_goes_back_once_and_then_counts():
@@ -237,10 +252,97 @@ def test_only_the_person_settles_a_topic():
     assert after(everything, {}, settle("gates"))[1:] == (set(everything), {})
     rest = set(everything) - {"gates"}
     assert after(everything, {}, gate)[1] == rest
-    assert after(["rework"], {"gates": "Nowhere"}, gate)[1:] == ({"rework"}, {})
+    _, settled, proposed = after(["rework"], {"gates": "Nowhere"}, gate)
+    assert (
+        settled == {"rework"} and "has changed" in proposed["gates"]
+    )  # nobody has to ask again, only to look again
     assert after(everything, {}, change(op="step", title="New"))[1] == {"inputs"}
     assert after(everything, {}, gate, settle("gates", "Before run"))[1:] == (rest, {"gates": "Before run"})  # fmt: skip
 
     with pytest.raises(llm.ModelError, match="needs a summary"):
         silent = json.dumps({**GOOD, "changes": [{"op": "settle", "topic": "rework"}]})
         grill.ask_model(grill.Interview(draft, SKILLS), model(silent, silent))
+
+
+HARD = yaml.safe_load(Path(llm_check.__file__).with_name("llm_check_hard.yaml").read_text())
+
+
+def test_the_hard_scenarios_only_name_skills_that_exist():
+    names = {s["name"] for s in HARD["skills"]}
+    assert len(names) == len(HARD["skills"]) > config.LLM_MAX_SKILLS
+    for scenario in HARD["scenarios"]:
+        e = scenario["expect"]
+        refs = [
+            *e["skills"],
+            *e.get("may", []),
+            *e.get("assignee", {}),
+            *(x for b in e.get("back", []) for x in b),
+        ]
+        refs += [*e.get("approvers", {}), *e.get("reviewers", {}), *e.get("results", {}), *e.get("ends", {})]
+        assert {n for r in refs if r[0] != "~" for n in r.split("|")} <= names, scenario["name"]
+
+
+def test_the_hard_check_sees_branches_ways_back_and_who_decides():
+    expect = next(
+        s["expect"] for s in HARD["scenarios"] if "ends" in s["expect"] and "ordered" in s["expect"]
+    )
+    who = {
+        "bench-runner": "sam",
+        "log-triage": "ken",
+        "issue-router": "ken",
+        "report-writer": "joy",
+        "build-notifier": "@starter",
+    }
+    steps = {k: {"key": k, "title": k, "skill": k, "by": "agent", "assignee": v} for k, v in who.items()}
+    steps["bench-runner"]["results"] = ["全部通過", "有失敗", "失敗超過三成"]
+    steps["log-triage"] |= {
+        "needs": ["bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["有失敗"]},
+    }
+    steps["issue-router"]["needs"] = ["log-triage"]
+    steps["report-writer"] |= {
+        "needs": ["issue-router", "bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["全部通過", "有失敗"]},
+    }
+    steps["build-notifier"] |= {
+        "needs": ["bench-runner"],
+        "only_if": {"step": "bench-runner", "results": ["失敗超過三成"]},
+    }
+    failed = lambda: [n for n, ok in llm_check.judge(Draft(steps=list(steps.values())), expect) if not ok]
+    assert failed() == []
+    del steps["report-writer"]["only_if"]  # then a broken build gets a report too
+    assert len(failed()) == 1 and "三成" in failed()[0]
+
+    steps["bench-runner"] |= {"approvers": ["leo"], "reviewers": ["nina", "mia"]}
+    steps["issue-router"]["rework"] = [{"to": "bench-runner", "when": "flaky"}]
+    e = {
+        "skills": [],
+        "may": list(who),
+        "ordered": False,
+        "approvers": {"bench-runner": ["leo"]},
+        "reviewers": {"bench-runner": ["mia", "nina"]},
+        "back": [["issue-router", "bench-runner"], ["issue-router", "log-triage"]],
+        "parallel": [["log-triage", "build-notifier"], ["bench-runner", "log-triage"]],
+    }
+    assert [ok for _, ok in llm_check.judge(Draft(steps=list(steps.values())), e)] == [
+        True,
+        True,
+        False,
+        True,
+        False,
+        True,
+        False,
+    ]
+
+
+def test_a_step_that_depends_on_a_result_waits_for_it():
+    draft = Draft(steps=[{"key": "run", "title": "Run"}, {"key": "say", "title": "Say", "needs": ["run"]}])
+    only_if = {"step": "run", "results": ["bad"]}
+    changes = [
+        grill.Change(op="step", key="run", results=["good", "bad"]),
+        grill.Change(op="step", key="stop", title="Stop", needs=[], only_if=only_if),
+        grill.Change(op="step", key="mail", title="Mail", needs=["say"], only_if=only_if),
+        grill.Change(op="step", key="mail", needs=["say"]),
+    ]
+    new = {s.key: s for s in grill.apply(draft, changes, SKILLS).steps}
+    assert new["stop"].needs == ["run"] and new["mail"].needs == ["say", "run"]

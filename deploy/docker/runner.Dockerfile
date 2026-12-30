@@ -1,4 +1,4 @@
-# One image per agent: --build-arg AGENT_PACKAGE=@openai/codex or opencode-ai or @anthropic-ai/claude-code
+# One image per agent: --build-arg AGENT_PACKAGE=@openai/codex or opencode-ai@1.19.6 or @anthropic-ai/claude-code
 FROM node:22-slim
 ARG AGENT_PACKAGE
 RUN apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates \

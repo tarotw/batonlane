@@ -1,6 +1,6 @@
 # 驗證紀錄
 
-[English](../en/acceptance.md) · 最後更新 2026-12-25。P0 到 P4 是 2026-12-23 用 0.1 版在 Linux arm64 上檢查的。
+[English](../en/acceptance.md) · 最後更新 2026-12-30。P0 到 P4 是 2026-12-23 用 0.1 版在 Linux arm64 上檢查的。
 
 | 階段 | 檢查 | 結果 |
 |---|---|---|
@@ -13,10 +13,12 @@
 | **P5** | LDAP 登入、會到期的 token | 用真的 OpenLDAP，以及由 Samba 提供的 Active Directory 網域測試通過，包含 TLS。**還沒試過微軟自己的伺服器** |
 | **P5** | 保存期限 | 還沒開始 |
 | **P6** | 在網頁建立工作流、開始、交棒 | 自動化瀏覽器測試通過，包含固定問題和假模型兩種方式 |
-| **P6** | 用真的模型訪談 | **還沒試過。** 請在內網執行 [`llm_check`](builder.md#語言模型) |
+| **P6** | 用真的模型訪談 | [由 Claude 分別扮演](builder.md#語言模型)模型和員工，在真正的頁面上建出 11 條工作流。**還沒用公司的模型或真人試過。** 請在內網執行 `llm_check --hard` |
 | **P6** | 必交成果、審核人、提醒、選項、skill 版本、改善建議 | 自動測試通過，**還沒用真的 agent 和真的聊天 webhook 試過** |
 | **P6** | 含 LDAP 的 Compose，以及 server 映像 | 已建置並啟動，由程式輸入指令、點擊按鈕，把[第一次使用](quickstart.md)和四個[範例](../../examples/README.zh-TW.md)從頭跑到尾。**base image 並不完全相同：** 當時連不到 Debian 的套件伺服器，所以 server 改用 `python:3.12` 並略過 `apt-get` 那一行，試用帳號目錄改用 Ubuntu 24.04 |
-| **P6** | 0.3 版的 runner 映像 | **還沒建置過。** runner 程式本身在容器外搭配一支 script 完成了一張 ticket |
+| **P6** | 0.3 版的 runner 映像 | 已建置，搭配 OpenCode 1.19.6 在容器裡連續完成五張 ticket。模型的回答是事先寫好的，base image 用 `node:22`。過程中發現並修正：OpenCode 1.x 會把檔案寫到 `$PWD`，不是 ticket 的資料夾 |
+| **P6** | 0.3 版的 skill 搭配 OpenCode，走 `/v1/responses` | [接力檢查](handover.md#b-從-opencode-透過-skill-接力系統的原意)含核准、退回、分路和審核，1.19.6 和 2.7.0 各一次，都是 13 / 13。模型由 Claude（Sonnet）扮演。**還沒用真的 GPT-6.2 Sol 試過** |
+| **P6** | [移入公司內部](handover.md)的安裝步驟 | git bundle、映像打包和載入、啟動、登入，照文件走過一次。base image 用替代的，沒有真的在封閉網路裡做 |
 
 ## P1：接力
 

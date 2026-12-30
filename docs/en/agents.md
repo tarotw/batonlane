@@ -114,14 +114,18 @@ For shared tickets, cases (T-12, C-3) or "what should I work on", use the batonl
 ### OpenCode
 
 Nothing to set. Its default permissions run the script without asking. If you have set `permission.bash` to `ask`, it
-will ask each time.
+will ask each time. A whole relay was run with 1.19.6 and with 2.7.0.
+
+For a model behind your company's gateway, OpenCode 1.x needs the provider package `@ai-sdk/openai` when the model takes
+tools only through `/v1/responses`, as GPT-6.2 Sol does. A complete `opencode.json` is in the
+[handover guide](../zh-TW/handover.md#4-接上-opencode) (Chinese).
 
 ## 4. Check it
 
 ```sh
 python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py whoami          # alice (scopes: work), holding: nothing
 codex sandbox -- python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py whoami   # the same, inside Codex's sandbox
-opencode debug skill                                                  # lists batonlane-tickets
+opencode debug skill                                                  # lists batonlane-tickets (OpenCode 1.x only)
 ```
 
 In Claude Code, type `/` and look for `batonlane-tickets`. Then ask any of the three: **"What should I work on next?"**
@@ -224,7 +228,7 @@ Build one image per agent, from the repository:
 ```sh
 docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=@anthropic-ai/claude-code -t batonlane-runner-claude:0.3.0 .
 docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=@openai/codex             -t batonlane-runner-codex:0.3.0 .
-docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=opencode-ai               -t batonlane-runner-opencode:0.3.0 .
+docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=opencode-ai@1.19.6        -t batonlane-runner-opencode:0.3.0 .
 ```
 
 Start one. Put `BATONLANE_TOKEN` and the key for the model in `runner.env`, with permissions 600:
@@ -251,8 +255,10 @@ docker run -d --name batonlane-runner --cap-drop ALL --security-opt no-new-privi
 
 Give every runner its own `work` token, limited to its projects: the agent it starts can read that token.
 
-**Status:** the container and the `command` mode have been run. The `claude`, `codex` and `opencode` modes have **not
-been tried with a real model yet**.
+To give OpenCode your own model settings, mount them: `-v $PWD/opencode.json:/opencode.json:ro -e OPENCODE_CONFIG=/opencode.json`.
+
+**Status:** the container has been run with `command` and with `opencode` (1.19.6, with answers written beforehand in place
+of a model). The `claude` and `codex` modes have not been run, and none of the three **with a real model yet**.
 
 ## 7. Other agents and existing services
 

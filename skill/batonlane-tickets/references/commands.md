@@ -15,6 +15,7 @@ Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it
 | `attach FILE [--name N]`, `attach --uri URL --name N` | Attach a file up to 5 MiB, or a link |
 | `fetch A-7 [-o path]` | Download a file into the current folder, under its own name. An existing file is kept |
 | `done -f handoff.json`, `done --summary "text"` | Finish. May say once what the next step would miss; the second time it finishes |
+| `done ... --result "passed"` | For a step that lists results: how it turned out. It decides what comes next |
 | `ask "question" [--option "A" --option "B"]` | Park until a person answers. Options become buttons, up to 6 |
 | `consult "question" [-t T-12]` | Ask Batonlane's agent. Without `-t`: about the ticket you hold, if it is one. It needs a language model on the server |
 | `consult --more Q-3` | The answer, if it took longer than 90 seconds |
