@@ -285,8 +285,14 @@ def test_an_installed_server_can_be_updated():
             )
             draft = '{"name": "w", "inputs": ["build"], "steps": [{"key": "a", "title": "A"}]}'
             c.execute("INSERT INTO designs(owner, lang, mode, draft) VALUES ('ann','zh','llm',%s)", (draft,))
+            c.execute(
+                """INSERT INTO workflows(name, version, state, source, created_by) VALUES
+                   ('w',1,'retired','x','ann'), ('w',2,'active','x','bob')"""
+            )
             c.execute(now)
             c.execute(now)
+            sql = f"SELECT {service.OWNER} FROM workflows w WHERE state='active'"
+            assert c.execute(sql).fetchall() == [("ann",)]
             assert c.execute("SELECT asks, answers FROM tickets").fetchone() == ([], {})
             assert c.execute("SELECT name, input, replaced FROM artifacts").fetchone() == ("f", None, False)
             kept = c.execute("SELECT draft FROM designs").fetchone()[0]
@@ -300,7 +306,7 @@ def test_an_installed_server_can_be_updated():
 
 
 def test_an_agent_gives_files_with_the_client(flow, user, batonlane):  # noqa: F811
-    u = user()
+    u = user(projects=["files-client"])  # `next` must not find what other tests left behind
     me = batonlane(u)
     assert "spec (file)" in me("workflows")
     said = me("start", flow, "build=B7", code=1)
@@ -308,7 +314,9 @@ def test_an_agent_gives_files_with_the_client(flow, user, batonlane):  # noqa: F
     assert "there is no file" in me("start", flow, "build=B7", "spec=@nothing.txt", code=1)
     (me.home / "a b.txt").write_text("one")
     (me.home / "c.txt").write_text("two")
-    out = me("start", flow, "build=B7", "spec=@a b.txt", "spec=c.txt", "lab=Taipei")
+    out = me(
+        "start", flow, "build=B7", "spec=@a b.txt", "spec=c.txt", "lab=Taipei", "--project", "files-client"
+    )
     assert (
         "You now hold" in out
         and "a b.txt" in out
@@ -521,3 +529,27 @@ def test_the_page_from_the_field_to_the_file(lab, page_as, tool_model, monkeypat
     hand.get_by_role("button", name="完成這一步").click()
     expect(page.locator("main")).to_contain_text("試跑完成")
     expect(page.locator("main")).to_contain_text("m.log")
+
+
+def test_an_empty_choice_or_link_is_not_an_answer():
+    choice = Ask(name="c", type="choice", many=True, options=["x", "y"])
+    for ask, value in ((Ask(name="f", type="file"), [""]), (choice, " , "), (choice, [])):
+        with pytest.raises(Invalid, match="missing workflow input"):
+            asks.check_all([ask], {ask.name: value})
+        assert asks.check_all([ask.model_copy(update={"required": False})], {ask.name: value}) == {}
+    with pytest.raises(Invalid, match="has to be a number"):
+        asks.check(Ask(name="n", type="number"), 10**400)
+
+
+def test_a_replaced_file_is_not_a_promised_result(case):
+    w, c, ids = case(
+        [{"key": "a", "title": "A", "outputs": ["*.log"], "asks": [{"name": "f", "type": "file"}]}]
+    )
+    got = w("POST", "/claim", {"case": c["id"]})
+    at = f"/tickets/{ids['a']}/"
+    for link in ("https://x/run.log", "https://x/run.txt"):
+        w("POST", at + "fill", {"lease": got["lease"], "values": {"f": link}})
+    done = {"lease": got["lease"], "handoff": {"summary": "ok"}}
+    w("POST", at + "done", done, 422)
+    w("POST", at + "fill", {"lease": got["lease"], "values": {"f": "https://x/run.log"}})
+    w("POST", at + "done", done)

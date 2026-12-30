@@ -126,7 +126,7 @@ def check(ask: Ask, value):
         try:
             if isinstance(value, bool) or not math.isfinite(float(value)):
                 raise ValueError
-        except ValueError:
+        except (ValueError, OverflowError):
             raise Invalid(f"'{ask.name}' has to be a number, not '{str(value)[:80]}'") from None
         return value.strip() if isinstance(value, str) else value
     if ask.type == "date":
@@ -148,7 +148,10 @@ def check_all(asks: list[Ask], given: dict, had: dict | None = None, *, old_way:
         a = known.get(name)
         if a and blank(value) and not (old_way and a.type == "text" and value is not None):
             continue
-        values[name] = check(a, value) if a else value
+        kept = check(a, value) if a else value
+        if a and a.type in ("choice", "file") and blank(kept):  # only separators, or an empty link
+            continue
+        values[name] = kept
     if missing := [a.name for a in asks if a.required and a.name not in values and blank(had.get(a.name))]:
         raise Invalid(f"missing workflow input(s): {', '.join(missing)}")
     return values

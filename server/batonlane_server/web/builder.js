@@ -4,6 +4,12 @@
 
 const BUILDER_ZH = {
   "Skills": "Skill 目錄", "New workflow": "建立工作流", "Not finished yet": "還沒完成的",
+  "Archive": "封存", "Restore": "還原", "Delete for good": "永久刪除", "Archived ({n})": "已封存（{n}）", "archived by {who}": "由 {who} 封存",
+  "Archive “{title}”? Nobody can start or change it until you restore it. Runs that are going on are finished as usual.": "要封存「{title}」嗎？還原之前，沒有人能執行或修改它。進行中的執行會照常做完。",
+  "“{title}” is archived. You find it at the end of this page.": "「{title}」已封存，在這一頁最下面可以找到。", "“{title}” is back, and can be started again.": "「{title}」已還原，可以再執行了。", "“{title}” is deleted.": "「{title}」已刪除。",
+  "Delete “{title}” with all its versions, for good? This cannot be undone. The records of its runs stay.": "要永久刪除「{title}」和它的所有版本嗎？刪除後無法復原。執行紀錄會保留。",
+  "Delete your versions of “{title}” that were never open to others ({n})? This cannot be undone.": "要刪除「{title}」還沒開放的版本嗎（共 {n} 版，都是你寫的）？刪除後無法復原。",
+  "Archived by {who}. Nobody can start or change it. Runs that were going on are finished as usual.": "已由 {who} 封存。沒有人能執行或修改它，原本進行中的執行會照常做完。", "This workflow does not exist. It may have been deleted.": "沒有這條工作流，可能已經刪除了。",
   "Untitled": "未命名", "Name it, for example: Nightly regression": "取個名稱，例如：每晚回歸測試", "What is it for?": "用途是什麼？", "{n} steps": "{n} 個步驟", "Open": "打開", "Start": "開始", "Change": "修改", "Delete": "刪除", "Workflow builder": "建立工作流", "Draft": "草稿", "Interview": "訪談", "No steps yet": "還沒有步驟", "No workflows yet": "還沒有工作流",
   "Answer the questions, and the workflow takes shape. You can also change every step by hand.": "回答訪談的問題，工作流會跟著成形，每個步驟也可以直接修改。", "Who does what with which skill, and when it is handed on.": "每條工作流記錄誰用哪個 skill 做哪一步，以及何時交棒。",
   "All skills": "全部 skill", "Uses skills": "使用的 skill", "Owners": "負責人", "Owner": "擁有者", "Version": "版本", "Handed on": "交付內容", "Handoff": "交付內容", "Approval": "核准點", "What if": "退回與分路",
@@ -531,9 +537,27 @@ function openness(w, asked) {
   if (x && !x.closed_at) return h("span", { class: "state review" }, t("Waiting for {who}", { who: reviewing(x.reviewer) }));
   return h("span", { class: "state" + (x && x.approved === false ? " failed" : "") }, t(x && x.approved === false ? "Sent back" : "Only you can see it"));
 }
+/* Putting workflows away. Whoever owns one may do it, and administrators. */
+const mayPutAway = (owner) => me.scopes.includes("admin") || (owner === me.name && (me.human || mayDecide()));
+const flowPath = (name) => "/workflows/" + encodeURIComponent(name);
+function putAway(label, title, method, path, question, done, cls = "", count) {
+  return h("button", { type: "button", class: cls, "aria-label": t(label) + " " + title, onclick: () => (!question || confirm(t(question, { title, n: count }))) && guard(async () => {
+    await api(method, path);
+    flash = t(done, { title });
+    if (location.hash === "#/workflows") await show(true); else location.hash = "#/workflows";
+  }) }, t(label));
+}
+const archiveButton = (name, title, cls) => putAway("Archive", title, "POST", flowPath(name) + "/archive", "Archive “{title}”? Nobody can start or change it until you restore it. Runs that are going on are finished as usual.", "“{title}” is archived. You find it at the end of this page.", cls);
+const restoreButton = (name, title, cls) => putAway("Restore", title, "POST", flowPath(name) + "/restore", "", "“{title}” is back, and can be started again.", cls);
+const deleteButton = (name, title, cls) => putAway("Delete for good", title, "DELETE", flowPath(name), "Delete “{title}” with all its versions, for good? This cannot be undone. The records of its runs stay.", "“{title}” is deleted.", cls);
+const neverOpen = (versions) => versions.filter((w) => w.state === "draft" && w.created_by === me.name).length;
+const discardButton = (name, title, count, cls) => putAway("Delete", title, "DELETE", flowPath(name) + "/drafts", "Delete your versions of “{title}” that were never open to others ({n})? This cannot be undone.", "“{title}” is deleted.", cls, count);
+const lastOpen = (versions) => versions.find((w) => w.version === w.archived_version);
+
 function workflows({ list, drafts, ideas, asked }) {
   const names = [...new Set(list.map((w) => w.name))], told = (name) => ideas.filter((x) => x.workflow === name).length;
-  const shown = names.map((name) => { const all = list.filter((w) => w.name === name); return { name, active: all.find((w) => w.state === "active"), own: ownNewest(all), owner: all[0].owner }; }).filter((x) => x.active || x.own);
+  const groups = names.map((name) => { const all = list.filter((w) => w.name === name); return { name, all, active: all.find((w) => w.state === "active"), own: ownNewest(all), owner: all[0].owner, archived: lastOpen(all) }; });
+  const away = groups.filter((x) => x.archived), shown = groups.filter((x) => !x.archived && (x.active || x.own));
   return [
     title(t("Workflows"), t("Who does what with which skill, and when it is handed on."), h("button", { class: "go", onclick: () => design(null) }, icon("plus", true), t("New workflow"))),
     !shown.length && !drafts.length && empty("flow", t("No workflows yet"), t("Describe how you work. Batonlane asks about what is missing, finds the skills, and you get a workflow that your colleagues can go on with.")),
@@ -543,14 +567,18 @@ function workflows({ list, drafts, ideas, asked }) {
         h("button", { class: "link quiet small push", "aria-label": t("Delete") + " " + title, onclick: () => confirm(t("Delete this draft and its conversation?")) && guard(async () => { await api("DELETE", "/designs/" + d.id); show(true); }) }, t("Delete")));
     }))],
     shown.length > 0 && drafts.length > 0 && h("h2", {}, t("Workflows")),
-    shown.map(({ name, active, own, owner }) => {
+    shown.map(({ name, all, active, own, owner }) => {
       const w = active || own, href = "#/workflows/" + encodeURIComponent(name);
       return h("section", { class: "panel", "data-workflow": name },
         h("div", { class: "row" }, h("h3", {}, h("a", { href }, called(w))), h("span", { class: "small soft" }, owner), openness(w, asked), active && own && h("a", { class: "small", href }, t("Your version {n} is not open yet", { n: own.version })),
-          told(name) > 0 && h("a", { class: "small", href }, t("{n} suggestions", { n: told(name) })), h("a", { class: "button small-button push" + (active ? " go" : ""), href }, t(active ? "Run" : "Open"))),
+          told(name) > 0 && h("a", { class: "small", href }, t("{n} suggestions", { n: told(name) })),
+          h("span", { class: "push row" }, active ? mayPutAway(owner) && archiveButton(name, called(w), "link quiet small") : discardButton(name, called(w), neverOpen(all), "link quiet small"), h("a", { class: "button small-button" + (active ? " go" : ""), href }, t(active ? "Run" : "Open")))),
         w.about.description && h("p", { class: "text soft" }, w.about.description),
         h("div", { class: "chain" }, w.about.steps.map((s, i) => [i > 0 && icon("next", true), h("span", {}, s.title)])));
     }),
+    away.length > 0 && h("details", { class: "panel", id: "archived", "data-k": "archived" }, h("summary", {}, t("Archived ({n})", { n: away.length })), away.map(({ name, owner, archived: w }) =>
+      h("div", { class: "step row", "data-archived": name }, h("a", { href: "#/workflows/" + encodeURIComponent(name) }, called(w)), h("span", { class: "small soft" }, owner + " · " + t("archived by {who}", { who: w.archived_by }) + " · " + when(w.archived_at)),
+        mayPutAway(owner) && h("span", { class: "push row" }, restoreButton(name, called(w), "small-button"), deleteButton(name, called(w), "link quiet small"))))),
   ];
 }
 /* The steps of a finished workflow: the graph with one step next to it, or all of them below each other. */
@@ -579,14 +607,16 @@ function mayOpen(w) {
   return mayDecide() && w.created_by !== me.name && w.owner === w.created_by && !w.activated_by;
 }
 function workflowPage({ list, ideas, asked }, name) {
-  const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active"), own = ownNewest(versions);
-  if (!versions.length) return h("p", { class: "message bad" }, t("Not found. It may be in a project you cannot see."));
-  const owner = versions[0].owner, w = active || own;
+  const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active"), away = lastOpen(versions), own = away ? null : ownNewest(versions);
+  if (!versions.length) return h("p", { class: "message bad" }, t("This workflow does not exist. It may have been deleted."));
+  const owner = versions[0].owner, w = active || own || away;
   return [
-    title(w ? called(w) : name, w && [w.about.description, h("br"), h("span", { class: "small" }, [t("Owner") + " " + owner, active && t("Version {n}", { n: active.version })].filter(Boolean).join(" · "))], active && !own && h("button", { onclick: () => design(name) }, t(owner === me.name ? "Change" : "Suggest a change")), ["workflows", "Workflows", w ? called(w) : name]),
-    own && ownVersion(own, reviewOf(asked, own), owner),
-    w && stepsOf("wf-" + name, (own || active).about, own && active ? changesOf(active.about, own.about).steps : null, active && starter(active)),
-    heard(ideas.filter((x) => x.workflow === name), mayDecide() || owner === me.name),
+    title(w ? called(w) : name, w && [w.about.description, h("br"), h("span", { class: "small" }, [t("Owner") + " " + owner, active && t("Version {n}", { n: active.version })].filter(Boolean).join(" · "))], active && [!own && h("button", { onclick: () => design(name) }, t(owner === me.name ? "Change" : "Suggest a change")), mayPutAway(owner) && archiveButton(name, called(w))], ["workflows", "Workflows", w ? called(w) : name]),
+    away && h("div", { class: "panel", id: "away" }, h("p", {}, t("Archived by {who}. Nobody can start or change it. Runs that were going on are finished as usual.", { who: away.archived_by })),
+      mayPutAway(owner) && h("div", { class: "actions" }, restoreButton(name, called(away), "go"), deleteButton(name, called(away), "stop"))),
+    own && ownVersion(own, reviewOf(asked, own), owner, discardButton(name, called(own), neverOpen(versions), "small-button")),
+    w && stepsOf("wf-" + name, (own || w).about, own && active ? changesOf(active.about, own.about).steps : null, active && starter(active)),
+    heard(ideas.filter((x) => x.workflow === name), !away && (mayDecide() || owner === me.name)),
     h("details", { class: "panel", "data-k": "versions", open: !w }, h("summary", {}, t("Versions")), versions.map((w) => {
       const id = w.name + "@" + w.version, area = h("div", { class: "step" }), x = reviewOf(asked, w);
       area.append(
@@ -595,7 +625,7 @@ function workflowPage({ list, ideas, asked }, name) {
           active.source === w.source ? h("p", { class: "soft" }, t("Same as the active version.")) : diff(active.source, w.source))] : []),
         h("details", { "data-k": "s" + id }, h("summary", { class: "small" }, t("Show the file")), h("pre", {}, w.source.split("\n").map((l) => h("div", {}, l)))),
         h("div", { class: "problem", role: "alert" }));
-      if (w !== active && mayOpen(w)) area.append(h("div", { class: "actions" }, h("button", { onclick: () =>
+      if (w !== active && !away && mayOpen(w)) area.append(h("div", { class: "actions" }, h("button", { onclick: () =>
         confirm(t("Use {id} from now on? What already runs keeps its version.", { id })) &&
         act(area, "/workflows/" + encodeURIComponent(w.name) + "/" + w.version + "/activate", null, t("{id} is now active.", { id })) }, t("Activate"))));
       return area;
@@ -617,7 +647,7 @@ function starter(w, trial) {
       const words = form.words();
       if (box.querySelector(".chosen li")) go.textContent = t("Uploading…");
       const values = await form.read();
-      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [called(w), ...words].join(" ").replace(/\s+/g, " ").slice(0, 200), trial: trial ? w.version : null })).json();
+      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description.slice(0, 4000), title: name.value.trim() || [called(w), ...words].join(" ").replace(/\s+/g, " ").slice(0, 200), trial: trial ? w.version : null })).json();
       box.querySelectorAll("[data-keep], input[type=file]").forEach((x) => (x.value = ""));
       const mine = me.human && c.tickets.find((x) => x.state === "ready" && forMe(x));
       if (mine && mine.by !== "person") {

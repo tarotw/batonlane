@@ -1,3 +1,4 @@
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -214,3 +215,19 @@ def test_throughput(case):
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(lambda _: service.claim(me, capabilities=[], ttl=60), range(200)))
     print("claims/s", 200 / (time.time() - t))
+
+
+def test_what_cannot_be_stored_is_refused_in_words(case, admin, api):
+    """Logs from devices contain NULs. The sender has to hear why, and not get an error of the server."""
+    w, c, ids = case([step("a")])
+    got = w("POST", "/claim", {"case": c["id"]})
+    for text in ("a\x00b", "half a character: \ud83d"):
+        body = json.dumps({"lease": got["lease"], "text": text})
+        r = api.post(f"/v1/tickets/{ids['a']}/note", content=body, headers=w.headers)
+        assert r.status_code == 422 and "detail" in r.json(), r.text
+    assert api.get("/v1/tickets/%00", headers=w.headers).status_code == 422
+    admin("POST", "/workflows/x/99999999999999999999/activate", status=404)
+    for source in ("name: 2026-13-45", "[" * 5000):
+        r = api.post("/v1/workflows", content=source, headers=w.headers)
+        assert r.status_code == 422, r.text
+    w("POST", f"/tickets/{ids['a']}/note", {"lease": got["lease"], "text": "still held"})

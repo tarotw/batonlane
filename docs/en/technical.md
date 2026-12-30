@@ -210,6 +210,10 @@ steps:
 - **A change to someone else's workflow is decided by the owner,** who is whoever saved its first version.
 - The owner may go back to a version that was open before. An `admin` token may open any version. A token with only `work` may open none.
 - A review is tied to the version that was open when it was asked for. If that has changed, the decision is refused, and the author asks again.
+- The owner can [archive, restore and delete](builder.md#archiving-and-deleting) a workflow, but only in person (signed in on the web page,
+  or with `approve`): an agent's token with only `work` cannot. Archiving turns the open version into `retired` and notes it in
+  `workflow_shelf`, so everything that looks for `active`, old copies of the skill included, no longer lists it. The numbers of
+  deleted versions are not used again. The name is free for anyone.
 
 ## HTTP API
 
@@ -251,6 +255,9 @@ The server also publishes an interactive description at `/docs`.
 | `GET /reviews` | any | Versions that wait for a review, with the version from before, and what was decided about yours |
 | `POST`, `DELETE /workflows/{name}/{version}/review` | work, author | `reviewer`, `note`: ask for a review; take it back |
 | `POST /workflows/{name}/{version}/decision` | approve, not the author | `approve`, `comment`. Needs a comment to send it back. 409 if another version was opened meanwhile |
+| `POST /workflows/{name}/archive`, `/restore` | its owner in person, or admin | Archives it; brings back the version that was open. While it is archived, starting, trying, changing and reviewing it answer 409 |
+| `DELETE /workflows/{name}` | its owner in person, or admin | Deletes every version for good. 409 unless it is archived |
+| `DELETE /workflows/{name}/drafts` | the author in person | Deletes one's own versions that were never open |
 | `GET /schedules`, `PUT /schedules/{name}` | any, approve | `cron`, `timezone`, `workflow`, `project`, `title`, `inputs`, `enabled` |
 | `GET /resources`, `PUT /resources/{name}?capacity=` | any, admin | |
 | `POST /tokens`, `DELETE /tokens/{principal}` | admin | `principal`, `scopes`, `projects`, `label` |
@@ -307,6 +314,7 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | `events` | The audit trail |
 | `workflows`, `schedules`, `resources` | Templates by version, cron entries, equipment |
 | `workflow_reviews` | Who asked whom to pass which version, and the answer |
+| `workflow_shelf` | Archived workflows, the highest version number that was used, and the owner once the first version is deleted |
 | `tokens` | SHA-256 hashes, scopes, projects |
 | `skills`, `catalog_status` | The skill catalog |
 | `suggestions` | What people who ran a workflow would change about it |

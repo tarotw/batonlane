@@ -403,9 +403,10 @@ def _command(actor: Actor, ticket: dict | None, p: Proposal) -> list[str]:
         t = service.get_ticket(actor, target)
     except NotFound as e:
         raise Invalid(str(e)) from None
-    if p.action == "take" and (t["state"] != "ready" or t["assignee"] not in (None, actor.name)):
+    named = [t["assignee"]] if t["assignee"] else t["candidates"]
+    if p.action == "take" and (t["state"] != "ready" or named and actor.name not in named):
         raise Invalid(
-            f"{target} cannot be taken: it is '{t['state']}', assigned to {t['assignee'] or 'nobody'}"
+            f"{target} cannot be taken: it is '{t['state']}', assigned to {' or '.join(named) or 'nobody'}"
         )
     return [p.action, target]
 
