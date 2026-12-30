@@ -47,7 +47,7 @@ that waits for a decision says for whose, and work that is sent back goes back a
 from the start. Whoever has turned off animations in their system sees the same states without movement.
 
 A workflow has a `title`, which people read and which can be in any language, a short `name` for commands, and `inputs`: what has to be
-filled in at every start. For every step it records:
+given at every start. For every step it records:
 
 | Field in the file | Meaning |
 |---|---|
@@ -56,12 +56,46 @@ filled in at every start. For every step it records:
 | `gap` | The skill that is missing. All gaps are listed on the *Skills* page |
 | `assignee` | An account, `"bob, eva"` (whichever of them is free), `@starter` (whoever starts the workflow) or `@anyone` |
 | `deliver` | What the next person must find |
+| `asks` | What whoever does the step has to give, see [files and fields](#files-and-fields) |
 | `outputs` | Files or links that must be attached. The step cannot be finished without them |
 | `approvers` | Who has to agree before the step starts |
 | `reviewers` | Who has to accept the result before anyone goes on. In both lists each one decides, in that order. `"nina, mia"` in one line means that either is enough, `@other` is anyone but the person who did it |
 | `rework` | Ways back that are known beforehand: to which earlier step, and when. Whoever does or reviews the step can take them |
 | `results` | How the step can turn out, when that decides what comes next. Whoever does it picks one |
 | `only_if` | The step is only done after these results of an earlier step. Otherwise it is left out |
+
+### Files and fields
+
+A workflow can ask people for something at two moments: **at the start** (`inputs`, which every step can use), or **at a step** (`asks`, for
+what only exists by then, such as a log). The interview asks about both. To change them by hand, click **Start** in the graph, or a step.
+
+| Kind | For | Can also be set |
+|---|---|---|
+| `file` | A specification, a log, an Excel list. Dropped or chosen, or given as a link or a path on a share | Formats in `accept`, several files with `many` |
+| `text`, `lines` | A line, or a longer text | |
+| `number`, `date` | | |
+| `choice` | Answers that are always one of the same few | `options`, and `many` to pick several |
+
+Every field can be optional and have a hint. Without a required one, the workflow does not start, or the step cannot be finished.
+
+```yaml
+inputs:
+  - build                                    # a plain name is a line of text, as before
+  - { name: spec, label: Specification, type: file, accept: [.pdf, .docx], help: The released version }
+steps:
+  - key: measure
+    title: Measure {{build}}
+    asks:
+      - { name: log, label: Log of the instrument, type: file }
+```
+
+- `{{spec}}` in the instructions becomes the name and id of the file, so the agent can open it. Later steps can use `{{log}}` too.
+- On the web page the agent reads text, PDF, `.xlsx`, `.docx` and `.pptx`, but no pictures, scans, `.doc` or `.xls`. On your own machine it
+  depends on your agent.
+- A file can have 25 MB, or what `BATONLANE_MAX_FILE_MB` says. Files are kept in the database, so leave very large ones on a share and give the link.
+- An unattended runner does not take a step with a required field, because nobody is there to give it.
+
+A whole example: [spec-check](../../examples/workflows/spec-check.yaml).
 
 **Workflows get better by being used.** Whoever runs one can tell their agent what got in the way. It appears on the
 workflow's page, and *Change* starts the conversation with it. Press *Handled* when it is dealt with.
@@ -226,7 +260,7 @@ or how real colleagues answer. For that, run `--hard`, and then sit next to thre
 ## Teaching the interviewer
 
 How to ask is written down in guides: folders with a `SKILL.md`, like any other skill. The model sees their names and
-descriptions, and opens one when it needs it. Built in are `vague-steps`, `hand-over`, `gates-and-rework` and
+descriptions, and opens one when it needs it. Built in are `files-and-fields`, `vague-steps`, `hand-over`, `gates-and-rework` and
 `change-a-workflow`, in [`guides/`](../../server/batonlane_server/guides/interview).
 
 Add your own without changing the code. Compose mounts `./guides`, or the folder in `BATONLANE_GUIDES_PATH`. Elsewhere,

@@ -8,6 +8,7 @@
 | [bug-fix](workflows/bug-fix.yaml) | 附上原因，退回前面的步驟 | reproduce → fix → check |
 | [release](workflows/release.yaml) | 同時進行的步驟、有按鈕的提問、核准、由人動手的步驟 | notes + tests + docs → publish |
 | [disk-report](workflows/disk-report.yaml) | 用一支程式當無人值守的 worker，不需要 AI | measure → judge |
+| [spec-check](workflows/spec-check.yaml) | 開始時上傳檔案、選地點，做到某一步再交 log 和數字 | limits → measure → judge |
 | [regression](workflows/regression.yaml) | 較長的測試流程，需要有特定能力的 worker | plan → cases → run → report |
 | [build-check](workflows/build-check.yaml) | 每一步都能[在網頁上執行](../docs/zh-TW/web-steps.md)，搭配三個虛構的系統。需要語言模型 | run → triage → report |
 
@@ -80,5 +81,5 @@ BATONLANE_URL=http://localhost:8080 BATONLANE_TOKEN=$TOKEN BATONLANE_AGENT=comma
 
 ## 測過什麼
 
-除了 `regression`，這裡的工作流都在 Docker 試用環境裡從頭到尾跑過，由程式輸入指令並點擊按鈕。
+除了 `regression` 和 `spec-check`，這裡的工作流都在 Docker 試用環境裡從頭到尾跑過，由程式輸入指令並點擊按鈕。
 跟 agent 說的那些句子，還沒有用真正的 agent 試過。

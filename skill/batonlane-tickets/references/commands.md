@@ -5,14 +5,15 @@ Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it
 
 | Command | What it does |
 |---|---|
-| `start WORKFLOW [name=value ...] [--title T] [--project P]` | Start a workflow and take its first step |
+| `start WORKFLOW [name=value ...] [--title T] [--project P]` | Start a workflow and take its first step. A file: `name=@path`, or a link |
 | `next [--case C-3] [--can a,b] [--hold 4h] [--wait 25]` | Take the next ticket you can do |
 | `take T-12 [--takeover]` | Take one ticket. `--takeover` moves your own running ticket here from another machine |
 | `show [T-12 or C-3] [--full]` | Ticket and case. Without an id: the ticket you hold |
 | `list [--mine] [--state ready,failed] [--cases]` | Tickets or cases |
 | `note "text"` | Save a finding |
 | `renew` | Keep the ticket longer |
-| `attach FILE [--name N]`, `attach --uri URL --name N` | Attach a file up to 5 MiB, or a link |
+| `attach FILE [--name N]`, `attach --uri URL --name N` | Attach a file (up to 25 MiB, unless the server says otherwise), or a link |
+| `fill name=value [name=@path ...]` | Enter what the user gave for the fields of this step. Again with the same name for several files, or to correct it |
 | `fetch A-7 [-o path]` | Download a file into the current folder, under its own name. An existing file is kept |
 | `done -f handoff.json`, `done --summary "text"` | Finish. May say once what the next step would miss; the second time it finishes |
 | `done ... --result "passed"` | For a step that lists results: how it turned out. It decides what comes next |

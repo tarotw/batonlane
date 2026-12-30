@@ -15,7 +15,7 @@ const BUILDER_ZH = {
   "Try again": "重試", "Go on without the model": "改用固定問題繼續", "Use the model again": "改回語言模型",
   "No language model is connected, so Batonlane asks its fixed questions. You can change everything on the page.": "目前沒有接上語言模型，Batonlane 會依固定的問題來問。頁面上的內容都可以直接修改。",
   "Waiting for a free place, {n} before you…": "排隊中，前面還有 {n} 個…",
-  "What it is for": "用途", "Asked for each time: {list}": "每次開始時要填：{list}",
+  "What it is for": "用途", "Asked for each time: {list}": "每次開始時要提供：{list}",
   "Publish": "發布", "Finish building": "完成", "Everything is decided.": "都決定好了。", "1 thing is still open": "還有 1 件事沒決定", "1 thing is still open. Decide it first.": "還有 1 件事沒決定，決定後才能完成。", "{n} things are still open": "還有 {n} 件事沒決定",
   "{n} things are still open. Decide them first.": "還有 {n} 件事沒決定，決定後才能完成。", "If a reviewer says no, whoever did the step does it again.": "審核不通過時，由做這一步的人重做。", "Suggested": "建議", "Did I understand this correctly?": "這樣理解對嗎？", "Yes, that is right": "沒錯", "No, change it": "不對，要改", "{topic} is not right: ": "{topic}不對：", "No step needs an approval or a review.": "沒有步驟需要核准或審核。", "Waiting for you to confirm": "等你確認", "{step}: {gate}, decided by {who}": "{step}：{gate}，由 {who} 決定", "Give it a name first.": "請先取個名稱。", "Add at least one step first.": "請先加入至少一個步驟。",
   "{id} is ready. Try it yourself before others use it.": "{id} 建好了。開放給別人之前，先自己試跑一次。",
@@ -147,6 +147,7 @@ function card(s, steps, edit, diff) {
     !open && h("span", { class: "cells small" }, cell("How it is done", [how, s.gap && h("span", { class: "text soft" }, " " + s.gap)]),
       cell("Who does it", s.assignee ? who(s.assignee) : h("span", { class: "chip open" }, t("Not decided"))),
       s.deliver && cell("Handed on", h("span", { class: "text" }, s.deliver)),
+      s.asks?.length > 0 && cell("Asked for", h("span", { class: "text" }, fieldsOf(s.asks))),
       s.outputs?.length > 0 && cell("Must be attached", h("span", { class: "text" }, s.outputs.join(", "))),
       s.gate.before && cell("Who approves", h("span", { class: "text" }, judges(s.approvers))), s.gate.after && cell("Who reviews", h("span", { class: "text" }, judges(s.reviewers))),
       s.results?.length > 0 && cell("Ways this can turn out", h("span", { class: "text" }, s.results.join(" / ")))),
@@ -160,6 +161,7 @@ function card(s, steps, edit, diff) {
 
 /* --- the builder --- */
 
+const BEGIN = "@begin"; // selected in place of a step: what is given at the start
 let B = null; // { d: the design from the server, skills, selected, queue, busy, timer }
 
 async function build(id) {
@@ -205,7 +207,7 @@ function watch() {
 function accept(d) {
   const talked = JSON.stringify(unconfirmed(d)) !== JSON.stringify(unconfirmed(B.d)) || d.doing !== B.d.doing || d.messages.length !== B.d.messages.length || d.thinking !== B.d.thinking;
   B.d = d;
-  if (B.selected && !d.draft.steps.some((s) => s.key === B.selected)) B.selected = null;
+  if (B.selected && B.selected !== BEGIN && !d.draft.steps.some((s) => s.key === B.selected)) B.selected = null;
   if (talked) later(drawChat);
   later(drawDraft);
 }
@@ -314,7 +316,7 @@ function drawDraft() {
   const name = h("input", { id: "wf-name", value: draft.title || draft.name, maxlength: 100, placeholder: t("Name it, for example: Nightly regression"),
     onchange: (e) => { const v = e.target.value.trim(); change((d) => { d.title = v; if (!B.d.base) d.name = ""; }); } }); // the server makes the name for addresses out of it
   const about = h("textarea", { id: "wf-about", rows: 2, maxlength: 2000, placeholder: t("What is it for?"), onchange: (e) => { const v = e.target.value; change((d) => { d.description = v; }); } }, draft.description);
-  const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById("s-title"); if (x) x.focus({ preventScroll: true }); else document.getElementById("head-" + key)?.focus(); } };
+  const edit = { selected: B.selected, select: (key) => { B.selected = key; B.naming = null; drawDraft(); const x = key && document.getElementById(key === BEGIN ? "in-0-label" : "s-title"); if (x) x.focus({ preventScroll: true }); else document.getElementById("head-" + key)?.focus(); } };
   const confirming = unconfirmed(B.d).length > 0;
   const points = open.map((p) => {
     const i = draft.steps.findIndex((s) => s.key === p.step), label = t(p.kind);
@@ -334,14 +336,16 @@ function drawDraft() {
     open.length ? h("details", { class: "todo", open: wasOpen }, h("summary", {}, t(open.length === 1 ? "1 thing is still open" : "{n} things are still open", { n: open.length })), h("ul", {}, points)) : h("p", { class: "settled" }, icon("check", true), t("Everything is decided.")),
     viewSwitch(drawDraft), h("button", { type: "button", class: "go", onclick: publish }, t("Finish building"))),
     h("ol", { class: "topics", "aria-label": t("Progress") }, TOPICS.map(([kind, label]) => h("li", { class: !left.has(kind) && "done" }, !left.has(kind) && icon("check", true), t(label)))));
-  root.classList.toggle("editing", asGraph && !!own);
+  const begins = B.selected === BEGIN, begin = () => edit.select(begins ? null : BEGIN);
+  const startFields = () => [h("p", { class: "soft small" }, t("Whoever starts the workflow fills these in or uploads them. Every step can use them.")), asksEditor("in", draft.inputs, (fn) => change((d) => { d.inputs = d.inputs.map(asked); fn(d.inputs, d); }))];
+  root.classList.toggle("editing", asGraph && (begins || !!own));
   document.getElementById("draft-graph").hidden = !asGraph;
   document.getElementById("draft-list").hidden = asGraph;
   const add = (label) => h("button", { type: "button", onclick: () => addStep(steps.length ? steps[steps.length - 1].key : null) }, icon("plus", true), t(label));
   if (asGraph) {
     put("draft-list"); // it has the same fields
-    put("draft-step", own && [h("div", { class: "bar-top" }, h("span", { class: "no" }, String(steps.indexOf(own) + 1)), h("span", { class: "grow" }, own.title), h("button", { type: "button", class: "plain", "aria-label": t("Close the step"), title: t("Close the step"), onclick: () => edit.select(null) }, icon("close", true))), editor(own, steps, edit)]);
-    const g = graph("draft-" + B.d.id, steps, { full: true, dir: "down", selected: B.selected, select: (key) => edit.select(key === B.selected ? null : key), inputs: draft.inputs, open: new Set(open.map((p) => p.step).filter(Boolean)), film: () => preview(steps, draft.inputs), routes: routesOf(steps),
+    put("draft-step", begins ? [h("div", { class: "bar-top" }, h("span", { class: "grow" }, t("Given at the start")), h("button", { type: "button", class: "plain", "aria-label": t("Close"), title: t("Close"), onclick: begin }, icon("close", true))), h("div", { class: "editor" }, startFields())] : own && [h("div", { class: "bar-top" }, h("span", { class: "no" }, String(steps.indexOf(own) + 1)), h("span", { class: "grow" }, own.title), h("button", { type: "button", class: "plain", "aria-label": t("Close the step"), title: t("Close the step"), onclick: () => edit.select(null) }, icon("close", true))), editor(own, steps, edit)]);
+    const g = graph("draft-" + B.d.id, steps, { full: true, dir: "down", selected: B.selected, select: (key) => edit.select(key === B.selected ? null : key), inputs: draft.inputs, begin, open: new Set(open.map((p) => p.step).filter(Boolean)), film: () => preview(steps, draft.inputs), routes: routesOf(steps),
       edit: { insert: insertStep, connect: connectSteps, cut: (a, b) => changeStep(b, (s) => { s.needs = s.needs.filter((n) => n !== a); }), assign: (key, lane) => { const s = steps.find((x) => x.key === key); note(t("{who} takes over: {step}", { who: who(lane), step: s.title })); changeStep(key, (x) => { x.assignee = lane; }); } } });
     const at = document.getElementById("draft-graph");
     if (g.parentNode !== at) at.append(g);
@@ -349,7 +353,7 @@ function drawDraft() {
     if (!steps.length) at.append(h("div", { class: "g-empty" }, h("div", { class: "g-ghost", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("b", {}, t("No steps yet")), h("p", { class: "soft" }, t("Steps appear here as you talk. You can also add them yourself.")), add("Add a step")));
   } else {
     put("draft-step");
-    put("draft-list", draft.inputs.length > 0 && h("p", { class: "small" }, t("Asked for each time: {list}", { list: draft.inputs.map((x) => x.replace(/_/g, " ")).join(", ") })), steps.length ? flow(steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")), add("Add a step"));
+    put("draft-list", steps.length > 0 && h("div", { class: "panel given" }, h("button", { type: "button", class: "g-begin", id: "head-" + BEGIN, "aria-expanded": String(begins), onclick: begin }, icon("run", true), h("span", {}, h("b", {}, t("Given at the start")), " ", h("span", { class: "small soft" }, draft.inputs.length ? t("Asked for each time: {list}", { list: fieldsOf(draft.inputs) }) : t("Nothing is asked for at the start.")))), begins && startFields()), steps.length ? flow(steps, edit) : empty("flow", t("No steps yet"), t("Steps appear here as you talk. You can also add them yourself.")), add("Add a step"));
   }
   if (B.fresh && B.fresh === B.selected && draft.steps.some((s) => s.key === B.fresh)) {
     B.fresh = null;
@@ -441,7 +445,7 @@ function editor(s, steps, edit) {
       all.length > 1 && h("button", { type: "button", class: "plain", "aria-label": t("Take this person out"), title: t("Take this person out"), onclick: () => changeStep(s.key, (x) => x[field].splice(i, 1)) }, icon("close", true)))),
     s[field].length < 5 && h("button", { type: "button", class: "link small", id: `s-${when}-more`, onclick: () => changeStep(s.key, (x) => { x[field] = x[field].length ? [...x[field], OTHER] : [OTHER, OTHER]; }) }, t("Add another person, who decides after that")))];
   // The results of this step, which results of earlier ones it depends on, and where it can go back to.
-  const before = ancestors(steps, s.key), asked = steps.filter((x) => before.has(x.key) && x.results.length > 0);
+  const before = ancestors(steps, s.key), forks = steps.filter((x) => before.has(x.key) && x.results.length > 0);
   const results = h("textarea", { id: "s-results", rows: Math.max(2, s.results.length + 1), onchange: (e) => {
     const list = [...new Set(e.target.value.split("\n").map((x) => x.trim().slice(0, 100)).filter(Boolean))].slice(0, 10);
     if (list.length === 1) return note(t("Write at least two results, one per line."), true);
@@ -468,13 +472,14 @@ function editor(s, steps, edit) {
     field(t("How it is done"), how, known && known.description),
     s.by === "person" && field(t("Missing skill, if one should exist"), area("s-gap", s.gap, (x, v) => { x.gap = v.trim(); })),
     h("div", {}, h("label", { for: "s-who" }, t("Who does it")), whom),
+    h("fieldset", {}, h("legend", {}, t("Asked of whoever does this step")), h("p", { class: "soft small" }, t("What only exists once the work has come this far, such as a log or a measured number.")), asksEditor("s-asks", s.asks, (fn) => changeStep(s.key, (x, d) => { x.asks = (x.asks || []).map(asked); fn(x.asks, d); }))),
     field(t("What the next person must find"), area("s-deliver", s.deliver, (x, v) => { x.deliver = v; })),
     gate("before", "approvers", "Someone approves before it starts", "Who approves"),
     gate("after", "reviewers", "Someone reviews the result", "Who reviews"),
     before.size > 0 && h("fieldset", { id: "s-ways-back" }, h("legend", {}, t("Goes back to an earlier step")), h("p", { class: "soft small" }, t("When something is wrong here, the work can go back and is done again from there.")), s.rework.map(wayBack),
       s.rework.length < 10 && h("button", { type: "button", class: "link small", id: "s-back-more", onclick: () => changeStep(s.key, (x, d) => { x.rework.push({ to: s.needs[0] ?? [...ancestors(d.steps, s.key)][0], when: t("if the result is not right") }); }) }, t("Add a way back"))),
     field(t("Ways this can turn out"), results, t("One per line, at least two, if what comes next depends on it. Whoever does the step picks one.")),
-    asked.length > 0 && h("fieldset", { id: "s-only-if" }, h("legend", {}, t("Only done when")), asked.map(condition), h("p", { class: "soft small" }, t("Nothing ticked: it is always done."))),
+    forks.length > 0 && h("fieldset", { id: "s-only-if" }, h("legend", {}, t("Only done when")), forks.map(condition), h("p", { class: "soft small" }, t("Nothing ticked: it is always done."))),
     field(t("Files or links that must be attached"), area("s-outputs", s.outputs.join("\n"), (x, v) => { x.outputs = [...new Set(v.split("\n").map((o) => o.trim()).filter(Boolean))]; }), t("One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.")),
     field(t("Instructions"), area("s-instructions", s.instructions, (x, v) => { x.instructions = v; }, 4)),
     earlier.length > 0 && h("fieldset", {}, h("legend", {}, t("Comes after")), earlier.map((x) => check("s-need-" + x.key, steps.indexOf(x) + 1 + ". " + x.title, s.needs.includes(x.key), (y, v) => { y.needs = v ? [...y.needs, x.key] : y.needs.filter((n) => n !== x.key); }))),
@@ -550,7 +555,7 @@ function workflows({ list, drafts, ideas, asked }) {
 }
 /* The steps of a finished workflow: the graph with one step next to it, or all of them below each other. */
 const shownStep = {};
-function stepsOf(id, { steps, inputs }, diffs, begin) {
+function stepsOf(id, { steps, fields: inputs }, diffs, begin) {
   const key = steps.some((s) => s.key === shownStep[id]) ? shownStep[id] : (steps.find((s) => diffs?.[s.key]?.length) || steps[0]).key;
   return [h("div", { class: "heading" }, h("h2", {}, t("Steps")), viewSwitch(() => show(true))),
     view === "list" ? [begin, flow(steps, null, diffs)]
@@ -600,17 +605,20 @@ function workflowPage({ list, ideas, asked }, name) {
 /* Fill in what differs each time, and the first step opens right away. A trial belongs to one person alone. */
 function starter(w, trial) {
   const at = (trial ? "try-" + w.name + w.version : "in") + "-";
-  const inputs = w.about.inputs.map((name) => h("input", { id: at + name, required: true, "data-keep": true }));
+  const form = askForm(w.about.fields, at + "f");
   const name = h("input", { id: at + "-title", maxlength: 200, placeholder: called(w), "data-keep": true });
   const project = h("input", { id: at + "-project", class: "project", value: me.projects.includes("*") ? "default" : me.projects[0] || "default", required: true });
   const go = h("button", { class: "go" }, t(trial ? "Start a trial" : "Start here"));
   return h("form", { class: trial ? "quote" : "panel", onsubmit: async (e) => {
     e.preventDefault();
     go.disabled = true;
+    const label = go.textContent, box = e.target;
     await guard(async () => {
-      const values = Object.fromEntries(inputs.map((x, i) => [w.about.inputs[i], x.value.trim()]));
-      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [called(w), ...Object.values(values)].join(" ").slice(0, 200), trial: trial ? w.version : null })).json();
-      inputs.concat(name).forEach((x) => (x.value = ""));
+      const words = form.words();
+      if (box.querySelector(".chosen li")) go.textContent = t("Uploading…");
+      const values = await form.read();
+      const c = await (await api("POST", "/cases", { workflow: w.name, inputs: values, project: project.value.trim(), goal: w.about.description, title: name.value.trim() || [called(w), ...words].join(" ").replace(/\s+/g, " ").slice(0, 200), trial: trial ? w.version : null })).json();
+      box.querySelectorAll("[data-keep], input[type=file]").forEach((x) => (x.value = ""));
       const mine = me.human && c.tickets.find((x) => x.state === "ready" && forMe(x));
       if (mine && mine.by !== "person") {
         try { const r = await (await api("POST", "/tickets/" + encodeURIComponent(mine.id) + "/run", { lang, takeover: false })).json(); location.hash = "#/run/" + r.id; return; } catch (err) { if (err instanceof Gone) throw err; } // done by hand, for example: the next page says so
@@ -620,8 +628,9 @@ function starter(w, trial) {
       location.hash = "#/cases/" + c.id;
     });
     go.disabled = false;
+    go.textContent = label;
   } },
-    !trial && h("h3", {}, t("Start it")), h("div", { class: "fields" }, inputs.map((x, i) => field(w.about.inputs[i].replace(/_/g, " "), x))),
+    !trial && h("h3", {}, t("Start it")), form.nodes,
     h("div", { class: "actions" }, go),
     h("details", {}, h("summary", { class: "small" }, t("More options")), h("div", { class: "fields" }, field(t("Title"), name), field(t("Project"), project)), !trial && [h("p", { class: "key or" }, t("Use my own agent instead")), say(t("Use Batonlane to start the workflow {name}", { name: w.name }))]));
 }

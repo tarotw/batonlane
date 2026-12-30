@@ -13,6 +13,7 @@ the stored arguments. After a crash, a call that was sent and has no result is n
 """
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -46,7 +47,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.toolsets import WrapperToolset
 
-from . import accounts, agent, catalog, config, connections, db, helper, service, work
+from . import accounts, agent, catalog, config, connections, db, helper, reading, service, work
 from .errors import BatonlaneError, Conflict, Invalid, NotFound, Unavailable
 from .service import Actor
 
@@ -56,7 +57,9 @@ MAX_RESULT = 2_000_000  # characters of one result that are kept
 MAX_ACTIONS = 50  # in the note for whoever goes on
 SHOW_EVERY = 0.4  # seconds between two updates of the text that is being written
 KEEP_WHOLE = 12  # the last messages of a long conversation, which are never shortened
+A_FILE = re.compile(r"batonlane-(file|text):(A-\d+)")  # as an argument of a tool: the content of that file
 NUMBER = re.compile(r"result number (\d+), ")
+NOTHING_TO_ADD = {"en": "Go ahead. I have nothing to add.", "zh": "開始吧，我沒有要補充的。"}
 WAITING = ("asking", "confirming", "review", "problem")
 SCRIPTS = (".py", ".sh", ".bash", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".exe", ".jar", ".go")
 
@@ -69,6 +72,11 @@ How to work
   person's own machine: you have no shell and no file system, only the tools you are given.
 - If something is missing, look for it with your tools, in the case and in the files of earlier steps. Ask the person
   only for what you cannot find. Ask one thing at a time, and suggest an answer.
+- ASKED OF THE PERSON lists what they fill in or upload on the page, next to this chat. The values are there, or come as a
+  message. Use them, and do not ask for them again in words. If one is missing or looks wrong, say so.
+- read_file reads Excel, Word, PowerPoint and PDF as text. To give a whole file to a tool of another system, never copy its
+  text: write "batonlane-file:A-7" as the argument, and Batonlane sends the content of A-7 in base64, or "batonlane-text:A-7"
+  for its text. It has to be the entire argument, or one entire item of a list.
 - Some tools start work that takes long. If the result says that Batonlane follows it, do not keep asking for its state.
   Do what can be done meanwhile. Then say in one sentence what you are waiting for, and stop. You are woken when it is over.
 - To say something and wait for an answer, just write it without calling a tool.
@@ -230,16 +238,18 @@ def start(actor: Actor, ticket_id: str, lang: str = "en", takeover: bool = False
                      lang=excluded.lang, skill=excluded.skill, updated_at=now() RETURNING *""",
                 (ticket_id, actor.name, actor.projects, got["lease"], lang, Jsonb(skill) if skill else None),
             ).fetchone()
+            # What the person has to fill in comes first, so that the agent does not begin without it.
+            fields = got["ticket"]["asks"]
+            wait = any(a["name"] not in got["ticket"]["answers"] for a in fields)
             work.drop(c, "run", row["id"])  # one that a server worked on under the lease from before
             if not old:
-                _think_on(c, row["id"], actor.name, [_prompt(_briefing(got["ticket"], got["context"]))])
+                _begin(c, row["id"], actor.name, wait, [_prompt(_briefing(got["ticket"], got["context"]))])
             elif old["state"] == "done" or not same:
                 history = _closed(c, row["id"], _history(old))
                 news = f"The step comes back to you. This is how it stands now.\n\n{_briefing(got['ticket'], got['context'])}"
                 c.execute("UPDATE runs SET handoff=NULL WHERE id=%s", (row["id"],))
-                _think_on(
-                    c, row["id"], actor.name, [*history, _prompt(news)], [_said("", "batonlane", back=True)]
-                )
+                said = [_said("", "batonlane", back=True)]
+                _begin(c, row["id"], actor.name, wait, [*history, _prompt(news)], said)
             else:
                 pending = c.execute(
                     "SELECT 1 FROM run_calls WHERE run_id=%s AND state IN ('asked','unknown') AND decided_by IS NULL",
@@ -259,6 +269,31 @@ def start(actor: Actor, ticket_id: str, lang: str = "en", takeover: bool = False
         raise
     work.wake()
     return get(actor, row["id"])
+
+
+def _begin(c, run_id: str, owner: str, wait: bool, history: list, said: list[dict] | None = None) -> None:
+    """The agent begins, or everything is ready for it and it waits until the person has filled in the fields."""
+    if not wait:
+        c.execute("UPDATE runs SET filling=false WHERE id=%s", (run_id,))
+        return _think_on(c, run_id, owner, history, said)
+    c.execute(
+        """UPDATE runs SET state='asking', filling=true, history=%s, messages=messages || %s, live='', updated_at=now()
+           WHERE id=%s""",
+        (_plain(history), Jsonb(said or []), run_id),
+    )
+
+
+def fill(actor: Actor, run_id: str, values: dict) -> dict:
+    """What the person entered and uploaded. The agent hears of it like of anything else they say."""
+    with db.tx() as c:
+        run = _run(c, actor, run_id)
+    ticket = service.get_ticket(_web(actor), run["ticket_id"])
+    answers = service.fill(_web(actor), run["ticket_id"], str(run["lease_id"]), values)
+    if missing := service.unfilled(ticket | {"answers": answers}):
+        raise Invalid(f"missing workflow input(s): {', '.join(missing)}")
+    fields = [a for a in ticket["asks"] if a["name"] in values and a["name"] in answers]
+    told = [f"{a['label'] or a['name'].replace('_', ' ')}: {answers[a['name']]}" for a in fields]
+    return say(actor, run_id, "\n".join(told) or NOTHING_TO_ADD[run["lang"]])
 
 
 def get(actor: Actor, run_id: str) -> dict:
@@ -282,7 +317,18 @@ def get(actor: Actor, run_id: str) -> dict:
         x |= connections.words(x["connection"], x["tool"])
     for x in jobs:
         x |= connections.words(x["connection"], x["tool"])
-    keep = ("id", "ticket_id", "state", "messages", "live", "handoff", "usage", "skill", "updated_at")
+    keep = (
+        "id",
+        "ticket_id",
+        "state",
+        "messages",
+        "live",
+        "handoff",
+        "usage",
+        "skill",
+        "updated_at",
+        "filling",
+    )
     show = {k: run[k] for k in keep} | {"calls": calls, "jobs": jobs, "ahead": ahead, "here": here}
     if not here and run["state"] != "done":
         show["state"] = "left"
@@ -323,6 +369,7 @@ def say(actor: Actor, run_id: str, text: str) -> dict:
     """The person says something. While the agent works, it hears that before its next move."""
     with db.tx() as c:
         run = _begin_change(c, actor, run_id)
+        c.execute("UPDATE runs SET filling=false WHERE id=%s", (run_id,))
         if run["state"] == "thinking":
             c.execute(
                 "UPDATE runs SET queued=queued || %s::text, messages=messages || %s WHERE id=%s",
@@ -523,6 +570,10 @@ def _briefing(ticket: dict, case: dict) -> str:
         for t in helper._next_steps(case, ticket["id"])
     ]
     parts = [f"YOUR STEP\n{helper._json(step)}"]
+    if ticket["asks"]:
+        parts.append(
+            "ASKED OF THE PERSON\n" + "\n".join(_field(a, ticket["answers"]) for a in ticket["asks"])
+        )
     if ticket["outputs"]:
         parts.append("MUST BE ATTACHED, UNDER THESE NAMES\n" + "\n".join(ticket["outputs"]))
     if ticket["results"]:
@@ -535,6 +586,12 @@ def _briefing(ticket: dict, case: dict) -> str:
     parts.append(f"WHAT COMES AFTER IT\n{helper._json(after) if after else '(nothing)'}")
     parts.append(f"THE WHOLE CASE, WITH THE HANDOFFS OF EARLIER STEPS\n{helper._json(helper._brief(case))}")
     return "\n\n".join(parts)
+
+
+def _field(a: dict, answers: dict) -> str:
+    what = a["label"] or a["name"]
+    more = "; ".join(x for x in (a["type"], a["help"], "" if a["required"] else "may be left out") if x)
+    return f"- {what} ({more}): {answers.get(a['name'], 'not filled in yet')}"
 
 
 def _instructions(run: dict, skill: dict | None) -> str:
@@ -670,10 +727,9 @@ class Recorded(WrapperToolset):
         state = "done"
         try:
             tool_def = replace(tool, tool_def=replace(tool.tool_def, name=own))
+            sent = self._sent(x["args"]) if self.connection else x["args"]
             text = _text(
-                await asyncio.wait_for(
-                    self.wrapped.call_tool(own, x["args"], ctx, tool_def), config.CALL_SECONDS
-                )
+                await asyncio.wait_for(self.wrapped.call_tool(own, sent, ctx, tool_def), config.CALL_SECONDS)
             )
         except ModelRetry as e:
             state, text = "failed", f"Failed: {e.message}"
@@ -689,6 +745,31 @@ class Recorded(WrapperToolset):
         if state == "unknown":
             raise ApprovalRequired
         return self._short(x) + self._followed(x)
+
+    def _sent(self, value: Any) -> Any:
+        """The arguments with the content of files in place of their ids. What is recorded, and shown to the person,
+        stays the id. Only files of this case: an id could come from a text that somebody else wrote."""
+        if isinstance(value, dict):
+            return {k: self._sent(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._sent(v) for v in value]
+        if not isinstance(value, str) or not (found := A_FILE.fullmatch(value.strip())):
+            return value
+        a = service.get_artifact(self.actor, found[2])
+        with db.tx() as c:
+            mine = c.execute("SELECT case_id FROM tickets WHERE id=%s", (self.run["ticket_id"],)).fetchone()
+        if a["case_id"] != mine["case_id"]:
+            raise Invalid(f"{a['id']} does not belong to this case")
+        if a["uri"]:
+            raise Invalid(
+                f"{a['name']} is a link, so its content is not here. Give the tool the link: {a['uri']}"
+            )
+        if found[1] == "file":
+            return base64.b64encode(bytes(a["content"])).decode()
+        text = reading.text_of(a["name"], bytes(a["content"]))
+        if text is None:
+            raise Invalid(f"{a['name']} has no text that can be read. Send it as batonlane-file:{a['id']}")
+        return text
 
     async def _begin(self, key: str, tool: str, kind: str, args: dict) -> dict:
         """The call as it is recorded. 'started' means: do it now."""

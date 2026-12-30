@@ -74,6 +74,11 @@ class Lab:
             return {"run_id": f"run-{len(self.started)}"}
 
         @mcp.tool
+        def check_spec(name: str, content: str, more: list[str] | None = None) -> str:
+            self.received.append((name, content, more))
+            return f"{len(content)} characters of {name}"
+
+        @mcp.tool
         def run_status(run_id: str) -> dict:
             self.who()
             if self.state == "down":
@@ -104,7 +109,7 @@ def lab_server():
 
 @pytest.fixture
 def lab(api, lab_server, tool_model, monkeypatch, tmp_path):
-    lab_server.__dict__.update(started=[], callers=[], slow=0.0, now=0, most=0, state="running")
+    lab_server.__dict__.update(started=[], received=[], callers=[], slow=0.0, now=0, most=0, state="running")
     lab_server.answer.set()
     key = ec.generate_private_key(ec.SECP256R1())
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())  # fmt: skip
@@ -121,7 +126,7 @@ def lab(api, lab_server, tool_model, monkeypatch, tmp_path):
     catalog.sync()
 
     def connect(**more):
-        tools = {"list_benches": "read", "big_log": "read", "start_run": "confirm"}
+        tools = {"list_benches": "read", "big_log": "read", "start_run": "confirm", "check_spec": "confirm"}
         x = {"name": "lab", "url": lab_server.url, "identity": "signed", "tools": tools, **more}
         (tmp_path / "connections.yaml").write_text(yaml.safe_dump([x]))
         connections._read = None

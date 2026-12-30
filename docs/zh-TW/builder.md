@@ -38,7 +38,8 @@
 執行時，圖會跟著實際狀況變化，不用重新整理：做完的步驟會把棒子沿著連線送到下一個人手上，等人決定的步驟會標出在等誰，被退回的工作會沿著另一條線回去。
 **重播過程**會從頭播放這次執行的歷史紀錄。如果系統設定關閉了動畫，狀態一樣看得到，只是不會移動。
 
-工作流有給人看的 `title`（可以用中文）、下指令用的短名稱 `name`，以及每次開始都要填的 `inputs`。每個步驟會記錄：
+工作流有給人看的 `title`（可以用中文）、下指令用的短名稱 `name`，以及每次開始都要提供的 `inputs`。
+每個步驟會記錄：
 
 | 檔案裡的欄位 | 意思 |
 |---|---|
@@ -47,12 +48,45 @@
 | `gap` | 缺少的 skill。所有缺口都列在「Skill 目錄」頁 |
 | `assignee` | 帳號、`"bob, eva"`（這幾人誰有空誰做）、`@starter`（開始執行的人）或 `@anyone`（所有人誰有空誰做） |
 | `deliver` | 要留給下一個人的東西 |
+| `asks` | 做這一步的人要提供的資料，見[檔案與欄位](#檔案與欄位) |
 | `outputs` | 必須附上的檔案或連結，沒附上就不能完成這一步 |
 | `approvers` | 開始前要誰核准 |
 | `reviewers` | 做完後要誰審核通過，後面才能繼續。這兩個清單裡的人都要同意，並照順序來。寫在同一行的 `"nina, mia"` 表示其中一人同意就好，`@other` 是執行者以外的人 |
 | `rework` | 事先知道的退回路線：退到哪一步、什麼情況退。做這一步或審核這一步的人都能用 |
 | `results` | 這一步可能有哪幾種結果，用來決定接下來怎麼走。由做這一步的人選 |
 | `only_if` | 前面某一步是這些結果時才做，否則略過 |
+
+### 檔案與欄位
+
+工作流可以在兩個時間點向人要資料：**開始時**（`inputs`，後面每一步都能用），或**做到某一步時**（`asks`，那時才會有的東西，例如 log）。
+訪談會問，你也可以自己改：點流程圖的**開始**，或點開一個步驟。
+
+| 類型 | 用在 | 可以另外設定 |
+|---|---|---|
+| `file` 檔案 | 規格書、log、Excel 清單。可以拖放上傳，也可以貼連結或共用資料夾的路徑 | 格式 `accept`、可以給多個 `many` |
+| `text`、`lines` | 一行文字、長文字 | |
+| `number`、`date` | 數字、日期 | |
+| `choice` 選項 | 答案固定是那幾種 | 選項 `options`、可以複選 `many` |
+
+每個欄位都能設成可不填，並附上一句提示。必填的沒給，工作流不能開始，那一步也不能完成。
+
+```yaml
+inputs:
+  - build                                    # 只寫名稱就是一行文字，和以前一樣
+  - { name: spec, label: 規格書, type: file, accept: [.pdf, .docx], help: 從文件系統下載 }
+steps:
+  - key: measure
+    title: 量測 {{build}}
+    asks:
+      - { name: log, label: 儀器 log, type: file }
+```
+
+- 說明裡寫 `{{spec}}` 會帶入檔名和編號，agent 就能打開它。做到某一步才有的 `{{log}}` 也能寫在後面的步驟裡。
+- 在網頁上，agent 讀得懂文字檔、PDF、`.xlsx`、`.docx`、`.pptx`，圖片、掃描檔、`.doc` 和 `.xls` 不行。在你自己的電腦上，則看你的 agent 能開什麼。
+- 單一檔案上限 25 MB，用 `BATONLANE_MAX_FILE_MB` 調整。檔案存在資料庫裡，所以很大的檔案請放在共用空間，再貼連結。
+- 無人值守的 runner 不會領取有必填欄位的步驟，因為沒有人可以提供。
+
+完整的例子：[spec-check](../../examples/workflows/spec-check.yaml)。
 
 **工作流會越用越好。** 執行的人可以把遇到的阻礙告訴 agent，建議會出現在工作流頁面上。按「修改」時，Batonlane 會從這些建議開始對話，
 處理完再按「已處理」。
@@ -212,7 +246,7 @@ docker compose exec server python -m batonlane_server.llm_check --show
 ## 教訪談者怎麼問
 
 提問的方法寫在訪談指南裡，格式和一般 skill 一樣，是含有 `SKILL.md` 的資料夾。模型平常只看到名稱和描述，需要時才打開全文。
-內建的有 `vague-steps`、`hand-over`、`gates-and-rework` 和 `change-a-workflow`，放在
+內建的有 `files-and-fields`、`vague-steps`、`hand-over`、`gates-and-rework` 和 `change-a-workflow`，放在
 [`guides/`](../../server/batonlane_server/guides/interview)。
 
 不用改程式就能擴充。Compose 會掛載 `./guides`，或 `BATONLANE_GUIDES_PATH` 指定的資料夾；其他環境請自行掛載，

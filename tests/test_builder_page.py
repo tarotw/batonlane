@@ -65,7 +65,7 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     cards.nth(1).locator("button.head").click()
     page.locator("#s-title").fill("Run {{build}} on the bench")
     page.locator("#s-title").press("Tab")
-    expect(page.locator("#draft")).to_contain_text("每次開始時要填：build")
+    expect(page.locator("#draft")).to_contain_text("每次開始時要提供：build")
     expect(page.locator("#s-how")).to_be_focused()
     page.locator("#s-before").check()
     page.locator("#s-deliver").fill("Link to the logs")

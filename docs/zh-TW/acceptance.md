@@ -15,6 +15,7 @@
 | **P6** | 在網頁建立工作流、開始、交棒 | 自動化瀏覽器測試通過，包含固定問題和假模型兩種方式 |
 | **P6** | 用真的模型訪談 | [由 Claude 分別扮演](builder.md#語言模型)模型和員工，在真正的頁面上建出 11 條工作流。**還沒用公司的模型或真人試過。** 請在內網執行 `llm_check --hard` |
 | **P6** | 必交成果、審核人、提醒、選項、skill 版本、改善建議 | 自動測試通過，**還沒用真的 agent 和真的聊天 webhook 試過** |
+| **P6** | 檔案與其他欄位 | 自動測試通過，包含真的瀏覽器、指令、假模型，以及從前一版的資料表升級。**還沒用真的模型、OpenCode 對話或公司系統試過** |
 | **P6** | 含 LDAP 的 Compose，以及 server 映像 | 已建置並啟動，由程式輸入指令、點擊按鈕，把[第一次使用](quickstart.md)和四個[範例](../../examples/README.zh-TW.md)從頭跑到尾。**base image 並不完全相同：** 當時連不到 Debian 的套件伺服器，所以 server 改用 `python:3.12` 並略過 `apt-get` 那一行，試用帳號目錄改用 Ubuntu 24.04 |
 | **P6** | 0.3 版的 runner 映像 | 已建置，搭配 OpenCode 1.19.6 在容器裡連續完成五張 ticket。模型的回答是事先寫好的，base image 用 `node:22`。過程中發現並修正：OpenCode 1.x 會把檔案寫到 `$PWD`，不是 ticket 的資料夾 |
 | **P6** | 0.3 版的 skill 搭配 OpenCode，走 `/v1/responses` | [接力檢查](handover.md#b-從-opencode-透過-skill-接力系統的原意)含核准、退回、分路和審核，1.19.6 和 2.7.0 各一次，都是 13 / 13。模型由 Claude（Sonnet）扮演。**還沒用真的 GPT-6.2 Sol 試過** |

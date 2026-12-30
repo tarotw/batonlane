@@ -54,6 +54,9 @@ batonlane.example.com {
 ```
 
 這個名稱如果從網際網路連得到，Caddy 會自動取得公開憑證。在內網請使用公司的憑證（`tls cert.pem key.pem`）。
+代理要讓 30 MB 的上傳通過（nginx 預設只收 1 MB，要設定 `client_max_body_size 30m;`，Caddy 不用改）。單一檔案的上限是
+`BATONLANE_MAX_FILE_MB`，預設 25。
+
 `/metrics`、`/install.py`、`/skill.tar.gz` 這三個路徑不需登入，所以 server 要放在內網，或在代理擋住它們。
 
 **4. 打開 `https://batonlane.example.com`。** 會看到登入頁。登入用的 token 請照[下面](#token)建立。

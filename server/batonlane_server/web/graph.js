@@ -9,7 +9,7 @@ Object.assign(BUILDER_ZH, {
   "Start": "開始", "End": "結束", "Graph": "流程圖", "List": "清單", "Graph of the workflow": "工作流的流程圖", "Show it as": "顯示方式",
   "Zoom in": "放大", "Zoom out": "縮小", "Fit": "看全圖", "Turn the graph": "換方向", "Show how it flows": "播放流程", "Replay this run": "重播過程", "Play": "播放", "Pause": "暫停", "One back": "上一格", "One on": "下一格", "Stop playing": "結束播放", "Position": "播放位置",
   "Click to add a step, or drag to the step that comes next": "點一下加一步，或拖到接下來的步驟", "Add a step here": "在這裡加一步", "Remove this connection": "移除這條連線", "It would go round in a circle.": "這樣會繞成一圈，不能接。",
-  "asks for {list}": "要填 {list}", "{who} approves": "{who} 核准", "{who} reviews": "{who} 審核", "Hands on: {what}": "交付：{what}", "time {n}": "第 {n} 次", "back {n} times": "退回 {n} 次",
+  "asks for {list}": "提供 {list}", "{who} approves": "{who} 核准", "{who} reviews": "{who} 審核", "Hands on: {what}": "交付：{what}", "time {n}": "第 {n} 次", "back {n} times": "退回 {n} 次",
   "This only shows the order. Nothing is run.": "這裡只示範順序，不會真的執行。", "{who} starts it.": "由{who}開始。", "{who} works on “{step}”.": "{who} 進行「{step}」。", "{who} works on “{step}” with {skill}.": "{who} 用 {skill} 進行「{step}」。", "“{step}” waits until {who} approves it.": "「{step}」要先等 {who} 核准。", "“{step}” waits until {who} reviews it.": "「{step}」等 {who} 審核。",
   "{who} hands “{what}” to {to}.": "{who} 把「{what}」交給 {to}。", "“{step}” is finished.": "「{step}」完成。", "That is all: {n} steps, {k} handovers, {g} decisions by people.": "走完了：{n} 個步驟、交棒 {k} 次、由人把關 {g} 次。", "{who} takes over: {step}": "改由 {who} 做：{step}", "the result": "結果", "back: {when}": "退回：{when}", "Can turn out as: {list}": "可能的結果：{list}", "If “{when}”: “{step}” sends it back to “{to}”, and it goes on from there.": "如果「{when}」：「{step}」會退回「{to}」，從那裡重做。", "Only if “{step}” ended with: {results}.": "「{step}」的結果是「{results}」時才做。",
 });
@@ -291,8 +291,9 @@ function newGraph(first, options) {
       band.hidden = name.hidden = !!o.plain;
       if (name.dataset.key !== key) { name.dataset.key = key; name.className = "g-name" + (holds.has(l.key) ? " holds" : "") + (l.key ? "" : " nobody"); name.replaceChildren(h("span", { class: "avatar" }, l.key.startsWith("@") ? icon("agent", true) : l.key ? l.key.slice(0, 2) : "?"), h("b", {}, label), holds.has(l.key) ? icon("baton", true) : ""); }
     }
-    const words = o.inputs?.length ? t("asks for {list}", { list: o.inputs.map((x) => x.replace(/_/g, " ")).join(", ") }) : "";
-    start.replaceChildren(...(o.small ? [] : [icon("run", true), h("span", {}, h("b", {}, t("Start")), words && h("small", { title: words }, words))]));
+    const words = o.inputs?.length ? t("asks for {list}", { list: o.inputs.map(calledField).join(", ") }) : "";
+    const said = [icon("run", true), h("span", {}, h("b", {}, t("Start")), words && h("small", { title: words }, words))];
+    start.replaceChildren(...(o.small ? [] : o.begin ? [h("button", { type: "button", class: "g-begin", id: "g-begin", title: t("Edit the fields"), "aria-label": t("Given at the start") + ": " + t("Edit the fields"), onclick: () => o.begin() }, said)] : said));
     end.replaceChildren(...(o.small ? [] : [icon("flag", true), h("b", {}, t("End"))]));
     start.classList.toggle("passed", begun);
     end.classList.toggle("passed", steps.length > 0 && begun && steps.every((s) => FINISHED.includes(states[s.key])));
@@ -546,7 +547,7 @@ function preview(steps, inputs) {
   const each = (row, f) => row.slice(0, 2).map(f).join(lang === "zh" ? "" : " ") + (row.length > 2 ? " …" : "");
   const line = (row) => each(row, (s) => only(s) + t(s.skill ? "{who} works on “{step}” with {skill}." : "{who} works on “{step}”.", { who: W(s), step: s.title, skill: s.skill }));
   let hands = 0, gates = 0;
-  add(t("{who} starts it.", { who: t("whoever starts it") }) + (inputs?.length ? " " + t("asks for {list}", { list: inputs.map((x) => x.replace(/_/g, " ")).join(", ") }) : ""));
+  add(t("{who} starts it.", { who: t("whoever starts it") }) + (inputs?.length ? " " + t("asks for {list}", { list: inputs.map(calledField).join(", ") }) : ""));
   const levels = rows(steps);
   levels.forEach((row, i) => {
     const first = row.filter((s) => s.gate.before), last = row.filter((s) => s.gate.after), at = row[0].key;

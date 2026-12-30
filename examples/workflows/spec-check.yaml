@@ -1,0 +1,32 @@
+# Files and other fields: some are given at the start, others by whoever does the step.
+name: spec-check
+title: Check against a specification
+description: Compare a measurement with the specification it has to meet
+inputs:
+  - build                       # a plain name is a line of text
+  - name: spec
+    label: Specification
+    type: file
+    accept: [.pdf, .docx, .xlsx, .txt]
+    help: The released version, not a draft
+  - name: site
+    type: choice
+    options: [Hsinchu, Taipei]
+    required: false
+steps:
+  - key: limits
+    title: List the limits for {{build}}
+    instructions: Read {{spec}} and list every limit with its number and its page. Attach the list.
+    outputs: [limits.md]
+  - key: measure
+    title: Measure {{build}}
+    needs: [limits]
+    by: person
+    asks:                       # what only exists now
+      - { name: log, label: Log of the instrument, type: file }
+      - { name: loss, label: Highest loss in dB, type: number }
+    deliver: The log, and the highest loss
+  - key: judge
+    title: Compare the measurement with the limits
+    instructions: Compare {{log}} and {{loss}} with limits.md. Say for every limit whether it is met.
+    needs: [measure]

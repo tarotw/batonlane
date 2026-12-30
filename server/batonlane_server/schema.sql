@@ -367,3 +367,25 @@ ALTER TABLE tickets ADD COLUMN IF NOT EXISTS only_if_step text;                 
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS only_if_results text[] NOT NULL DEFAULT '{}';
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS routes jsonb NOT NULL DEFAULT '[]';       -- the ways back that the workflow foresees
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS unused boolean NOT NULL DEFAULT false;    -- skipped, because the work went another way
+
+-- --- what people fill in and upload ---
+
+-- A file that was uploaded and does not belong to anything yet: a case or a step takes it, or it is deleted after a day.
+CREATE SEQUENCE IF NOT EXISTS upload_seq;
+CREATE TABLE IF NOT EXISTS uploads (
+  id          text PRIMARY KEY DEFAULT 'U-' || nextval('upload_seq'),
+  owner       text NOT NULL,
+  name        text NOT NULL,
+  content     bytea NOT NULL,
+  size        bigint NOT NULL,
+  sha256      text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS uploads_owner ON uploads(owner);
+
+ALTER TABLE artifacts ALTER COLUMN ticket_id DROP NOT NULL;                             -- NULL: given when the case began
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS input text;                             -- the field it was uploaded in
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS replaced boolean NOT NULL DEFAULT false;  -- by another file in that field
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS asks jsonb NOT NULL DEFAULT '[]';          -- what whoever does it fills in
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS answers jsonb NOT NULL DEFAULT '{}';       -- name: what was filled in
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS filling boolean NOT NULL DEFAULT false;       -- the agent waits for that

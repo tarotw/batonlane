@@ -11,6 +11,7 @@
 <div id="app"></div>
 <noscript>The dashboard needs JavaScript.</noscript>
 <script src="/builder.js"></script>
+<script src="/asks.js"></script>
 <script src="/graph.js"></script>
 <script src="/run.js"></script>
 <script src="/review.js"></script>
@@ -291,7 +292,7 @@ async function show(force) {
 }
 /* Do not redraw under someone who is writing or reading a dialog. */
 function refresh() {
-  const writing = [...document.querySelectorAll("textarea, [data-keep], input[type=file], .hand input")].some((x) => (x.type === "radio" ? x.checked : x.value.trim()) || x === document.activeElement);
+  const writing = [...document.querySelectorAll("textarea, [data-keep], input[type=file], .hand input")].some((x) => (["radio", "checkbox"].includes(x.type) ? x.checked : x.value.trim()) || x === document.activeElement);
   if (document.hidden || writing) timer = setTimeout(refresh, 5000);
   else return show(false);
   if (!document.hidden && picked && location.hash === "#/cases/" + picked.id) caseData(picked.id).then((d) => { if (document.querySelector("#case-graph .graph")) caseGraph(d); }).catch(() => {}); // the graph goes on
@@ -355,7 +356,6 @@ function file(a) {
     try { ok = ["http:", "https:"].includes(new URL(a.uri).protocol); } catch { /* not a URL */ }
     return ok ? h("a", { href: a.uri, target: "_blank", rel: "noopener noreferrer" }, a.name) : h("span", { class: "text" }, a.name + ": " + a.uri);
   }
-  const size = a.size < 1024 ? a.size + " B" : a.size < 1048576 ? Math.round(a.size / 1024) + " KB" : (a.size / 1048576).toFixed(1) + " MB";
   return h("span", {}, h("button", { class: "link", onclick: async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -365,7 +365,7 @@ function file(a) {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (err) { if (!(err instanceof Gone)) note(err.message, true); }
     b.disabled = false;
-  } }, a.name), h("span", { class: "soft small" }, " " + size));
+  } }, a.name), h("span", { class: "soft small" }, " " + sized(a.size)));
 }
 /* Run one decision, then redraw. If someone else was faster, the server says so and the page catches up. */
 async function act(area, path, body, done) {
@@ -467,10 +467,11 @@ function casePage({ c, log }) {
     x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Feedback")), text(x.feedback)),
     x.state === "failed" && !x.feedback && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(lastFailure(x.id) || t("Nothing was written down."))),
     x.outputs.length > 0 && !x.handoff && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
+    x.asks.length > 0 && !["done", "review", "skipped"].includes(x.state) && h("p", { class: "small text" }, t("Asked for") + ": " + fieldsOf(x.asks)), given(x),
     x.deliver && !x.handoff && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver),
     byHand(x) && x.by === "person" ? handForm(c, x) : [runButton(x), x.state === "ready" && forMe(x) && ownAgent(x),
       byHand(x) && x.state === "ready" && h("details", { "data-k": "hand" + x.id }, h("summary", { class: "small" }, t("I did it myself, and only write down the result")), handForm(c, x))],
-    x.result && turnedOut(x), x.handoff && handoff(x.handoff), files(c.artifacts.filter((a) => a.ticket_id === x.id)),
+    x.result && turnedOut(x), x.handoff && handoff(x.handoff), files(filesOf(c, x.id)),
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),
       q.answer ? [h("p", { class: "small soft" }, t("ticket.answered") + " · " + q.answered_by), text(q.answer)] : h("p", { class: "soft" }, t("Not answered yet")))),
     decide({ ...x, started_by: c.created_by, back: waysBack(c, x), options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
@@ -488,7 +489,8 @@ function casePage({ c, log }) {
     view === "list" ? h("div", { class: "panel" }, now.map(step))
       : h("div", { class: "stage" }, h("div", { id: "case-graph" }, caseGraph({ c, log })), h("div", { class: "panel" }, now.filter((x) => x.key === picked.now).map((x) => step(x, now.indexOf(x))))),
     facts([["Progress", progress(counts)], ["Started by", c.created_by], ["Created", log.length > 0 && when(log[0].at)],
-      ["Inputs", Object.entries(c.inputs).map(([k, v]) => k + " = " + v).join(", ")]]),
+      ["Inputs", Object.entries(c.inputs).map(([k, v]) => k.replace(/_/g, " ") + ": " + v).join("\n")]]),
+    filesOf(c, null).length > 0 && h("div", { class: "panel" }, h("h2", {}, t("Files given at the start")), files(filesOf(c, null))),
     old.length > 0 && h("details", { class: "panel", "data-k": "old" }, h("summary", {}, t("Earlier versions ({n})", { n: old.length })), old.map(step)),
     h("details", { class: "panel", "data-k": "tech" }, h("summary", {}, t("Technical details")), facts([["Number", c.id], ["Workflow", c.workflow], ["Project", c.project], ["Steps", c.tickets.map((x) => x.id + " " + x.title).join(", ")]])),
     h("h2", {}, t("History")),

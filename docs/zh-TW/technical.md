@@ -145,7 +145,9 @@ worker 具備全部的 `requires`、用到的每個設備都有空位。
 name: regression                 # a-z 0-9 . _ -
 title: 回歸測試                  # 可省略。給人看的名稱，任何語言都可以
 description: Regression for a new build
-inputs: [build]                  # 建立 case 時必填。任何語言都可以，不能有空格
+inputs:                          # 建立 case 時要提供。名稱用任何語言都可以，不能有空格
+  - build                        # 一行文字，必填
+  - { name: spec, label: 規格書, type: file, accept: [.pdf], many: true, required: false, help: 已發行的版本 }
 steps:
   - key: plan                    # 檔案內不能重複
     title: Plan the regression for {{build}}
@@ -165,6 +167,7 @@ steps:
     by: agent                    # person 表示由人動手做，runner 會跳過
     gap: ""                      # 缺少的 skill，會列在 Skill 目錄頁
     deliver: log 的連結          # 要留給下一步的東西
+    asks: [{ name: loss, type: number }]   # 做這一步的人要提供的。type：text、lines、number、date、choice（加上 options）、file
     outputs: ["log-*.txt"]       # 必須用這些名稱附上，否則不能 `done`
     approvers: [leo]             # 開始前要誰核准，照順序。會自動打開 `gate.before`
     reviewers: [nina, "mia, @other"]   # 誰審核成果：先 nina，再由 mia 或執行者以外的人
@@ -177,7 +180,7 @@ steps:
     only_if: { step: run, results: [passed] }   # 不是這個結果就略過，只等它的步驟也一起略過
 ```
 
-- `{{name}}` 只做文字代換，沒有運算式。缺少輸入會被拒絕。
+- `{{name}}` 只做文字代換，沒有運算式。缺少必填的輸入會被拒絕，選填沒給的會寫成 `-`，檔案寫成 `名稱 (A-7)`。
 - 重複的 key、不存在的 `needs`、循環相依、不認得的欄位，存檔時就會被拒絕。
 - 每次存檔都是新的草稿版本。case 會一直使用開始時的那一版。
 - `outputs` 裡的 `*` 代表任意文字，不分大小寫，檔案和連結都算。Batonlane 只檢查有沒有附上，不檢查內容。
@@ -217,7 +220,9 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /tickets?state=&mine=`、`GET /tickets/{id}` | 任一 | `state` 可以重複 |
 | `POST /tickets/{id}/heartbeat` | lease | 續租 |
 | `POST /tickets/{id}/note` | lease | `text` |
-| `PUT /tickets/{id}/files/{name}?lease=` | lease | body 就是檔案內容，最大 5 MiB |
+| `PUT /uploads/{name}` | work | body 就是檔案內容，最大 `BATONLANE_MAX_FILE_MB`（預設 25）。回傳 `U-…`，當作 `inputs` 或 `values` 裡檔案欄位的值。只有本人能用，一天內沒用到就刪除 |
+| `POST /tickets/{id}/fill` | lease | `values`：這一步 `asks` 的值。檔案欄位收 `U-…`、連結，或同一個 case 的 `A-…`，可以是清單 |
+| `PUT /tickets/{id}/files/{name}?lease=` | lease | body 就是檔案內容，大小上限相同 |
 | `POST /tickets/{id}/links` | lease | `name`、`uri` |
 | `POST /tickets/{id}/done` | lease | `handoff`：`summary`（必填）、`decisions`、`next`、`risks`。可附 `skill_version`。`outputs` 還沒附齊時回 422，並列出缺少的名稱 |
 | `POST /tickets/{id}/ask` | lease | `text`，以及 `options`：最多 6 個可能的答案 |
@@ -253,7 +258,8 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /runs`、`GET /runs/{id}`、`GET /runs/{id}/calls/{n}` | 本人 | 自己開著的步驟；其中一個的對話、呼叫和正在寫的 `live` 文字；單一呼叫的完整結果 |
 | `POST /runs/{id}/say`、`/stop`、`/again` | 本人 | `text`，工作中也可以送；中斷；出問題後重試 |
 | `POST /runs/{id}/decide` | 本人 | `decisions`：每個等待中的呼叫 `n`，加上 `do`（`yes`、`no`，結果不明時還有 `already`）和 `reason` |
-| `PUT /runs/{id}/files/{name}` | 本人 | body 就是檔案內容，最大 5 MiB |
+| `POST /runs/{id}/fill` | 本人 | `values`：同上。必填的給齊之後 agent 才開始 |
+| `PUT /runs/{id}/files/{name}` | 本人 | body 就是檔案內容，大小上限相同 |
 | `POST /runs/{id}/done`、`/leave` | 本人 | `handoff`：完成這一步；`text`：交還 |
 
 不需登入：`/.well-known/jwks.json`、`/healthz`、`/readyz`、`/metrics`、`/`（dashboard）、`/install.py`、`/skill.tar.gz`、`/docs`。
@@ -285,7 +291,8 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | 資料表 | 內容 |
 |---|---|
 | `cases`、`tickets`、`ticket_deps` | 工作與先後順序。有 check constraint 保證 `running` 一定有租約 |
-| `questions`、`artifacts` | 問答；檔案與連結 |
+| `questions`、`artifacts` | 問答；檔案與連結。`ticket_id` 是空的代表開始時提供的 |
+| `uploads` | 已上傳、還沒用到的檔案，保留一天 |
 | `events` | 稽核紀錄 |
 | `workflows`、`schedules`、`resources` | 各版本的範本、定期排程、設備 |
 | `workflow_reviews` | 誰請誰審核哪個版本，以及結果 |

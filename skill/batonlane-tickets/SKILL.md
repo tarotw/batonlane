@@ -3,7 +3,7 @@ name: batonlane-tickets
 description: Work from the team's shared Batonlane ticket queue. Use when the user mentions Batonlane, a ticket like T-12 or a case like C-3, asks what to work on next, wants to start one of their workflows, wants to take over, continue, hand off, schedule or finish shared work, or when BATONLANE_TICKET is set in the environment. Also use to turn how the user works into a shared workflow.
 compatibility: Needs Python 3.9+ and network access to the Batonlane server.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Batonlane
@@ -26,14 +26,16 @@ in the browser. If it cannot reach the server, read `references/setup.md`.
 
 1. **Take one ticket.**
    - The user wants to start a workflow: `batonlane workflows` lists them, `batonlane start regression build=12`
-     begins one and takes its first step. Ask for inputs that are missing; do not guess them.
+     begins one and takes its first step. Ask for inputs that are missing; do not guess them. A file is uploaded with
+     `spec=@path/to/spec.pdf`, several with the same name again, and a very large one is given as a link.
    - The user named a ticket: `batonlane take T-12`. A case: `batonlane next --case C-3`.
    - The user describes the work in their own words, and it is not clear which ticket or workflow that is:
      `batonlane consult "their words"`.
    - Otherwise: `batonlane next`. If it says there is nothing to do, tell the user and stop.
    - An unattended worker (`BATONLANE_TICKET` is set) already holds one. `batonlane next` then prints that ticket.
 2. **Read what it prints** before you act: goal, what earlier steps decided, files, feedback. Get a file
-   with `batonlane fetch A-7`. Do not redo finished steps. If something there looks wrong, use `rework`.
+   with `batonlane fetch A-7`. If it lists something under `FILLED IN BY THE USER`, ask the user for what is missing and enter it with
+   `batonlane fill result=3.2 log=@bench.log`. Never make it up: `done` is refused until it is there. Do not redo finished steps. If something there looks wrong, use `rework`.
 3. **Do the work.** If the ticket says `SKILL TO USE`, use that skill. If you do not have it, tell the user
    and offer `batonlane skills --install NAME`; do not quietly do the step some other way. If it says
    `DONE BY HAND`, the user does it: tell them what is needed and record what they report. Save findings that would be costly to lose with
