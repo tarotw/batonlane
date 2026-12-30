@@ -191,3 +191,10 @@ def test_a_slow_answer_is_fetched_later_and_nobody_floods_the_model(tool_model, 
     assert w("GET", f"/consults/{first[0]}")["state"] == "thinking"
     for q in first:
         assert w("GET", f"/consults/{q}?wait=20")["result"]["answer"] == "Here it is."
+
+
+def test_it_does_not_propose_a_step_that_is_for_others(case, tool_model):
+    w, _, ids = case([step("a"), step("b", assignee="bob, eva")])
+    tool_model.answers = [advice("Take it", ("take", ids["b"])), advice("Never mind")]
+    assert answer(w, "What now?", ids["a"])["result"]["commands"] == []
+    assert "assigned to bob or eva" in seen(tool_model)

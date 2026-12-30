@@ -46,6 +46,7 @@ Interview the user. Ask one question at a time, and look things up instead of as
 Then write the file, read it back to the user in plain words, and save it with
 `batonlane workflows --save file.yaml`. It is stored as a draft that only its author sees. On its
 page in Batonlane they can try it and ask a colleague to pass it. You cannot open it to others.
+Nor can you archive or delete a workflow: its owner does that on the page *Workflows*.
 
 ```yaml
 name: regression

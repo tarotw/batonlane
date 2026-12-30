@@ -101,9 +101,10 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     expect(page.locator("main")).to_contain_text("試跑，只有你看得到")
     expect(page.locator("main")).to_contain_text("Run B42 on the bench")
     page.get_by_role("link", name="首頁").click()
-    expect(page.locator("[data-mine]")).to_contain_text("輪到你了")
-    page.locator("[data-mine]").get_by_text("改用我自己的 agent").click()
-    expect(page.locator("[data-mine]")).to_contain_text(re.compile(r"用 Batonlane 接手 T-\d+"))
+    mine = page.locator("[data-mine]", has_text="頁面流程 B42")  # other tests may have left her work too
+    expect(mine).to_contain_text("輪到你了")
+    mine.get_by_text("改用我自己的 agent").click()
+    expect(mine).to_contain_text(re.compile(r"用 Batonlane 接手 T-\d+"))
 
 
 def test_the_model_answers_later(folder, page_as, model):  # noqa: F811

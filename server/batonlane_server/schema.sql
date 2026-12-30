@@ -389,3 +389,16 @@ ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS replaced boolean NOT NULL DEFAULT
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS asks jsonb NOT NULL DEFAULT '[]';          -- what whoever does it fills in
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS answers jsonb NOT NULL DEFAULT '{}';       -- name: what was filled in
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS filling boolean NOT NULL DEFAULT false;       -- the agent waits for that
+
+-- --- workflows that were put away ---
+
+-- What is known about a workflow besides its versions. Most have no row here.
+CREATE TABLE IF NOT EXISTS workflow_shelf (
+  name        text PRIMARY KEY,
+  last_version int NOT NULL DEFAULT 0,   -- of the versions that were deleted. No number is given twice, because runs name it
+  owner       text,                      -- when the version that said so was deleted
+  archived_version int,                  -- the one that was open, and is again after a restore. NULL: not archived
+  archived_by text,
+  archived_at timestamptz,
+  CHECK ((archived_version IS NULL) = (archived_at IS NULL))
+);

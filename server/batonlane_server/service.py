@@ -38,6 +38,12 @@ TICKET_COLUMNS = """id, case_id, key, title, instructions, state, requires, reso
 # Fields of a step that only a person can fill in, and that are still empty.
 UNFILLED = """EXISTS (SELECT 1 FROM jsonb_array_elements(t.asks) a
   WHERE (a->>'required')::boolean AND NOT t.answers ? (a->>'name'))"""
+# Whose workflow `w` is: whoever wrote its first version.
+OWNER = """coalesce((SELECT owner FROM workflow_shelf o WHERE o.name=w.name),
+  (SELECT created_by FROM workflows o WHERE o.name=w.name ORDER BY version LIMIT 1))"""
+# Which versions `w` a person may read: those that are or were open, their own, and those that wait for a review.
+READABLE = """(w.state <> 'draft' OR w.created_by=%(me)s OR EXISTS (SELECT 1 FROM workflow_reviews r
+  WHERE r.workflow=w.name AND r.version=w.version AND r.closed_at IS NULL))"""
 # Since when a ticket has been waiting for a person. A deferred one starts to wait when its time has come.
 SINCE = "greatest(t.updated_at, t.not_before)"
 
@@ -304,11 +310,11 @@ def create_case(
     with db.tx() as c:
         label = None
         if workflow_name:
+            in_use(c, workflow_name)
             row = c.execute(
-                """SELECT source, version FROM workflows w
+                f"""SELECT source, version FROM workflows w
                    WHERE name=%(name)s AND CASE WHEN %(trial)s::int IS NULL THEN state='active'
-                     ELSE version=%(trial)s AND (state <> 'draft' OR created_by=%(me)s OR EXISTS (SELECT 1
-                       FROM workflow_reviews r WHERE r.workflow=w.name AND r.version=w.version AND r.closed_at IS NULL)) END""",
+                     ELSE version=%(trial)s AND {READABLE} END""",
                 {"name": workflow_name, "trial": trial, "me": actor.name},
             ).fetchone()
             if not row:
@@ -391,9 +397,12 @@ def save_workflow(actor: Actor, source: str) -> dict:
     actor.need("work")
     wf = workflow.parse(source)
     with db.tx() as c:
-        c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("workflow:" + wf.name,))
+        _lock_workflow(c, wf.name)
+        in_use(c, wf.name)
         v = c.execute(
-            "SELECT coalesce(max(version),0)+1 AS v FROM workflows WHERE name=%s", (wf.name,)
+            """SELECT 1 + greatest((SELECT max(version) FROM workflows WHERE name=%(n)s),
+                 (SELECT last_version FROM workflow_shelf WHERE name=%(n)s), 0) AS v""",
+            {"n": wf.name},
         ).fetchone()["v"]
         c.execute(
             "INSERT INTO workflows(name, version, state, source, created_by) VALUES (%s,%s,'draft',%s,%s)",
@@ -404,8 +413,29 @@ def save_workflow(actor: Actor, source: str) -> dict:
 
 
 def workflow_owner(c, name: str) -> str | None:
-    row = c.execute("SELECT created_by FROM workflows WHERE name=%s AND version=1", (name,)).fetchone()
-    return row and row["created_by"]
+    row = c.execute(f"SELECT {OWNER} AS owner FROM workflows w WHERE name=%s LIMIT 1", (name,)).fetchone()
+    return row and row["owner"]
+
+
+def _lock_workflow(c, name: str) -> None:
+    c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("workflow:" + name,))
+
+
+def _archived(c, name: str) -> dict | None:
+    return c.execute(
+        "SELECT * FROM workflow_shelf WHERE name=%s AND archived_at IS NOT NULL", (name,)
+    ).fetchone()
+
+
+def in_use(c, name: str) -> None:
+    """Raises if the workflow is archived: nothing about it changes until someone restores it."""
+    if _archived(c, name):
+        raise Conflict(f"the workflow '{name}' is archived. Restore it first")
+
+
+def _person(actor: Actor) -> bool:
+    """Someone who can answer for a decision, and not an agent on its own."""
+    return "approve" in actor.scopes or (actor.human and "work" in actor.scopes)
 
 
 def _may_open(c, actor: Actor, w: dict) -> str:
@@ -418,7 +448,7 @@ def _may_open(c, actor: Actor, w: dict) -> str:
     if "admin" in actor.scopes:
         return ""
     owner = workflow_owner(c, w["name"])
-    person = "approve" in actor.scopes or (actor.human and "work" in actor.scopes)  # not an agent on its own
+    person = _person(actor)
     if w["activated_by"]:  # back to a version that was reviewed before
         return (
             ""
@@ -443,7 +473,7 @@ def _may_open(c, actor: Actor, w: dict) -> str:
 
 
 def _version(c, name: str, version: int) -> dict:
-    c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("workflow:" + name,))
+    _lock_workflow(c, name)
     row = c.execute("SELECT * FROM workflows WHERE name=%s AND version=%s", (name, version)).fetchone()
     if not row:
         raise NotFound(f"no workflow {name}@{version}")
@@ -455,9 +485,9 @@ def _active(c, name: str) -> int | None:
     return row and row["version"]
 
 
-def _tell(c, kind: str, name: str, version: int, to: str | None, text: str) -> None:
+def _tell(c, kind: str, name: str, version: int | None, to: str | None, text: str) -> None:
     if config.WEBHOOK_URL:
-        link = f"{config.PUBLIC_URL}/#/review/{name}/{version}" if config.PUBLIC_URL else None
+        link = f"{config.PUBLIC_URL}/#/review/{name}/{version}" if config.PUBLIC_URL and version else None
         body = {"kind": kind, "workflow": name, "version": version, "title": name, "text": text, "to": to, "url": link}  # fmt: skip
         c.execute("INSERT INTO outbox(payload) VALUES (%s)", (Jsonb(body),))
 
@@ -481,6 +511,7 @@ def activate_workflow(actor: Actor, name: str, version: int) -> None:
     with db.tx() as c:
         if no := _may_open(c, actor, _version(c, name, version)):
             raise Forbidden(no)
+        in_use(c, name)
         _open_version(c, actor, name, version)
 
 
@@ -493,6 +524,7 @@ def ask_review(actor: Actor, name: str, version: int, reviewer: str | None, note
             raise Forbidden("only its author can ask for a review")
         if w["state"] != "draft":
             raise Conflict(f"{name}@{version} was open already")
+        in_use(c, name)
         owner = workflow_owner(c, name)
         reviewer = reviewer if owner == actor.name else owner
         if reviewer == actor.name:
@@ -556,13 +588,141 @@ def reviews(actor: Actor) -> list[dict]:
                  (SELECT source FROM workflows a WHERE a.name=r.workflow AND a.version=r.base) AS base_source,
                  (SELECT max(version) FROM workflows a WHERE a.name=r.workflow AND a.created_by=w.created_by) AS newest
                FROM workflow_reviews r JOIN workflows w ON w.name=r.workflow AND w.version=r.version
-               WHERE r.closed_at IS NULL OR r.approved IS NOT NULL ORDER BY r.workflow, r.version, r.id DESC"""
+               WHERE (r.closed_at IS NULL OR r.approved IS NOT NULL)
+                 AND NOT EXISTS (SELECT 1 FROM workflow_shelf s WHERE s.name=r.workflow AND s.archived_at IS NOT NULL)
+               ORDER BY r.workflow, r.version, r.id DESC"""
         ).fetchall()
         for r in rows:
             r["may"] = r["closed_at"] is None and not _may_open(c, actor, r)
             r["owner"] = workflow_owner(c, r["name"])
     rows = [r for r in rows if not r["closed_at"] or actor.name in (r["created_by"], r["decided_by"])]
     return sorted(rows, key=lambda r: r["asked_at"], reverse=True)[:200]
+
+
+# --- putting workflows away -----------------------------------------------------------------------
+#
+# Runs keep a copy of every step, so none of this touches a run, open or finished.
+
+
+def _own_workflow(c, actor: Actor, name: str) -> None:
+    """The workflow, locked, if this person may put it away: its owner, or an administrator."""
+    _lock_workflow(c, name)
+    seen = c.execute(
+        f"SELECT 1 FROM workflows w WHERE name=%(n)s AND ({READABLE} OR %(admin)s) LIMIT 1",
+        {"n": name, "me": actor.name, "admin": "admin" in actor.scopes},
+    ).fetchone()
+    if not seen:
+        raise NotFound(f"no workflow '{name}'")
+    if "admin" in actor.scopes:
+        return
+    if (owner := workflow_owner(c, name)) != actor.name:
+        raise Forbidden(f"this workflow belongs to {owner}, who has to agree to changes")
+    if not _person(actor):
+        raise Forbidden("a person has to decide this, on the web page")
+
+
+def archive_workflow(actor: Actor, name: str) -> None:
+    """Nobody can start or change it any more. Its versions stay, so that it can come back as it was."""
+    with db.tx() as c:
+        _own_workflow(c, actor, name)
+        in_use(c, name)
+        version = _active(c, name)
+        if version is None:
+            raise Conflict(f"'{name}' was never open to others. Delete it instead")
+        # Everything that lists workflows to start, old copies of the skill included, looks for the active version.
+        c.execute("UPDATE workflows SET state='retired' WHERE name=%s AND version=%s", (name, version))
+        c.execute(
+            """INSERT INTO workflow_shelf(name, archived_version, archived_by, archived_at) VALUES (%s,%s,%s,now())
+               ON CONFLICT (name) DO UPDATE SET archived_version=excluded.archived_version,
+                 archived_by=excluded.archived_by, archived_at=excluded.archived_at""",
+            (name, version, actor.name),
+        )
+        for r in c.execute(  # like a review that its author took back: they can ask again after a restore
+            "UPDATE workflow_reviews SET closed_at=now() WHERE workflow=%s AND closed_at IS NULL RETURNING version, asked_by",
+            (name,),
+        ).fetchall():
+            if r["asked_by"] != actor.name:
+                _tell(c, "workflow-archived", name, r["version"], r["asked_by"], f"archived by {actor.name}, so your change is not reviewed")  # fmt: skip
+        _event(c, None, None, "workflow.archived", actor, {"name": name, "version": version})
+
+
+def restore_workflow(actor: Actor, name: str) -> None:
+    with db.tx() as c:
+        _own_workflow(c, actor, name)
+        shelf = _archived(c, name)
+        if not shelf:
+            raise Conflict(f"the workflow '{name}' is not archived")
+        c.execute(
+            "UPDATE workflows SET state='active' WHERE name=%s AND version=%s",
+            (name, shelf["archived_version"]),
+        )
+        c.execute(
+            "UPDATE workflow_shelf SET archived_version=NULL, archived_by=NULL, archived_at=NULL WHERE name=%s",
+            (name,),
+        )
+        _event(c, None, None, "workflow.restored", actor, {"name": name, "version": shelf["archived_version"]})  # fmt: skip
+
+
+def _delete_versions(c, name: str, versions: list[int]) -> None:
+    c.execute(
+        """INSERT INTO workflow_shelf(name, last_version) VALUES (%s,%s)
+           ON CONFLICT (name) DO UPDATE SET last_version=greatest(workflow_shelf.last_version, excluded.last_version)""",
+        (name, max(versions)),
+    )
+    c.execute("DELETE FROM workflow_reviews WHERE workflow=%s AND version = ANY(%s)", (name, versions))
+    c.execute("DELETE FROM workflows WHERE name=%s AND version = ANY(%s)", (name, versions))
+
+
+def delete_workflow(actor: Actor, name: str) -> None:
+    """Every version, for good. It has to be archived first, so that one wrong click never destroys anything."""
+    with db.tx() as c:
+        _own_workflow(c, actor, name)
+        if not _archived(c, name):
+            raise Conflict(f"archive the workflow '{name}' before you delete it")
+        rows = c.execute("SELECT version, state, created_by FROM workflows WHERE name=%s", (name,)).fetchall()
+        for who in {r["created_by"] for r in rows if r["state"] == "draft"} - {actor.name}:
+            _tell(
+                c, "workflow-deleted", name, None, who, f"deleted by {actor.name}, with your versions of it"
+            )
+        _delete_versions(c, name, [r["version"] for r in rows])
+        # Whoever takes the name next starts something new: it has another owner, and nothing comes along.
+        c.execute(
+            """UPDATE workflow_shelf SET owner=NULL, archived_version=NULL, archived_by=NULL, archived_at=NULL
+               WHERE name=%s""",
+            (name,),
+        )
+        c.execute(
+            "UPDATE suggestions SET closed_by=%s, closed_at=now() WHERE workflow=%s AND closed_at IS NULL",
+            (actor.name, name),
+        )
+        c.execute(
+            "UPDATE schedules SET enabled=false, last_error=%s WHERE workflow=%s",
+            (f"the workflow '{name}' was deleted", name),
+        )
+        _event(c, None, None, "workflow.deleted", actor, {"name": name, "versions": [r["version"] for r in rows]})  # fmt: skip
+
+
+def delete_drafts(actor: Actor, name: str) -> None:
+    """All versions that this person wrote and that were never open. What others use stays as it is."""
+    with db.tx() as c:
+        _lock_workflow(c, name)
+        rows = c.execute(
+            "SELECT version FROM workflows WHERE name=%s AND created_by=%s AND state='draft'",
+            (name, actor.name),
+        ).fetchall()
+        if not rows:
+            raise NotFound(f"you have no version of '{name}' that was never open")
+        if not (_person(actor) or "admin" in actor.scopes):
+            raise Forbidden("a person has to decide this, on the web page")
+        owner, versions = workflow_owner(c, name), [r["version"] for r in rows]
+        _delete_versions(c, name, versions)
+        # A workflow that others use keeps its owner, also when the first version was one of these.
+        c.execute(
+            """UPDATE workflow_shelf SET owner = CASE WHEN EXISTS (
+                 SELECT 1 FROM workflows WHERE name=%(n)s AND state <> 'draft') THEN %(owner)s END WHERE name=%(n)s""",
+            {"n": name, "owner": owner},
+        )
+        _event(c, None, None, "workflow.drafts-deleted", actor, {"name": name, "versions": versions})
 
 
 # --- claiming and working -------------------------------------------------------------------------
@@ -678,7 +838,10 @@ def note(actor: Actor, ticket_id: str, lease: str, text: str) -> None:
 
 def _missing(c, t: dict) -> list[str]:
     """The promised results that nobody attached. `*` in a name stands for anything."""
-    names = [r["name"] for r in c.execute("SELECT name FROM artifacts WHERE ticket_id=%s", (t["id"],))]
+    names = [
+        r["name"]
+        for r in c.execute("SELECT name FROM artifacts WHERE ticket_id=%s AND NOT replaced", (t["id"],))
+    ]
 
     def there(want: str) -> bool:
         pattern = ".*".join(map(re.escape, want.split("*")))
@@ -1006,7 +1169,8 @@ def suggestions(actor: Actor, name: str | None = None) -> list[dict]:
             """SELECT g.id, g.workflow, g.version, g.ticket_id, t.key AS step, t.title AS step_title, t.case_id,
                  g.text, g.created_by, g.created_at
                FROM suggestions g JOIN tickets t ON t.id=g.ticket_id JOIN cases s ON s.id=t.case_id
-               WHERE g.closed_at IS NULL AND (%(name)s::text IS NULL OR g.workflow=%(name)s)
+               WHERE g.closed_at IS NULL AND EXISTS (SELECT 1 FROM workflows w WHERE w.name=g.workflow AND w.version=g.version)
+                 AND (%(name)s::text IS NULL OR g.workflow=%(name)s)
                  AND ('*' = ANY(%(p)s) OR s.project = ANY(%(p)s))
                  AND (s.trial_of IS NULL OR s.trial_of=%(me)s) ORDER BY g.id LIMIT 200""",
             {"name": name, "p": actor.projects, "me": actor.name},
@@ -1319,12 +1483,10 @@ def put_resource(actor: Actor, name: str, capacity: int) -> None:
 
 def table(actor: Actor, name: str) -> list[dict]:
     sql = {
-        "workflows": """SELECT name, version, state, source, created_by, activated_by, created_at,
-                          (SELECT created_by FROM workflows o WHERE o.name=w.name AND o.version=1) AS owner
-                        FROM workflows w
-                        WHERE state <> 'draft' OR created_by=%(me)s OR %(admin)s OR EXISTS (SELECT 1 FROM workflow_reviews r
-                          WHERE r.workflow=w.name AND r.version=w.version AND r.closed_at IS NULL)
-                        ORDER BY name, version DESC""",
+        "workflows": f"""SELECT w.name, version, state, source, created_by, activated_by, created_at, {OWNER} AS owner,
+                          archived_at, archived_by, archived_version
+                        FROM workflows w LEFT JOIN workflow_shelf s ON s.name=w.name
+                        WHERE {READABLE} OR %(admin)s ORDER BY w.name, version DESC""",
         "schedules": "SELECT * FROM schedules WHERE '*' = ANY(%(p)s) OR project = ANY(%(p)s) ORDER BY name",
         "resources": """SELECT name, capacity, (SELECT count(*) FROM tickets
                           WHERE state='running' AND r.name = ANY(resources)) AS in_use FROM resources r ORDER BY name""",

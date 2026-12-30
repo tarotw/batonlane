@@ -197,6 +197,8 @@ steps:
   檔案和紀錄。這不是演練：核准的動作會真的送到其他系統。
 - **作者不能開放自己的版本。** 要由另一位有 `approve` 的人通過；有指定人選時，只有那位可以。
 - **修改別人的工作流由擁有者決定**，也就是存下第一個版本的人。
+- 擁有者可以[封存、還原和刪除](builder.md#封存與刪除)，但必須是本人（網頁登入或有 `approve`），只有 `work` 的 agent token 不行。封存把開放的版本改成
+  `retired` 並記在 `workflow_shelf`，所以任何只找 `active` 的程式，包含舊的 skill，都不會再列出它。刪除過的版本號不會再用，名稱可以由別人重新使用。
 - 擁有者可以換回以前開放過的版本。`admin` token 可以開放任何版本，只有 `work` 的 token 都不行。
 - 審核針對送審當時開放的版本。期間換過版本，決定會被拒絕，由作者重新送審。
 
@@ -240,6 +242,9 @@ server 的 `/docs` 另有可以互動的說明。
 | `GET /reviews` | 任一 | 等待審核的版本（附原本的版本），以及自己送審的結果 |
 | `POST`、`DELETE /workflows/{name}/{version}/review` | work，限作者 | `reviewer`、`note`：送出審核；收回 |
 | `POST /workflows/{name}/{version}/decision` | approve，不能是作者 | `approve`、`comment`，退回時必須附意見。期間換過版本就回 409 |
+| `POST /workflows/{name}/archive`、`/restore` | 擁有者本人或 admin | 封存；還原原本開放的版本。封存期間，執行、試跑、修改和審核都回 409 |
+| `DELETE /workflows/{name}` | 擁有者本人或 admin | 永久刪除所有版本。沒有先封存就回 409 |
+| `DELETE /workflows/{name}/drafts` | 本人 | 刪除自己寫的、從未開放的版本 |
 | `GET /schedules`、`PUT /schedules/{name}` | 任一、approve | `cron`、`timezone`、`workflow`、`project`、`title`、`inputs`、`enabled` |
 | `GET /resources`、`PUT /resources/{name}?capacity=` | 任一、admin | |
 | `POST /tokens`、`DELETE /tokens/{principal}` | admin | `principal`、`scopes`、`projects`、`label` |
@@ -296,6 +301,7 @@ schema 在 [`schema.sql`](../../server/batonlane_server/schema.sql)，每次啟�
 | `events` | 稽核紀錄 |
 | `workflows`、`schedules`、`resources` | 各版本的範本、定期排程、設備 |
 | `workflow_reviews` | 誰請誰審核哪個版本，以及結果 |
+| `workflow_shelf` | 封存的工作流、用過的最大版本號，以及第一版刪除後的擁有者 |
 | `tokens` | SHA-256 雜湊、scope、project |
 | `skills`、`catalog_status` | skill 目錄 |
 | `suggestions` | 執行過工作流的人提出的改善建議 |

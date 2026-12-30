@@ -221,6 +221,8 @@ def parse(source: str) -> Workflow:
         raise Invalid(f"workflow is not valid YAML: {e}") from None
     except ValidationError as e:
         raise Invalid(problems(e)) from None
+    except (ValueError, RecursionError) as e:  # a date that does not exist, or lists in lists in lists
+        raise Invalid(f"workflow cannot be read: {e}") from None
 
 
 def fill(text: str, inputs: dict) -> str:

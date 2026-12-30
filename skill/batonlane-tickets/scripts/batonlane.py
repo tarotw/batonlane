@@ -709,9 +709,14 @@ def new(args):
 
 def start(args):
     """Create a case from a workflow and take its first step, if that step is the user's."""
-    rows = [w for w in call("GET", "/v1/workflows") if w["state"] == "active"]
+    everything = call("GET", "/v1/workflows")
+    rows = [w for w in everything if w["state"] == "active"]
     w = next((w for w in rows if w["name"] == args.workflow), None)
     if not w:
+        if any(x["name"] == args.workflow and x.get("archived_at") for x in everything):
+            raise Fail(
+                f"the workflow '{args.workflow}' is archived. Its owner can restore it on the web page"
+            )
         raise Fail(
             f"no active workflow '{args.workflow}'. There are: {', '.join(x['name'] for x in rows) or 'none'}"
         )
@@ -853,6 +858,9 @@ def workflows(args):
             "Try it and ask a colleague for a review on its page."
         )
     rows = call("GET", "/v1/workflows")
+    for w in rows:
+        if w.get("archived_at"):
+            w["state"] = "archived"
     if args.show:
         rows = [w for w in rows if w["name"] == args.show][:1]
         return out(args, rows, rows[0]["source"] if rows else "No such workflow.")

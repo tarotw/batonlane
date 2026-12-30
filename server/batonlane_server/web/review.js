@@ -172,7 +172,7 @@ function changeReview(r) {
 
 /* --- on the page of a workflow: a version of one's own that others cannot use yet --- */
 
-function ownVersion(w, asked, owner) {
+function ownVersion(w, asked, owner, discard) {
   const id = "/workflows/" + encodeURIComponent(w.name) + "/" + w.version + "/review", foreign = owner !== me.name;
   const area = h("div", {}), problem = h("div", { class: "problem", role: "alert" });
   const waiting = asked && !asked.closed_at, back = asked && asked.approved === false;
@@ -185,7 +185,7 @@ function ownVersion(w, asked, owner) {
       foreign ? "" : field(t("Who should review it?"), who), people, field(t("What is it, or what did you change?"), why),
       h("div", { class: "actions" }, h("button", { type: "button", id: "ask-review", onclick: () => act(area, id, { reviewer: who.value.trim().toLowerCase() || null, note: why.value.trim() }, t("The review was asked for.")).then(() => { who.value = ""; }) }, t("Ask for the review")))]));
   return h("section", { class: "panel own", id: "own" }, h("div", { class: "row" }, h("h2", {}, t("Your version {n} is not open yet", { n: w.version })), h("span", { class: "state" }, t("Only you can see it")),
-    h("button", { type: "button", class: "small-button push", onclick: () => design(w.name, w.version) }, t("Go on changing it"))),
+    h("span", { class: "push row" }, h("button", { type: "button", class: "small-button", onclick: () => design(w.name, w.version) }, t("Go on changing it")), discard)),
     back && h("p", { class: "message bad" }, icon("alert"), h("span", { class: "text" }, t("Your workflow was sent back by {who}: {text}", { who: asked.decided_by, text: asked.comment }))),
     h("p", {}, t("Try it first. Only you see a trial, all steps are yours, and nobody has to review it. What you approve in other systems really happens.")),
     starter(w, true), h("h3", {}, t("Ask someone to review it")), area);
@@ -193,6 +193,8 @@ function ownVersion(w, asked, owner) {
 
 /* What the server says, for people who read Chinese. What is not here is shown as it came. */
 const SERVER_ZH = [
+  [/^the workflow '(.+)' is archived\. Restore it first$/, "工作流「$1」已封存，要先還原才能執行或修改。"], [/^the workflow '(.+)' is not archived$/, "工作流「$1」沒有封存，可能剛剛已經還原了。"], [/^archive the workflow '(.+)' before you delete it$/, "請先封存工作流「$1」，再刪除。"], [/^'(.+)' was never open to others\. Delete it instead$/, "「$1」還沒開放過，可以直接刪除。"],
+  [/^a person has to decide this, on the web page$/, "這要由本人在網頁上決定。"], [/^the workflow '(.+)' was deleted$/, "工作流「$1」已刪除。"],
   [/^you wrote this version, so someone else has to review it$/, "這一版是你寫的，要由別人審核。"], [/^this workflow belongs to (.+), who has to agree to changes$/, "這條工作流是 $1 的，要改需要對方同意。"], [/^(.+) was asked to review this$/, "已經指定由 $1 審核。"],
   [/^name someone else as the reviewer$/, "請指定別人審核，不能是自己。"], [/^nobody is waiting for a review of .+$/, "這個審核已經結束了，請重新整理。"], [/^the workflow was changed since this was asked.*$/, "送審之後，工作流已經換了新版。請退回，讓對方從新版改起。"], [/^.+ was open already$/, "這一版已經開放過了。"],
   [/^this token does not have the '(.+)' scope$/, "你沒有「$1」權限。"], [/^there is already a workflow '(.+)', by (.+)\. Choose another name$/, "已經有同名的工作流「$1」，作者是 $2。請換一個名稱。"], [/^the draft changed in the meantime$/, "草稿剛剛被改過了，請再試一次。"], [/^Batonlane is still working on your last answer$/, "Batonlane 還在處理你的上一個回答。"],

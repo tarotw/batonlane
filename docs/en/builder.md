@@ -121,6 +121,23 @@ workflow's page, and *Change* starts the conversation with it. Press *Handled* w
 
 Until then everyone goes on with the version from before. An administrator can open any version. Connected agents can only save drafts.
 
+### Archiving and deleting
+
+On every card of the page *Workflows*, and at the top of a workflow's own page. Only its owner and an `admin` see the buttons.
+
+- **Archive**: for a workflow that is no longer used, but worth keeping. Nobody can start, try, change or review it, and
+  agents and the skill no longer list it. *Archived*, at the end of the page, has **Restore**, which brings back the same
+  version. Reviews that were waiting are taken back, and can be asked for again after a restore.
+- **Delete for good**: only after archiving. Every version is gone, also those that colleagues have not opened yet. This cannot
+  be undone.
+- **Delete**: versions that were never open to others need no archiving. This deletes the ones you wrote. The version that
+  everyone uses stays.
+
+**The records of all runs stay.** Every run has its own copy of the steps, so work that is going on is finished as usual.
+
+A schedule that uses the workflow stands still while it is archived, says why on its page, and goes on with its next time
+after a restore. Deleting the workflow turns the schedule off.
+
 ## Signing in with LDAP
 
 Put these in `.env` (Compose) or in the secret `batonlane-settings` (Kubernetes). Values with `$` need single quotes in `.env`.

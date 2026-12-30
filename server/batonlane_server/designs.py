@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from . import catalog, config, db, directory, grill, interviewer, llm, work, workflow
 from .errors import Conflict, Invalid, NotFound, Unavailable
-from .service import Actor, _event, save_workflow, suggestions, workflow_owner
+from .service import READABLE, Actor, _event, in_use, save_workflow, suggestions, workflow_owner
 from .workflow import Draft
 
 log = logging.getLogger("batonlane")
@@ -111,10 +111,11 @@ def create(actor: Actor, lang: str, base: str | None, version: int | None = None
     heard = suggestions(actor, base)[-20:] if base else []
     with db.tx() as c:
         if base:
+            in_use(c, base)
             row = c.execute(
-                """SELECT source FROM workflows WHERE name=%s AND (%s::int IS NULL OR version=%s)
-                   ORDER BY (state='active') DESC, version DESC LIMIT 1""",
-                (base, version, version),
+                f"""SELECT source FROM workflows w WHERE name=%(base)s AND (%(v)s::int IS NULL OR version=%(v)s)
+                     AND ({READABLE} OR %(admin)s) ORDER BY (state='active') DESC, version DESC LIMIT 1""",
+                {"base": base, "v": version, "me": actor.name, "admin": "admin" in actor.scopes},
             ).fetchone()
             if not row:
                 raise NotFound(f"no workflow '{base}'")

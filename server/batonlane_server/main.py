@@ -13,8 +13,11 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -107,6 +110,24 @@ app = FastAPI(title="Batonlane", version="0.3.0", lifespan=lifespan)
 @app.exception_handler(BatonlaneError)
 def _batonlane_error(_: Request, e: BatonlaneError):
     return JSONResponse({"detail": str(e)}, e.status)
+
+
+@app.exception_handler(psycopg.DataError)
+@app.exception_handler(UnicodeEncodeError)
+def _not_storable(request: Request, e: Exception):
+    """A NUL, which logs from devices contain, half a character, or a number that is far too large."""
+    log.warning("%s %s was refused: %s", request.method, request.url.path, e)
+    return JSONResponse(
+        {"detail": "this contains a character or a number that cannot be stored, such as a NUL. Take it out"},
+        422,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+def _not_valid(_: Request, e: RequestValidationError):
+    """Like FastAPI's own answer, but it can also quote a text with half a character in it."""
+    body = json.dumps({"detail": jsonable_encoder(e.errors())})
+    return Response(body, 422, media_type="application/json")
 
 
 COOKIE = "batonlane_session"
@@ -832,7 +853,7 @@ def close_suggestion(a: Me, sid: int):
 def workflows(a: Me):
     rows = service.table(a, "workflows")
     for w in rows:
-        if w["state"] == "active" or w["created_by"] == a.name:
+        if w["state"] == "active" or w["version"] == w["archived_version"] or w["created_by"] == a.name:
             w["about"] = _about(w["source"])
     return rows
 
@@ -849,6 +870,32 @@ async def save_workflow(a: Me, request: Request):
 def activate(a: Me, name: str, version: int):
     service.activate_workflow(a, name, version)
     return {"state": "active"}
+
+
+@app.post("/v1/workflows/{name}/archive")
+def archive_workflow(a: Me, name: str):
+    service.archive_workflow(a, name)
+    return {"ok": True}
+
+
+@app.post("/v1/workflows/{name}/restore")
+def restore_workflow(a: Me, name: str):
+    service.restore_workflow(a, name)
+    return {"ok": True}
+
+
+@app.delete("/v1/workflows/{name}")
+def delete_workflow(a: Me, name: str):
+    """For good. Only a workflow that is archived."""
+    service.delete_workflow(a, name)
+    return {"ok": True}
+
+
+@app.delete("/v1/workflows/{name}/drafts")
+def delete_drafts(a: Me, name: str):
+    """The caller's own versions that were never open to others."""
+    service.delete_drafts(a, name)
+    return {"ok": True}
 
 
 @app.get("/v1/reviews")
