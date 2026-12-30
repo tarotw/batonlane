@@ -667,7 +667,9 @@ def test_the_page(lab, page_as, tool_model):  # noqa: F811
         "Let us write the report.",
     ]
     page.goto(page.url.split("#")[0] + "#/cases/" + case["id"])
+    page.locator(".node", has_text="Scripted").click()
     expect(page.locator("main")).to_contain_text("runs scripts")
+    page.locator(".node", has_text="Run the suite").click()
     page.get_by_role("button", name="Do it here").first.click()
     log = page.locator("#run-log")
     expect(log.locator(".bubble b")).to_have_text("bold")

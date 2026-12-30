@@ -28,7 +28,7 @@ the ticket, in whatever tool they use, and sees what was decided and which files
 
 [Watch the introduction: 85 seconds, with subtitles](docs/video/batonlane-en.mp4). Also in [Chinese](docs/video/batonlane-zh-TW.mp4).
 
-![The workflow builder: an interview on the left, the finished steps with their skills and owners on the right](docs/images/builder-en.png)
+![The workflow builder: the steps as a graph with a lane for every person, and the interview next to it](docs/images/builder-en.png)
 
 ## Why Batonlane
 

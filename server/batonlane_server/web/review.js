@@ -25,7 +25,7 @@ const REVIEW_ZH = {
   "If you pass it, everyone can run it.": "通過後，同事都能執行它。", "{n} changes. Until you pass it, everyone goes on with the version from before.": "改了 {n} 個地方。通過前，大家用的還是原本的版本。",
   "What {who} says about it": "{who} 的說明", "Pass and open it": "通過並開放", "Pass and use the new version": "通過並換成新版", "Send back to {who}": "退回給 {who}", "Comment (needed to send it back) ": "意見（退回時必填）",
   "Write what has to change.": "請先寫下意見，對方才知道要改什麼。", "{id} is open to everyone now.": "{id} 已開放給大家使用。", "{id} is sent back.": "{id} 已退回。", "Try it yourself first": "先自己試跑看看",
-  "changed": "改動", "new": "新增", "Steps that are taken out": "拿掉的步驟", "Not said": "沒有說明", "nobody has to": "不用審核", "approves before it starts": "開始前核准", "reviews the result": "完成後審核", "nothing": "無", "Description": "用途", "Asked for at the start": "開始時要填",
+  "Every step in detail": "每一步的細節", "changed": "改動", "new": "新增", "Steps that are taken out": "拿掉的步驟", "Not said": "沒有說明", "nobody has to": "不用審核", "approves before it starts": "開始前核准", "reviews the result": "完成後審核", "nothing": "無", "Description": "用途", "Asked for at the start": "開始時要填",
   "What you asked for": "你送出的", "Open to everyone": "大家都能用", "Only you can see it": "只有你看得到", "Waiting for {who}": "等 {who} 審核", "Sent back": "被退回", "anyone who may review": "有核准權限的同事",
   "Your version {n} is not open yet": "你的第 {n} 版還沒開放", "Try it first. Only you see a trial, all steps are yours, and nobody has to review it. What you approve in other systems really happens.": "先試跑一次。試跑只有你看得到，每一步都由你做，不用別人審核。但你在其他系統核准的動作會真的執行。",
   "Start a trial": "開始試跑", "Trial": "試跑", "Trial, only you see it": "試跑，只有你看得到", "Ask someone to review it": "請人審核", "When it does what you want, someone else looks at it. Then everyone can run it.": "確定好用之後，請另一位同事看過，大家就能執行它。",
@@ -163,7 +163,8 @@ function changeReview(r) {
     h("p", { class: "soft" }, c ? t("{n} changes. Until you pass it, everyone goes on with the version from before.", { n: c.n }) : t("If you pass it, everyone can run it.")),
     r.note && h("div", { class: "quote" }, h("p", { class: "key" }, t("What {who} says about it", vars)), text(r.note)),
     c ? c.whole.length > 0 && h("div", { class: "quote" }, wasNow(c.whole)) : r.about.description && text(r.about.description),
-    flow(r.about.steps, null, c && c.steps),
+    h("div", { class: "stage alone" }, graph("change-" + r.name + r.version, r.about.steps, { inputs: r.about.inputs, diffs: c && c.steps, film: () => preview(r.about.steps, r.about.inputs) })),
+    h("details", { open: true, "data-k": "steps" + r.name + r.version }, h("summary", {}, t("Every step in detail")), flow(r.about.steps, null, c && c.steps)),
     c && c.gone.length > 0 && h("div", { class: "quote" }, h("p", { class: "key" }, t("Steps that are taken out")), h("ul", {}, c.gone.map((s) => h("li", {}, h("del", {}, s.title))))),
     me.human && h("details", { "data-k": "try" + r.name + r.version }, h("summary", {}, t("Try it yourself first")), starter(r, true)),
     area);

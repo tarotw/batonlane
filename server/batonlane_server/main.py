@@ -333,6 +333,7 @@ def _web_file(name: str, kind: str) -> None:
 
 
 _web_file("builder.js", "text/javascript")
+_web_file("graph.js", "text/javascript")
 _web_file("run.js", "text/javascript")
 _web_file("review.js", "text/javascript")
 _web_file("batonlane.css", "text/css")

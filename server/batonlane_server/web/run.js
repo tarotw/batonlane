@@ -276,15 +276,13 @@ function leavingCard() {
 
 /* All steps of this run, who does them, and where this one is. */
 function drawRail() {
-  const { ticket: x, case: c } = R, all = c.tickets.filter((s) => s.state !== "superseded"), i = all.findIndex((s) => s.id === x.id);
+  const { ticket: x, case: c } = R, all = current(c), i = all.findIndex((s) => s.id === x.id);
   const next = all.find((s) => s.needs.includes(x.id));
   const then = x.gate_after ? t("then {who} reviews it", { who: reviewing(x.reviewer) }) : next && (next.assignee === me.name ? t("then you go on") : t("then {who} goes on", { who: next.assignee || t("anyone who is free") }));
   document.getElementById("run-where").replaceChildren(...[t("Step {i} of {n}", { i: i + 1, n: all.length }) + (then ? "，" + then : ""), trial(c)].filter(Boolean).flatMap((y) => [y, " "]));
-  document.getElementById("run-rail").replaceChildren(h("ol", { class: "rail", "aria-label": t("Steps") }, all.map((s, k) => {
-    const done = ["done", "skipped"].includes(s.state);
-    return h("li", { class: s.id === x.id ? "now" : done ? "ok" : "", "aria-current": s.id === x.id ? "step" : null }, h("span", { class: "no" }, done ? icon("check", true) : String(k + 1)),
-      h("span", {}, s.title, h("small", {}, [done || s.state === "review" ? s.worked_by : s.lease_owner || s.assignee || t("anyone who is free"), ["review", "approval", "waiting", "failed"].includes(s.state) && t(s.state)].filter(Boolean).join(" · "))));
-  })));
+  const g = graph("run-" + c.id, runSteps(c), { small: true, plain: true, now: x.key, select: (key) => { if (key !== x.key) { picked = { id: c.id, key }; location.hash = "#/cases/" + c.id; } } });
+  const at = document.getElementById("run-rail");
+  if (g.parentNode !== at) at.replaceChildren(g);
 }
 function drawStep() {
   const root = document.getElementById("run-step");

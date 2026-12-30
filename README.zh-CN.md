@@ -27,7 +27,7 @@ Batonlane 让人和 AI 编程 agent 一起完成耗时较长的工作。一个�
 
 [观看介绍视频：90 秒，中文配音，繁体字幕](docs/video/batonlane-zh-TW.mp4)。也有[英文版](docs/video/batonlane-en.mp4)。
 
-![创建工作流的页面：左侧是访谈，右侧是成形的步骤，以及各步骤的 skill 和负责人](docs/images/builder-zh-TW.png)
+![创建工作流的页面：流程图上每个人一条泳道，旁边是访谈](docs/images/builder-zh-TW.png)
 
 ## 为什么需要 Batonlane
 

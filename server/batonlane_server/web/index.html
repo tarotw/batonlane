@@ -11,6 +11,7 @@
 <div id="app"></div>
 <noscript>The dashboard needs JavaScript.</noscript>
 <script src="/builder.js"></script>
+<script src="/graph.js"></script>
 <script src="/run.js"></script>
 <script src="/review.js"></script>
 <script>
@@ -121,6 +122,8 @@ const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", run: "M7 4.5l12 7.5-12 7.5z", flow: "M4 4h6v5H4zM14 15h6v5h-6zM7 9v8.5h7", cases: "M3 8h18v11H3zM9 8V5h6v3M3 13h18",
   skills: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", schedule: "M4 6h16v14H4zM4 10.5h16M8 3.5V8M16 3.5V8", agent: "M3 5h18v14H3zM7 9.5l3 2.5-3 2.5M13 15h4",
   right: "M5 12h14M13 6l6 6-6 6", next: "M9.5 6l6 6-6 6", plus: "M12 5v14M5 12h14", find: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4.5 4.5", check: "M5 12.5l4.5 4.5L19 7.5", alert: "M12 4l9.5 16h-19zM12 10v4.5M12 17v.4",
+  baton: "M6.2 17.8L17.8 6.2M4.6 15.4l4 4M15.4 4.6l4 4", gate: "M12 3l7 2.8v5.4c0 4.6-2.9 7.8-7 9.8-4.1-2-7-5.2-7-9.8V5.8zM9 11.8l2.2 2.2 3.9-4.2", flag: "M6 21V4h12l-2.5 4 2.5 4H6", clip: "M8 12.5l6-6a3 3 0 014.3 4.3l-8 8a5 5 0 01-7-7L11 4.2",
+  pause: "M8.5 5v14M15.5 5v14", back: "M14.5 6l-6 6 6 6", minus: "M5 12h14", close: "M6 6l12 12M18 6L6 18", again: "M19 12a7 7 0 11-2.2-5.1M19 3.5V8h-4.5", fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5", turn: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4", list: "M9 6h11M9 12h11M9 18h11M4.5 6v.1M4.5 12v.1M4.5 18v.1",
 };
 function icon(name, small) {
   const make = (tag, props) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); return e; };
@@ -250,13 +253,14 @@ async function show(force) {
     seen = "";
     try { await count(); return await (page === "run" ? runPage(id) : build(id)); } catch (e) { return e instanceof Gone ? undefined : frame(PAGES[1], h("p", { class: "message bad", role: "alert" }, e.message)); }
   }
-  let data, content;
+  let data, content, broad;
   try {
     const [load] = await Promise.all([page === "cases" && id ? caseData(id) : found[2].load(id), ["", "review"].includes(found[0]) ? null : count()]);
     data = JSON.stringify([location.hash, load, todo, turns]);
     if (mine !== visit) return;
-    timer = setTimeout(refresh, 15000);
+    timer = setTimeout(refresh, page === "cases" && id && load.c.state === "open" ? 4000 : 15000); // a run is watched while it goes on
     if (!force && data === seen) return;
+    broad = ["cases", "workflows"].includes(page) && !!id; // a graph needs room
     content = page === "cases" && id ? casePage(load) : page === "workflows" && id ? workflowPage(load, id) : found[2](load);
   } catch (e) {
     if (e instanceof Gone || mine !== visit) return;
@@ -268,7 +272,7 @@ async function show(force) {
   const open = new Set([...document.querySelectorAll("details[open][data-k]")].map((d) => d.dataset.k));
   if (seen && JSON.parse(seen)[0] !== location.hash) open.clear();
   seen = data || "";
-  frame(found, content);
+  frame(found, content, broad);
   document.querySelectorAll("details[data-k]").forEach((d) => { if (open.has(d.dataset.k)) d.open = true; });
   for (const [id, value] of drafts) { const x = value && document.getElementById(id); if (x) { x.value = value; x.dispatchEvent(new Event("input")); } }
 }
@@ -276,23 +280,24 @@ async function show(force) {
 function refresh() {
   const writing = [...document.querySelectorAll("textarea, [data-keep]")].some((x) => x.value.trim() || x === document.activeElement);
   if (document.hidden || writing) timer = setTimeout(refresh, 5000);
-  else show(false);
+  else return show(false);
+  if (!document.hidden && picked && location.hash === "#/cases/" + picked.id) caseData(picked.id).then((d) => { if (document.querySelector("#case-graph .graph")) caseGraph(d); }).catch(() => {}); // the graph goes on
 }
 function frame(current, content, broad) {
   document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
   document.title = t(current[1]) + " · Batonlane";
   const message = h("div", { id: "flash", role: "status" });
   const app = document.getElementById("app");
-  app.className = "framed";
+  app.className = "framed" + (broad === "full" ? " slim" : "");
   app.replaceChildren(
     h("header", {}, brand(),
       h("nav", { "aria-label": t("Menu") }, [1, 2].map((part) => [part === 2 && h("small", {}, t("More")), PAGES.filter((p) => p[4] === part).map((p) => {
         const n = { "": turns, review: todo }[p[0]];
-        return h("a", { href: "#/" + p[0], "aria-current": p === current ? "page" : null }, icon(p[3]), t(p[1]), n > 0 && h("span", { class: "count" }, n > 99 ? "99+" : String(n)));
+        return h("a", { href: "#/" + p[0], title: broad === "full" && t(p[1]), "aria-current": p === current ? "page" : null }, icon(p[3]), t(p[1]), n > 0 && h("span", { class: "count" }, n > 99 ? "99+" : String(n)));
       })])),
       h("div", { class: "account" }, h("span", { class: "avatar", "aria-hidden": "true" }, me.name.slice(0, 2)), h("div", {}, h("b", { title: me.name }, me.name),
         h("span", { class: "links small" }, languageButton(), h("button", { class: "link quiet", onclick: signOut }, t("Sign out")))))),
-    h("main", { class: broad && "broad" }, message,
+    h("main", { class: broad === "full" ? "full" : broad && "broad" }, message,
       !mayDecide() && !me.human && h("p", { class: "message plain" }, t("This token can look but not decide. Sign in with a token that has the approve scope to act here.")),
       content));
   if (innerWidth <= 860) app.querySelector("nav a[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -423,6 +428,13 @@ async function caseData(id) {
   }
   return { c, log };
 }
+/* The step that is shown next to the graph: the one the person clicked on, or else the one that is up now. */
+let picked = null;
+function stepOfInterest(c, now) {
+  const mine = (x) => (PENDING.includes(x.state) ? mayDecide() && !forOthers({ ...x, started_by: c.created_by }) : ["ready", "running"].includes(x.state) && [x.lease_owner, x.assignee].includes(me.name));
+  return now.find(mine) || now.find((x) => PENDING.includes(x.state)) || now.find((x) => ["running", "ready"].includes(x.state)) || now[now.length - 1];
+}
+const caseGraph = ({ c, log }) => graph("case-" + c.id, runSteps(c), { selected: picked.now, select: (key) => { picked.key = key; show(true); }, inputs: Object.keys(c.inputs), loops: runLoops(c, log), replay: true, filmName: "Replay this run", film: () => replay(c, log) });
 function casePage({ c, log }) {
   const lastFailure = (id) => { const e = log.filter((x) => x.ticket_id === id && ["ticket.failed", "ticket.rejected"].includes(x.type)).pop(); return e && (e.data.reason || e.data.comment); };
   const step = (x, i) => h("div", { class: "step counted" + (x.state === "superseded" ? " old" : ""), id: x.id },
@@ -430,7 +442,7 @@ function casePage({ c, log }) {
     h("div", { class: "row" }, h("b", {}, x.title), h("span", { class: "push" }, state(x.state))),
     h("p", { class: "small soft" }, [
       x.lease_owner ? t("Held by {who}", { who: x.lease_owner + (x.lease_platform ? " (" + x.lease_platform + ")" : "") }) : x.worked_by && ["done", "review"].includes(x.state) ? t("Done by {who}", { who: x.worked_by }) : x.assignee && t("For {who}", { who: x.assignee }),
-      x.state === "blocked" && t("After step {ids}", { ids: x.needs.map((n) => c.tickets.filter((s) => s.state !== "superseded").findIndex((s) => s.id === n) + 1).filter(Boolean).join(", ") }),
+      x.state === "blocked" && t("After step {ids}", { ids: x.needs.map((n) => now.findIndex((s) => s.id === n) + 1).filter(Boolean).join(", ") }),
       x.skill && t("Skill: {name}", { name: x.skill_version ? t("{name}, version {version}", { name: x.skill, version: x.skill_version }) : x.skill }), x.reviewer && t("Reviewer: {who}", { who: reviewer(x.reviewer) }), x.by === "person" && t("By hand"),
       x.resources.length > 0 && t("Equipment") + ": " + x.resources.join(", "),
     ].filter(Boolean).join(" · ")),
@@ -443,7 +455,9 @@ function casePage({ c, log }) {
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),
       q.answer ? [h("p", { class: "small soft" }, t("ticket.answered") + " · " + q.answered_by), text(q.answer)] : h("p", { class: "soft" }, t("Not answered yet")))),
     decide({ ...x, started_by: c.created_by, options: (c.questions.find((q) => q.ticket_id === x.id && !q.answer) || {}).options }));
-  const old = c.tickets.filter((x) => x.state === "superseded"), counts = {};
+  const now = current(c), old = c.tickets.filter((x) => x.state === "superseded"), counts = {};
+  if (picked?.id !== c.id) picked = { id: c.id, key: null };
+  picked.now = now.some((x) => x.key === picked.key) ? picked.key : stepOfInterest(c, now)?.key;
   for (const x of c.tickets) counts[x.state] = (counts[x.state] || 0) + 1;
   const cancel = h("div", {}, h("div", { class: "problem", role: "alert" }), h("button", { class: "stop", onclick: () =>
     confirm(t("Cancel this run? Every unfinished step stops. This cannot be undone.")) && act(cancel, "/cases/" + encodeURIComponent(c.id) + "/cancel", { text: "Cancelled on the dashboard" }, t("{id} cancelled.", { id: c.title })) }, t("Cancel this run")));
@@ -451,9 +465,11 @@ function casePage({ c, log }) {
     title(c.title, c.goal && h("span", { class: "text" }, c.goal), [trial(c), " ", state(c.state)], ["cases", "Runs", c.title]),
     c.state === "open" && h("p", { class: "message plain" }, turn({ ...c, now: c.tickets.filter((x) => ["ready", "running", ...PENDING].includes(x.state)) })),
     c.trial_of && c.state === "done" && trialDone(c),
+    h("div", { class: "heading" }, h("h2", {}, t("Steps")), viewSwitch(() => show(true))),
+    view === "list" ? h("div", { class: "panel" }, now.map(step))
+      : h("div", { class: "stage" }, h("div", { id: "case-graph" }, caseGraph({ c, log })), h("div", { class: "panel" }, now.filter((x) => x.key === picked.now).map((x) => step(x, now.indexOf(x))))),
     facts([["Progress", progress(counts)], ["Started by", c.created_by], ["Created", log.length > 0 && when(log[0].at)],
       ["Inputs", Object.entries(c.inputs).map(([k, v]) => k + " = " + v).join(", ")]]),
-    h("h2", {}, t("Steps")), h("div", { class: "panel" }, c.tickets.filter((x) => x.state !== "superseded").map(step)),
     old.length > 0 && h("details", { class: "panel", "data-k": "old" }, h("summary", {}, t("Earlier versions ({n})", { n: old.length })), old.map(step)),
     h("details", { class: "panel", "data-k": "tech" }, h("summary", {}, t("Technical details")), facts([["Number", c.id], ["Workflow", c.workflow], ["Project", c.project], ["Steps", c.tickets.map((x) => x.id + " " + x.title).join(", ")]])),
     h("h2", {}, t("History")),

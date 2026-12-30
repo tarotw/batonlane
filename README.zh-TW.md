@@ -28,7 +28,7 @@ Batonlane 讓人和 AI coding agent 一起完成耗時的工作。一個人在 C
 
 [觀看介紹影片：90 秒，有字幕](docs/video/batonlane-zh-TW.mp4)。也有[英文版](docs/video/batonlane-en.mp4)。
 
-![建立工作流的頁面：左邊是訪談，右邊是成形的步驟，以及各步驟的 skill 和負責人](docs/images/builder-zh-TW.png)
+![建立工作流的頁面：流程圖上每個人一條泳道，旁邊是訪談](docs/images/builder-zh-TW.png)
 
 ## 為什麼需要 Batonlane
 

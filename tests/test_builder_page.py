@@ -50,6 +50,8 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     answer(page, "新 build 要測試")
     answer(page, "Write a test plan\nRun tests on the bench\n寄信給客戶")
     page.get_by_role("button", name="全部採用").click()
+    expect(page.locator(".node")).to_have_count(3)
+    page.get_by_role("button", name="清單").click()
     cards = page.locator(".card")
     expect(cards.nth(0)).to_contain_text("test-planner")
     expect(cards.nth(1)).to_contain_text("bench-runner")
@@ -123,6 +125,8 @@ def test_the_model_answers_later(folder, page_as, model):  # noqa: F811
     assert page.locator(".bubble").count() == 1
     page.locator("#answer").press("Enter")
     expect(page.locator(".bubble").last).to_contain_text("onerror")
+    expect(page.locator(".node")).to_contain_text("onerror")
+    page.get_by_role("button", name="List", exact=True).click()
     expect(page.locator(".card")).to_contain_text("onerror")
     assert page.locator("main img").count() == 0 and "owned" not in page.title()
     model.answers = [500]
@@ -185,7 +189,7 @@ def test_the_page_says_what_was_looked_up(folder, page_as, tool_model):  # noqa:
     page.get_by_role("button", name="建立工作流").click()
     answer(page, "新 build 要測試")
     expect(page.locator(".bubble").last).to_contain_text("查閱了：test-planner")
-    expect(page.locator(".card").first).to_contain_text("test-planner")
+    expect(page.locator(".node").first).to_contain_text("test-planner")
 
 
 def test_the_person_confirms_what_the_model_understood(folder, page_as, model):  # noqa: F811
