@@ -74,7 +74,8 @@ def work(got):
     folder.mkdir(parents=True)
     (folder / "ticket.json").write_text(json.dumps(got, ensure_ascii=False, default=str))
     env = {**os.environ, "BATONLANE_TICKET": tid, "BATONLANE_LEASE": lease, "BATONLANE_PLATFORM": PLATFORM,
-           "BATONLANE_STATE_DIR": str(folder / ".batonlane")}  # fmt: skip
+           "BATONLANE_STATE_DIR": str(folder / ".batonlane"),
+           "PWD": str(folder)}  # fmt: skip  # OpenCode 1.x works where PWD says, not where it was started
     argv = [a.replace("{prompt}", PROMPT.format(id=tid)) for a in AGENTS[KIND]]
     log(event="start", ticket=tid)
     p = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, start_new_session=True)

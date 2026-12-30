@@ -182,6 +182,19 @@ def clip(text, n):
     return text if len(text) <= n else text[:n] + f"... [{len(text) - n} more characters, use --full]"
 
 
+def only_when(t):
+    """A step on one of several ways says so, or its person is told to expect work that may never come."""
+    if not t.get("only_if_step"):
+        return ""
+    if t["state"] == "skipped":
+        return " (left out: the result was another one)"
+    return (
+        f" only if {t['only_if_step']} ends with: {' / '.join(t['only_if_results'])}"
+        if t["state"] == "blocked"
+        else ""
+    )
+
+
 def case_text(c, full=False, skip=None):
     n = 100_000 if full else 1200
     lines = [f"CASE {c['id']} [{c['state']}] {c['title']}"]
@@ -199,6 +212,8 @@ def case_text(c, full=False, skip=None):
             + (f", {who}" if who else "")
             + ")"
             + (f" needs {', '.join(t['needs'])}" if t["state"] == "blocked" else "")
+            + (f" result: {t['result']}" if t.get("result") else "")
+            + only_when(t)
         )
         if t["id"] != skip and t["handoff"] and t["state"] in ("done", "review", "ready"):
             h = t["handoff"]
@@ -232,8 +247,10 @@ def ticket_text(t):
     if t["resources"]:
         lines.append(f"Reserved for you while you hold it: {', '.join(t['resources'])}")
     if t["feedback"]:
-        lines.append(f"\nFEEDBACK TO ADDRESS\n{t['feedback']}")
-    if t["previous"]:
+        sent = t.get("supersedes") and f"Sent back from {t['supersedes']} " in t["feedback"]
+        head = "WHY THIS STEP RUNS AGAIN (check that it is solved now)" if sent else "FEEDBACK TO ADDRESS"
+        lines.append(f"\n{head}\n{t['feedback']}")
+    if t["previous"] and (t["previous"]["handoff"] or t["previous"]["artifacts"]):
         old = t["previous"]
         lines.append(
             f"\nEARLIER VERSION {old['id']} (start from it, do not trust the part that was sent back)"
@@ -371,7 +388,25 @@ def next_(args):
     if r:
         got(args, r)
     else:
-        out(args, None, "Nothing to do right now.")
+        out(args, None, "Nothing to do right now." + why_not())
+
+
+WAITING = {
+    "approval": "a person must approve it first, on the web page under Review",
+    "blocked": "the steps before it are not finished",
+    "review": "it is done, and a person reviews it on the web page under Review",
+    "waiting": "it waits for an answer, on the web page",
+}
+
+
+def why_not():
+    """What the user has coming, so that the agent can say what they wait for."""
+    q = urllib.parse.urlencode([("mine", "true"), *(("state", s) for s in WAITING)])
+    rows = sorted(call("GET", f"/v1/tickets?{q}"), key=lambda t: list(WAITING).index(t["state"]))
+    lines = [
+        f"{t['id']} {t['title']} ({t['case_id']} {t['case_title']}): {WAITING[t['state']]}" for t in rows[:5]
+    ]
+    return "\nComing up for this user:\n" + "\n".join(lines) if lines else ""
 
 
 def take(args):
@@ -566,9 +601,13 @@ def fail(args):
 
 
 def rework(args):
-    finish(
-        args, "rework", "{tid} was sent back. New tickets: {new_tickets}", target=args.target, text=args.text
-    )
+    tid, r = act(args, "rework", target=args.target, text=args.text)
+    forget(tid)
+    print(f"{tid} was sent back. These steps are done again:")
+    for x in r["new_tickets"]:
+        t = call("GET", f"/v1/tickets/{x}")
+        who = t["assignee"] or ", ".join(t["candidates"]) or "anyone"
+        print(f"{x} {t['title']} ({t['state']}, {who})")
 
 
 def new(args):

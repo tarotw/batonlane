@@ -143,6 +143,7 @@ about ten minutes. Then try the [examples](examples/README.md).
 | [Building workflows](docs/en/builder.md) | The interview, LDAP sign-in, the skill catalog, connecting a language model |
 | [Doing steps on the web page](docs/en/web-steps.md) | Connecting other systems, who is calling, what is confirmed |
 | [Technical reference](docs/en/technical.md) | Architecture, states, scheduling rules, HTTP API, database, security |
+| [Moving it into a company](docs/zh-TW/handover.md) (Chinese) | Bringing it into a closed network, connecting GPT-6.2 Sol and OpenCode, three evaluations |
 | [What has been verified](docs/en/acceptance.md) | Test results, and what nobody has tried yet |
 
 ## Status

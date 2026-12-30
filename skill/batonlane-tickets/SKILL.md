@@ -82,7 +82,7 @@ true and run it again. Never invent something to satisfy it. Say what failed or 
 ## Rules
 
 - **Only people approve.** If a ticket is waiting for approval or an answer, tell the user it is waiting
-  on the dashboard. Do not look for another way to do that step.
+  on the web page, under Review. Do not start that step or look for another way to do it.
 - **`consult` gives advice, not permission.** Check it against the ticket. Before a command it proposes that ends or takes a
   ticket, tell the user, unless they told you to go on by yourself.
 - **If a command says you no longer hold the ticket, stop.** Someone else has it. Do not take it again

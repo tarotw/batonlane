@@ -109,14 +109,16 @@ For shared tickets, cases (T-12, C-3) or "what should I work on", use the batonl
 
 ### OpenCode
 
-不用設定，預設權限就會直接執行。如果你把 `permission.bash` 設成 `ask`，它每次都會問。
+不用設定，預設權限就會直接執行。如果你把 `permission.bash` 設成 `ask`，它每次都會問。用 1.19.6 和 2.7.0 都完整跑過一次接力。
+
+要讓 OpenCode 使用公司 gateway 上的 GPT-6.2 Sol，設定檔的寫法在[移入公司內部](handover.md#4-接上-opencode)。
 
 ## 4. 確認裝好了
 
 ```sh
 python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py whoami          # alice (scopes: work), holding: nothing
 codex sandbox -- python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py whoami   # 在 Codex 的 sandbox 裡，結果要一樣
-opencode debug skill                                                  # 清單裡有 batonlane-tickets
+opencode debug skill                                                  # 清單裡有 batonlane-tickets（OpenCode 1.x 才有這個指令）
 ```
 
 Claude Code 請輸入 `/`，找找看有沒有 `batonlane-tickets`。然後對任何一個工具說：**「接下來做什麼？」**
@@ -216,7 +218,7 @@ agent 不能核准。遇到關卡時，它會告訴你正在等待，再由人�
 ```sh
 docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=@anthropic-ai/claude-code -t batonlane-runner-claude:0.3.0 .
 docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=@openai/codex             -t batonlane-runner-codex:0.3.0 .
-docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=opencode-ai               -t batonlane-runner-opencode:0.3.0 .
+docker build -f deploy/docker/runner.Dockerfile --build-arg AGENT_PACKAGE=opencode-ai@1.19.6        -t batonlane-runner-opencode:0.3.0 .
 ```
 
 啟動。`BATONLANE_TOKEN` 和模型的金鑰放在 `runner.env`，權限設成 600：
@@ -243,7 +245,9 @@ docker run -d --name batonlane-runner --cap-drop ALL --security-opt no-new-privi
 
 每個 runner 要用自己的 `work` token，並限定 project，因為它啟動的 agent 讀得到這個 token。
 
-**目前狀態：** 容器和 `command` 模式跑過。`claude`、`codex`、`opencode` 模式**還沒有搭配真實模型試過**。
+OpenCode 要使用公司的模型時，把設定檔掛進容器：`-v $PWD/opencode.json:/opencode.json:ro -e OPENCODE_CONFIG=/opencode.json`。
+
+**目前狀態：** 容器搭配 `command` 和 `opencode`（1.19.6，模型的回答是事先寫好的）都跑過。`claude`、`codex` 模式還沒跑過，三種都**還沒有搭配真實模型試過**。
 
 ## 7. 其他 agent 與既有服務
 
