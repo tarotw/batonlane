@@ -135,6 +135,7 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 | [第一次使用](docs/zh-TW/quickstart.md) | 在自己的電腦上花十分鐘走一遍，不需要語言模型 |
 | [範例](examples/README.zh-TW.md) | 可以直接複製的小工作流：退回、核准、同時進行、用程式當 worker |
 | [安裝 server](docs/zh-TW/install.md) | Docker、Kubernetes、token、排程、通知、備份、升級 |
+| [從 OpenCode 執行工作流](docs/zh-TW/opencode.md) | 給使用者：設定、從頭到尾走一次、可以怎麼說、遇到問題 |
 | [接上 agent](docs/zh-TW/agents.md) | 安裝 skill、agent 之間怎麼交接、無人值守的 worker |
 | [建立工作流](docs/zh-TW/builder.md) | 訪談、LDAP 登入、skill 目錄、接上語言模型 |
 | [在網頁上執行步驟](docs/zh-TW/web-steps.md) | 連接其他系統、身分、確認 |

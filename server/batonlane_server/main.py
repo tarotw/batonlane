@@ -379,6 +379,7 @@ _web_file("asks.js", "text/javascript")
 _web_file("graph.js", "text/javascript")
 _web_file("run.js", "text/javascript")
 _web_file("review.js", "text/javascript")
+_web_file("guide.js", "text/javascript")
 _web_file("batonlane.css", "text/css")
 _web_file("icon.svg", "image/svg+xml")
 

@@ -5,6 +5,7 @@ Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it
 
 | Command | What it does |
 |---|---|
+| `guide` | For a new user: what waits for them, which workflows they can start, and what they can say |
 | `start WORKFLOW [name=value ...] [--title T] [--project P]` | Start a workflow and take its first step. A file: `name=@path`, or a link |
 | `next [--case C-3] [--can a,b] [--hold 4h] [--wait 25]` | Take the next ticket you can do |
 | `take T-12 [--takeover]` | Take one ticket. `--takeover` moves your own running ticket here from another machine |
@@ -15,7 +16,7 @@ Durations look like `30m`, `2h`, `1d`. If you hold more than one ticket, name it
 | `attach FILE [--name N]`, `attach --uri URL --name N` | Attach a file (up to 25 MiB, unless the server says otherwise), or a link |
 | `fill name=value [name=@path ...]` | Enter what the user gave for the fields of this step. Again with the same name for several files, or to correct it |
 | `fetch A-7 [-o path]` | Download a file into the current folder, under its own name. An existing file is kept |
-| `done -f handoff.json`, `done --summary "text"` | Finish. May say once what the next step would miss; the second time it finishes |
+| `done -f handoff.json`, `done --summary "text"` | Finish. May say once what the next step would miss; the second time it finishes. Then says who goes on |
 | `done ... --result "passed"` | For a step that lists results: how it turned out. It decides what comes next |
 | `ask "question" [--option "A" --option "B"]` | Park until a person answers. Options become buttons, up to 6 |
 | `consult "question" [-t T-12]` | Ask Batonlane's agent. Without `-t`: about the ticket you hold, if it is one. It needs a language model on the server |

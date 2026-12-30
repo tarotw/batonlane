@@ -28,7 +28,7 @@ been tested yet.
 | Tool | Where it reads the skill | What the installer does |
 |---|---|---|
 | Codex | `~/.agents/skills/batonlane-tickets` | Puts the files here |
-| OpenCode | The same folder. It also reads `~/.claude/skills` | Nothing more |
+| OpenCode | The same folder. It also reads `~/.claude/skills` | Also puts the command `/batonlane` in `~/.config/opencode/commands/batonlane.md` |
 | Claude Code | `~/.claude/skills/batonlane-tickets` | Links to the folder above, or copies it where links are not allowed |
 
 **For one project only:** set `BATONLANE_INSTALL_HOME` to the project folder. The files then go to its `.agents/skills` and
@@ -53,7 +53,7 @@ nothing secret enters the conversation. `--can` lists what this machine can do, 
 out. It matters when a step says `requires: [lab]`: only workers that offer `lab` get it from `next`.
 
 The login is stored in `~/.batonlane/config.json`, readable only by you. All three tools share it. It is valid for
-90 days; *Connect your own agent* on the web page lists your connections and can end them.
+90 days; *Use your own agent* on the web page lists your connections and can end them.
 
 If your server has no company sign-in, the command asks for a token instead. Then run it in your own terminal, not through
 the agent, and use a token with only the `work` scope.
@@ -113,6 +113,8 @@ For shared tickets, cases (T-12, C-3) or "what should I work on", use the batonl
 
 ### OpenCode
 
+**For users, see [running workflows from OpenCode](opencode.md):** from installing to the end of a workflow.
+
 Nothing to set. Its default permissions run the script without asking. If you have set `permission.bash` to `ask`, it
 will ask each time. A whole relay was run with 1.19.6 and with 2.7.0.
 
@@ -159,6 +161,7 @@ You talk to your agent as usual. It runs the commands. (`batonlane` stands for `
 
 | You say | The agent runs | Effect |
 |---|---|---|
+| `/batonlane` in OpenCode, or "How does Batonlane work?" | `batonlane guide` | Shows what waits for you, which workflows you can start, and what you can say |
 | "What should I work on next?" | `batonlane next` | You hold the ticket. Nobody else can take it |
 | "Take T-12" | `batonlane take T-12` | The same, for one ticket |
 | "Save that finding" | `batonlane note "…"` | Kept on the ticket, even if this session is lost |

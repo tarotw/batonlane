@@ -15,6 +15,7 @@
 <script src="/graph.js"></script>
 <script src="/run.js"></script>
 <script src="/review.js"></script>
+<script src="/guide.js"></script>
 <script>
 "use strict";
 /* Everything on this page that came from the server is written with textContent. Never use innerHTML here. */
@@ -255,7 +256,7 @@ let todo = 0, turns = 0; // shown in the menu: what waits for a review, and runs
 const count = async () => { try { counted(await waits_()); } catch (e) { if (e instanceof Gone) throw e; } };
 /* The last part says where it is in the menu. Schedules work, but are left out until people know the rest. */
 const PAGES = [["", "Home", home, "home", 1], ["workflows", "Workflows", workflows, "flow", 1], ["cases", "Runs", cases, "run", 1], ["review", "Review", review, "check", 1],
-  ["skills", "Skills", skills, "skills", 2], ["agents", "Connect your own agent", agents, "agent", 2], ["schedules", "Schedules", schedules, "schedule", 0]];
+  ["skills", "Skills", skills, "skills", 2], ["agents", "Use your own agent", agents, "agent", 2], ["schedules", "Schedules", schedules, "schedule", 0]];
 
 async function show(force) {
   if (!me) { try { me = await get("/me"); } catch (e) { return e instanceof Gone ? undefined : login(e.message); } }
@@ -469,7 +470,7 @@ function casePage({ c, log }) {
     x.outputs.length > 0 && !x.handoff && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
     x.asks.length > 0 && !["done", "review", "skipped"].includes(x.state) && h("p", { class: "small text" }, t("Asked for") + ": " + fieldsOf(x.asks)), given(x),
     x.deliver && !x.handoff && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver),
-    byHand(x) && x.by === "person" ? handForm(c, x) : [runButton(x), x.state === "ready" && forMe(x) && ownAgent(x),
+    byHand(x) && x.by === "person" ? handForm(c, x) : [runButton(x), (x.state === "running" || (x.state === "ready" && forMe(x))) && ownAgent(x),
       byHand(x) && x.state === "ready" && h("details", { "data-k": "hand" + x.id }, h("summary", { class: "small" }, t("I did it myself, and only write down the result")), handForm(c, x))],
     x.result && turnedOut(x), x.handoff && handoff(x.handoff), files(filesOf(c, x.id)),
     c.questions.filter((q) => q.ticket_id === x.id).map((q) => h("div", { class: "quote" }, h("p", { class: "key" }, t("Question") + " · " + q.asked_by), text(q.question),

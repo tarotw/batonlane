@@ -39,7 +39,7 @@ const BUILDER_ZH = {
   "“{step}” goes back to “{to}”: {when}": "「{step}」發現「{when}」時，退回「{to}」", "“{step}” is only done when “{asked}” ended with: {results}": "「{asked}」的結果是「{results}」，才做「{step}」", "“{step}” ends with “{results}”: “{next}” comes next, as always": "「{step}」的結果是「{results}」時，照常接著做「{next}」", "“{step}” ends with “{results}”: nothing is done after it": "「{step}」的結果是「{results}」時，後面都不做，到此結束",
   "Nothing goes back, and every step is always done.": "沒有退回，也沒有分路，每一步都會做。", "Comes at the end": "最後一起確認", "people": "同事名單", "equipment": "設備清單", "workflows": "現有的工作流", "Who approves": "由誰核准", "Who reviews": "由誰審核", "Comes after": "接在哪些步驟之後", "Close": "收合", "Remove step": "移除步驟", "Add a step after this": "在後面加一步",
   "Start it": "開始這條工作流", "Title": "標題", "Start here": "開始執行", "Copy": "複製", "Copied": "已複製",
-  "Use Batonlane to start the workflow {name}": "用 Batonlane 開始工作流 {name}", "Use Batonlane to take {id}": "用 Batonlane 接手 {id}",
+  "Use Batonlane to take {id}": "用 Batonlane 接手 {id}",
   "Versions": "版本", "Fill in {name}.": "請填寫 {name}。",
   "Search": "搜尋", "No skill fits this search.": "沒有符合的 skill。", "The catalog is empty.": "目錄是空的。", "An administrator points Batonlane at the repository or folder with everyone's skills. People can also publish their own.": "管理員把 Batonlane 指到放大家 skill 的 git repo 或資料夾就會出現。每個人也可以自己發布。",
   "Used in {list}": "用在 {list}", "published by {who}": "由 {who} 發布", "Others": "其他", "Show SKILL.md": "顯示 SKILL.md", "{n} skills hardly say what they do": "有 {n} 個 skill 的說明太短，看不出能做什麼", "The interview chooses a skill by its description. One sentence about what goes in and what comes out makes these easier to find.": "訪談會依說明來挑 skill。補一句「需要什麼、產出什麼」，就更容易被挑到。",
@@ -47,10 +47,10 @@ const BUILDER_ZH = {
   "Used in a workflow, but not in the catalog: {list}": "工作流有用到、但目錄裡沒有：{list}", "{n} folders could not be read": "有 {n} 個資料夾讀不進來", "Publish a skill": "發布一個 skill",
   "Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.": "貼上整份 SKILL.md。所有人都看得到。其他檔案不會上傳，所以有腳本的 skill 請放到共用的 repo。",
   "{id} is in the catalog.": "{id} 已加入目錄。", "Remove": "移除", "{id} is removed.": "{id} 已移除。", "Remove {id} from the catalog?": "要把 {id} 從目錄移除嗎？",
-  "Connect an agent": "連接 agent", "1. Install the skill. It works for Claude Code, Codex and OpenCode.": "1. 安裝 skill，Claude Code、Codex、OpenCode 都能用。", "2. Connect. The command shows a link and a code, and you confirm here.": "2. 連線。指令會顯示連結和代碼，回到這裡確認。",
+  
   "Connected": "已連接的", "Nothing is connected yet.": "還沒有連接任何 agent。", "until {when}": "有效到 {when}", "Disconnect": "中斷連接", "Disconnect {id}? Agents there can no longer use Batonlane under your name.": "要中斷 {id} 嗎？那裡的 agent 就不能再用你的名義使用 Batonlane。", "{id} is disconnected.": "{id} 已中斷。",
   "Connect this agent?": "要連接這個 agent 嗎？", "Only confirm if you just started this yourself, and the code is the same as on your screen.": "只有在這是你自己剛剛發起、而且代碼和你畫面上的相同時才確認。", "It can take steps and finish them under your name. It cannot approve anything.": "它可以用你的名義接步驟、完成步驟，但不能核准任何事。",
-  "Yes, connect it": "確認連接", "It is connected. Go back to your agent.": "連接完成，回到你的 agent 就可以了。", "This agent is already connected.": "這個 agent 已經連接了。",
+  "Yes, connect it": "確認連接", "This agent is already connected.": "這個 agent 已經連接了。",
   "Files or links that must be attached": "必須附上的檔案或連結", "One name per line. The step cannot be finished without them. * stands for anything, as in log-*.txt.": "一行一個名稱，沒附上就不能完成這一步。* 代表任意文字，例如 log-*.txt。",
   "Who decides": "誰來決定", "anyone who may approve": "任何有核准權限的人", "someone other than its author": "非執行者本人", "Must be attached": "必須附上",
   "Suggestions from people who ran it": "執行過的人提出的建議", "Handled": "已處理", "Press Change to work these in. Batonlane then starts the conversation with them.": "按「修改」就能把這些納入，Batonlane 會從這些建議開始對話。", "{n} suggestions": "{n} 則建議",
@@ -524,7 +524,7 @@ async function publish() {
 async function design(base, version) {
   await guard(async () => { location.hash = "#/build/" + (await (await api("POST", "/designs", { lang, base, version })).json()).id; });
 }
-workflows.load = async () => { const [list, drafts, ideas, asked] = await Promise.all([get("/workflows"), get("/designs"), get("/suggestions"), get("/reviews")]); return { list, drafts, ideas, asked }; };
+workflows.load = async () => { const [list, drafts, ideas, asked, tools] = await Promise.all([get("/workflows"), get("/designs"), get("/suggestions"), get("/reviews"), get("/agents")]); return { list, drafts, ideas, asked, connected: tools.length > 0 }; };
 /* The person's own newest version, if it is newer than the one that everyone uses. */
 function ownNewest(versions) {
   const active = versions.find((w) => w.state === "active"), own = versions.find((w) => w.state === "draft" && w.created_by === me.name);
@@ -606,7 +606,7 @@ function mayOpen(w) {
   if (w.activated_by && w.owner === me.name) return true;
   return mayDecide() && w.created_by !== me.name && w.owner === w.created_by && !w.activated_by;
 }
-function workflowPage({ list, ideas, asked }, name) {
+function workflowPage({ list, ideas, asked, connected }, name) {
   const versions = list.filter((w) => w.name === name), active = versions.find((w) => w.state === "active"), away = lastOpen(versions), own = away ? null : ownNewest(versions);
   if (!versions.length) return h("p", { class: "message bad" }, t("This workflow does not exist. It may have been deleted."));
   const owner = versions[0].owner, w = active || own || away;
@@ -615,7 +615,7 @@ function workflowPage({ list, ideas, asked }, name) {
     away && h("div", { class: "panel", id: "away" }, h("p", {}, t("Archived by {who}. Nobody can start or change it. Runs that were going on are finished as usual.", { who: away.archived_by })),
       mayPutAway(owner) && h("div", { class: "actions" }, restoreButton(name, called(away), "go"), deleteButton(name, called(away), "stop"))),
     own && ownVersion(own, reviewOf(asked, own), owner, discardButton(name, called(own), neverOpen(versions), "small-button")),
-    w && stepsOf("wf-" + name, (own || w).about, own && active ? changesOf(active.about, own.about).steps : null, active && starter(active)),
+    w && stepsOf("wf-" + name, (own || w).about, own && active ? changesOf(active.about, own.about).steps : null, active && starter(active, false, connected)),
     heard(ideas.filter((x) => x.workflow === name), !away && (mayDecide() || owner === me.name)),
     h("details", { class: "panel", "data-k": "versions", open: !w }, h("summary", {}, t("Versions")), versions.map((w) => {
       const id = w.name + "@" + w.version, area = h("div", { class: "step" }), x = reviewOf(asked, w);
@@ -633,13 +633,14 @@ function workflowPage({ list, ideas, asked }, name) {
   ];
 }
 /* Fill in what differs each time, and the first step opens right away. A trial belongs to one person alone. */
-function starter(w, trial) {
+function starter(w, trial, connected) {
   const at = (trial ? "try-" + w.name + w.version : "in") + "-";
   const form = askForm(w.about.fields, at + "f");
   const name = h("input", { id: at + "-title", maxlength: 200, placeholder: called(w), "data-keep": true });
   const project = h("input", { id: at + "-project", class: "project", value: me.projects.includes("*") ? "default" : me.projects[0] || "default", required: true });
   const go = h("button", { class: "go" }, t(trial ? "Start a trial" : "Start here"));
-  return h("form", { class: trial ? "quote" : "panel", onsubmit: async (e) => {
+  const elsewhere = !trial && startElsewhere(w, form, connected);
+  return h("form", { class: trial ? "quote" : "panel", oninput: () => elsewhere && elsewhere.draw(), onsubmit: async (e) => {
     e.preventDefault();
     go.disabled = true;
     const label = go.textContent, box = e.target;
@@ -662,7 +663,7 @@ function starter(w, trial) {
   } },
     !trial && h("h3", {}, t("Start it")), form.nodes,
     h("div", { class: "actions" }, go),
-    h("details", {}, h("summary", { class: "small" }, t("More options")), h("div", { class: "fields" }, field(t("Title"), name), field(t("Project"), project)), !trial && [h("p", { class: "key or" }, t("Use my own agent instead")), say(t("Use Batonlane to start the workflow {name}", { name: w.name }))]));
+    h("details", {}, h("summary", { class: "small" }, t("More options")), h("div", { class: "fields" }, field(t("Title"), name), field(t("Project"), project))), elsewhere && elsewhere.node);
 }
 
 /* --- skills --- */
@@ -700,27 +701,5 @@ function skills(c) {
     c.problems.length > 0 && h("details", { class: "panel", "data-k": "problems" }, h("summary", {}, t("{n} folders could not be read", { n: c.problems.length })), h("ul", {}, c.problems.map((p) => h("li", { class: "text small" }, p)))),
     h("details", { class: "panel", "data-k": "publish" }, h("summary", {}, t("Publish a skill")), h("p", { class: "soft small" }, t("Paste the whole SKILL.md. Everyone can read it. Its other files stay with you, so a skill with scripts belongs in the shared repository.")),
       h("label", { for: "skill-body" }, "SKILL.md"), body, h("div", { class: "actions" }, h("button", { onclick: () => guard(async () => { const r = await (await api("POST", "/skills", { body: body.value })).json(); body.value = search.value = ""; flash = t("{id} is in the catalog.", { id: r.name }); await show(true); }) }, t("Publish")))),
-  ];
-}
-
-/* --- connecting agents --- */
-
-agents.load = async (code) => ({ code, list: await get("/agents"), ask: code && me.human ? await get("/device/" + encodeURIComponent(code)).catch((e) => { if (e instanceof Gone) throw e; return { problem: e.message }; }) : null });
-function agents({ code, list, ask }) {
-  const origin = location.origin;
-  return [
-    title(t("Connect your own agent"), t("The tools that may take and finish steps under your name.")),
-    code && !me.human && h("p", { class: "message bad" }, t("Sign in with your company account to do this.")),
-    ask && ask.problem && h("p", { class: "message bad", role: "alert" }, ask.problem),
-    ask && ask.connected && h("p", { class: "message plain" }, t("This agent is already connected.")),
-    ask && ask.code && !ask.connected && h("section", { class: "panel" }, h("h3", {}, t("Connect this agent?")), h("p", { class: "code" }, ask.code), h("p", {}, ask.label),
-      h("p", {}, t("Only confirm if you just started this yourself, and the code is the same as on your screen.")), h("p", { class: "soft" }, t("It can take steps and finish them under your name. It cannot approve anything.")),
-      h("div", { class: "actions" }, h("button", { class: "go", onclick: () => guard(async () => { await api("POST", "/device/" + encodeURIComponent(ask.code) + "/confirm"); flash = t("It is connected. Go back to your agent."); history.replaceState(null, "", "#/agents"); await show(true); }) }, t("Yes, connect it")))),
-    h("h2", {}, t("Connected")),
-    list.length ? h("ul", { class: "panel table plain list" }, list.map((a) => { const id = a.label || "#" + a.id; return h("li", { class: "row" }, icon("agent"), h("b", {}, id), h("span", { class: "small soft" }, t("until {when}", { when: when(a.expires_at) })),
-      me.human && h("button", { class: "link quiet small push", "aria-label": t("Disconnect") + " " + id, onclick: () => confirm(t("Disconnect {id}? Agents there can no longer use Batonlane under your name.", { id })) && guard(async () => { await api("DELETE", "/agents/" + a.id); flash = t("{id} is disconnected.", { id }); await show(true); }) }, t("Disconnect"))); })) : h("p", { class: "panel soft" }, t("Nothing is connected yet.")),
-    h("h2", {}, t("Connect an agent")),
-    h("div", { class: "panel" }, h("p", {}, t("1. Install the skill. It works for Claude Code, Codex and OpenCode.")), say("curl -fsSL " + origin + "/install.py | python3 -", true),
-      h("p", {}, t("2. Connect. The command shows a link and a code, and you confirm here.")), say("python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url " + origin, true)),
   ];
 }

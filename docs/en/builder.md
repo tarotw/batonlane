@@ -26,7 +26,7 @@ anyone can start and hand over, in their own agent or [on the web page](web-step
 5. **Ask for the review**, and name who should do it. They see the steps, or what changed, old next to new. When they pass it,
    everyone can run the workflow. If they send it back, their reason is on your *Home* page.
 6. **Run it** and go through the steps [on the page](web-steps.md). *Home* shows whose turn it is, and *Review* what colleagues
-   need your word on. To use your own agent, install the skill once under *Connect your own agent*: the command shows a code, and you
+   need your word on. To use your own agent, install the skill once under *Use your own agent* ([how it works from OpenCode](opencode.md)): the command shows a code, and you
    confirm it on the page. Your agent may work under your name, but it can never approve.
 
 ### The graph

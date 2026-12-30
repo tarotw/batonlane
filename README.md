@@ -139,6 +139,7 @@ about ten minutes. Then try the [examples](examples/README.md).
 | [First steps](docs/en/quickstart.md) | A ten-minute tour on your own machine, without a language model |
 | [Examples](examples/README.md) | Small workflows to copy: rework, approval, parallel steps, a script as a worker |
 | [Installing the server](docs/en/install.md) | Docker, Kubernetes, tokens, schedules, notifications, backup, upgrade |
+| [Running workflows from OpenCode](docs/en/opencode.md) | For users: setting it up, from start to finish, what to say, problems |
 | [Connecting agents](docs/en/agents.md) | Installing the skill, how agents hand work to each other, unattended workers |
 | [Building workflows](docs/en/builder.md) | The interview, LDAP sign-in, the skill catalog, connecting a language model |
 | [Doing steps on the web page](docs/en/web-steps.md) | Connecting other systems, who is calling, what is confirmed |

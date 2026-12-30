@@ -1,6 +1,6 @@
 # 在網頁上執行步驟
 
-[English](../en/web-steps.md) · 相關：[建立工作流](builder.md)、[技術文件](technical.md)
+[English](../en/web-steps.md) · 相關：[從 OpenCode 執行](opencode.md)、[建立工作流](builder.md)、[技術文件](technical.md)
 
 使用者可以直接在網頁上，和 Batonlane 的 agent 一起完成步驟，不需要自己的 agent。同一張 ticket 還是可以交給 Claude Code、Codex 或
 OpenCode，也可以再接回網頁。

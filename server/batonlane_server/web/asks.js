@@ -96,6 +96,8 @@ function askForm(list, at, { had = {}, last = [] } = {}) {
       }
       return values;
     },
+    /* What was entered, by the name of the field, for a sentence to an agent. A page does not know where a file lies. */
+    told: () => Object.fromEntries(fields.filter(({ a }) => a.type !== "file").map(({ a, value }) => [a.name, [value()].flat().join(", ").replace(/\s+/g, " ").slice(0, 300)])),
     /* For the title of what is started: short values, and files by their names. */
     words: () => fields.flatMap(({ a, value }) => (a.type === "lines" ? [] : [value()].flat().map((v) => (v instanceof File ? v.name : v)))).filter(Boolean),
   };
