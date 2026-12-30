@@ -27,7 +27,7 @@ Windows 請下載 `https://batonlane.example.com/install.py`，再執行 `python
 | 工具 | 從哪裡讀 skill | 安裝程式做什麼 |
 |---|---|---|
 | Codex | `~/.agents/skills/batonlane-tickets` | 把檔案放在這裡 |
-| OpenCode | 同一個資料夾，也會讀 `~/.claude/skills` | 不用另外處理 |
+| OpenCode | 同一個資料夾，也會讀 `~/.claude/skills` | 另外放一個 `/batonlane` 指令在 `~/.config/opencode/commands/batonlane.md` |
 | Claude Code | `~/.claude/skills/batonlane-tickets` | 連結到上面的資料夾；不能建立連結時改用複製 |
 
 **只裝在某個專案：** 把 `BATONLANE_INSTALL_HOME` 設成專案資料夾，檔案就會放進該專案的 `.agents/skills` 和 `.claude/skills`，
@@ -52,7 +52,7 @@ python3 ~/.agents/skills/batonlane-tickets/scripts/batonlane.py login --url http
 只有宣告 `lab` 的 worker 會從 `next` 領到。
 
 登入資料存在 `~/.batonlane/config.json`，只有你自己讀得到，三個工具共用。有效期 90 天，
-網頁上的「連接自己的 agent」會列出你的連線，也可以中斷。
+網頁上的「從自己的 agent 執行」會列出你的連線，也可以中斷。
 
 如果 server 沒有接公司帳號，指令會改問 token。這時請在自己的終端機執行，不要叫 agent 代勞，並使用只有 `work` scope 的 token。
 
@@ -109,7 +109,9 @@ For shared tickets, cases (T-12, C-3) or "what should I work on", use the batonl
 
 ### OpenCode
 
-不用設定，預設權限就會直接執行。如果你把 `permission.bash` 設成 `ask`，它每次都會問。用 1.19.6 和 2.7.0 都完整跑過一次接力。
+**使用者請看[從 OpenCode 執行工作流](opencode.md)**，從安裝到走完一條工作流都在裡面。
+
+不用設定，預設權限就會直接執行。如果你把 `permission.bash` 設成 `ask`，它每次都會問，可以[只放行這一支程式](opencode.md#遇到問題)。用 1.19.6 和 2.7.0 都完整跑過一次接力。
 
 要讓 OpenCode 使用公司 gateway 上的 GPT-6.2 Sol，設定檔的寫法在[移入公司內部](handover.md#4-接上-opencode)。
 
@@ -151,6 +153,7 @@ sequenceDiagram
 
 | 你說 | agent 執行 | 效果 |
 |---|---|---|
+| `/batonlane`（OpenCode），或「Batonlane 怎麼用？」 | `batonlane guide` | 列出輪到你的事、可以開始的工作流和可以怎麼說 |
 | 「接下來做什麼？」 | `batonlane next` | ticket 歸你，別人拿不到 |
 | 「我要接手 T-12」 | `batonlane take T-12` | 同上，但指定某一張 |
 | 「把這個發現記下來」 | `batonlane note "…"` | 存在 ticket 上，session 斷了也還在 |

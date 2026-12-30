@@ -3,7 +3,7 @@
    Uses h, t, api, get, note, frame, act, decide and files from index.html. Like there: textContent only, never innerHTML. */
 
 const REVIEW_ZH = {
-  "Home": "首頁", "Runs": "執行", "Review": "審核", "More": "其他", "Connect your own agent": "連接自己的 agent",
+  "Home": "首頁", "Runs": "執行", "Review": "審核", "More": "其他", 
   "Build your own workflow, run it here, and review each other's work": "建立自己的工作流，在這裡執行，互相審核",
   "Nothing to install. The agent works with you on this page.": "不用安裝任何東西，agent 就在這個網頁裡和你一起做。",
   "Write down the result": "填寫結果", "How did it turn out?": "結果是哪一種？", "Back to whom?": "退回到哪裡？", "{step}, done again by {who}": "「{step}」，由 {who} 重做", "the same step": "這一步", "{id} went back to an earlier step.": "已退回到「{id}」，會從那裡重做。",
@@ -74,7 +74,7 @@ function home(d) {
   for (const x of d.mine.filter((x) => !open.has(x.id)))
     now.push(h("div", { class: "step", "data-mine": x.id }, h("div", { class: "row" }, h("div", {}, h("a", { href: "#/cases/" + x.case_id }, h("b", {}, name(x))),
       h("p", { class: "soft text" }, x.state === "running" ? t("Your own agent works on it ({tool})", { tool: x.lease_platform || "?" }) : x.feedback ? t("Sent back: {text}", { text: x.feedback }) : t("It is your turn"), " ", x.state === "ready" && waited(x))),
-      x.by === "person" ? link("#/cases/" + x.case_id, "Write down the result", true) : runButton(x)), x.state === "ready" && x.by !== "person" && ownAgent(x)));
+      x.by === "person" ? link("#/cases/" + x.case_id, "Write down the result", true) : runButton(x)), x.by !== "person" && ownAgent(x)));
   for (const x of d.steps.filter((x) => [x.worked_by, x.assignee, x.started_by].includes(me.name))) {
     if (["approval", "review"].includes(x.state)) { if (forOthers(x)) item(name(x), t(x.state === "review" ? "Waiting for {who} to review it. Nothing for you to do." : "Waiting for {who} to approve it. Nothing for you to do.", { who: reviewing(x.reviewer) }), link("#/cases/" + x.case_id, "View")); }
     else item(name(x), x.state === "failed" ? t("It failed: {text}", { text: x.failure || t("Nothing was written down.") }) : t("It has a question"), link("#/cases/" + x.case_id, "Continue", true));
@@ -88,12 +88,10 @@ function home(d) {
       card("flow", "Build", "Say how you usually work. Batonlane turns it into steps, each with the right skill.", h("button", { type: "button", class: !d.any && !n && !now.length && "go", onclick: () => design(null) }, t("Build a workflow"))),
       card("run", "Run", "Pick a workflow and do it step by step with the agent. It asks before it changes anything in another system.", h("a", { class: "button" + (d.any && !n && !now.length ? " go" : ""), href: "#/workflows" }, t("Pick one to run"))),
       card("check", "Review", "See what colleagues made, and how they want to change a workflow. Pass it, or send it back.", h("a", { class: "button" + (n ? " go" : ""), href: "#/review" }, t(n ? "Start reviewing" : "Look at reviews")), n > 0 && [" ", h("span", { class: "state review" }, t("{n} wait for you", { n }))])),
+    h("p", { class: "soft small", id: "own-way" }, icon("agent", true), " ", t("Do you work in OpenCode, Claude Code or Codex? You can run the same workflows from there."), " ", h("a", { href: "#/agents" }, t("See how"))),
     h("h2", {}, t("Go on")), now.length ? h("div", { class: "panel" }, now) : h("p", { class: "panel soft" }, t("Nothing is half done."), " ", t("What you start, and what others hand to you, appears here.")),
     d.free.length > 0 && [h("h2", {}, t("Free for anyone")), h("div", { class: "panel" }, d.free.slice(0, 10).map((x) => h("div", { class: "step row" }, h("b", {}, name(x)), waited(x), h("span", { class: "push" }, link("#/cases/" + x.case_id, "View")))))]];
 }
-/* For people who have an agent of their own. Everyone else never has to know the sentence. */
-const ownAgent = (x) => h("details", { "data-k": "own" + x.id }, h("summary", { class: "small" }, t("Use my own agent instead")), say(t("Use Batonlane to take {id}", { id: x.id })));
-
 /* --- the review page --- */
 
 const SHOW = 40;

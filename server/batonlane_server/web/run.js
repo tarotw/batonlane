@@ -31,7 +31,7 @@ Object.assign(BUILDER_EN, { "ticket.action": "Done in another system", "ticket.l
 
 /* The server says in English why a step cannot be done here. */
 const WHY_ZH = [
-  [/^This step is done by hand\.$/, "這一步要由人動手做。"], [/^No language model/, "這台 server 沒有接上能使用工具的語言模型。"],
+  [/^This step is done by hand\.$/, "這一步要由人動手做。"], [/^No language model.*$/, "這台 server 沒有接上能使用工具的語言模型。"],
   [/^The skill '(.+)' is not in the catalog\.$/, "目錄裡沒有「$1」這個 skill。"], [/^The skill '(.+)' runs scripts.*$/, "「$1」這個 skill 會執行 script，只能用你電腦上的 agent 執行。"],
   [/^The skill needs the connection '(.+)', which.*$/, "這個 skill 需要「$1」連接，但管理員還沒有設定。"], [/^The connection '(.+)' may not be used in the project '(.+)'\.$/, "專案「$2」不能使用「$1」連接。"],
   [/^The administrator's list of connections has a mistake\..*$/, "管理員的連接設定檔有錯誤。"],

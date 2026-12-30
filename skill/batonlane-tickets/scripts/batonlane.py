@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 ICON = {"done": "x", "skipped": "-", "superseded": "~", "running": ">"}
 
 
@@ -357,6 +357,7 @@ def login(args):
     token = token or getpass.getpass("Batonlane token: ")
     os.environ.update(BATONLANE_URL=url, BATONLANE_TOKEN=token.strip())
     who = call("GET", "/v1/me")
+    first = not load("config.json").get("token")
     can = [x for x in (args.can or "").split(",") if x] or load("config.json").get("capabilities", [])
     save("config.json", {"url": url, "token": token.strip(), "capabilities": can})
     print(f"Logged in as {who['name']} (scopes: {', '.join(who['scopes'])}).")
@@ -364,6 +365,84 @@ def login(args):
         print(
             "Warning: agents on this machine could approve their own work with this token. Use a 'work' token here."
         )
+    if first and platform() != "cli":  # an agent ran this, so it has the skill already
+        print("Next: run `batonlane guide`, and tell the user what waits for them and what they can say.")
+    elif first:
+        print(
+            "Next: open a new session of your coding agent, so that it finds the skill. Say there what you want, for example\n"
+            '"What should I work on next?" In OpenCode you can also type /batonlane.'
+        )
+
+
+def page(path=""):
+    """An address on the web page, for the things that only a person can do there."""
+    url = os.environ.get("BATONLANE_URL") or load("config.json").get("url") or ""
+    return f"{url.rstrip('/')}/#/{path}"
+
+
+GUIDE = """HOW A STEP GOES
+1. The user says which work they want, or asks what is next. You take the step and tell them what it needs.
+2. You do it with them in this session, in the folder where they opened it. Files they name are read from this machine.
+3. You attach the results, write the handoff, show it to them and finish the step.
+4. Batonlane says who goes on. If it is this user, offer to go on.
+
+WHAT THE USER CAN SAY
+- "What should I work on next?"
+- "Start the workflow NAME", with what it asks for. A file is given as its path
+- "Take T-12", "go on with T-12"
+- "Attach report.md", "note that down"
+- "I am stuck", "ask my manager which version to use"
+- "Hand this to bob", "look again in two hours", "the plan was wrong, send it back"
+- "This step is finished"
+
+ONLY ON THE WEB PAGE
+"""
+
+
+def guide(args):
+    """Where this user stands and what they can say. For somebody who does not know Batonlane yet."""
+    if not (os.environ.get("BATONLANE_TOKEN") or load("config.json").get("token")):
+        known = os.environ.get("BATONLANE_URL") or load("config.json").get("url")
+        raise Fail(
+            f"not connected yet. Run: batonlane login{'' if known else ' --url <server>'}, and give the user the link and "
+            "the code. "
+            + ("" if known else "The server is the address they open in the browser. ")
+            + "Then run guide again."
+        )
+    me, mine = call("GET", "/v1/me"), leases_held()
+    rows = call("GET", "/v1/tickets?mine=true&state=ready&state=running")
+    flows = [w for w in call("GET", "/v1/workflows") if w["state"] == "active"]
+    lines = [f"CONNECTED as {me['name']}"]
+    lines.append("\nYOUR TURN")
+    for t in rows[:10]:
+        where = (
+            "you hold it in this tool"
+            if t["id"] in mine
+            else f"running in {t['lease_platform'] or 'another session'}; move it here with: batonlane take {t['id']} --takeover"
+            if t["state"] == "running"
+            else f"batonlane take {t['id']}"
+        )
+        lines.append(f"- {t['id']} {t['title']} ({t['case_title']}): {where}")
+    if not rows:
+        lines.append(
+            "Nothing has this user's name on it. `batonlane next` also looks for steps that anyone may take."
+        )
+    if coming := why_not():
+        lines.append(coming)
+    lines.append("\nWORKFLOWS THE USER CAN START")
+    for w in flows[:15]:
+        about = w.get("about") or {}
+        lines.append(f"- {w['name']}: {clip(about.get('title') or about.get('description'), 120)}")
+        lines += [f"    {field_text(a)}" for a in about.get("fields", [])]
+    if len(flows) > 15:
+        lines.append(f"and {len(flows) - 15} more: batonlane workflows")
+    if not flows:
+        lines.append(f"None yet. The user can build one: {page('workflows')}")
+    lines.append(
+        f"\n{GUIDE}- approve, review, answer questions: {page('review')}\n"
+        f"- build a workflow, and see how far a run is: {page()}\n- the same guide: {page('agents')}"
+    )
+    out(args, {"me": me, "tickets": rows, "workflows": flows}, "\n".join(lines))
 
 
 def connect(args, url):
@@ -414,7 +493,13 @@ def next_(args):
     if r:
         got(args, r)
     else:
-        out(args, None, "Nothing to do right now." + why_not())
+        out(
+            args,
+            None,
+            "Nothing to do right now."
+            + why_not()
+            + "\nThe user can also start a workflow. `batonlane guide` lists them, and what each one asks for.",
+        )
 
 
 WAITING = {
@@ -602,7 +687,8 @@ def done(args):
             + "\n".join(f"- {m}" for m in missing)
             + "\nAdd what is right and run `done` again. If it does not apply, run the same command again: this is asked only once."
         )
-    skill = call("GET", f"/v1/tickets/{held(args.ticket)[0]}").get("skill")
+    ticket = call("GET", f"/v1/tickets/{held(args.ticket)[0]}")
+    skill = ticket.get("skill")
     finish(
         args,
         "done",
@@ -611,6 +697,39 @@ def done(args):
         skill_version=skill and skill_version(skill),
         result=args.result,
     )
+    if said := after(ticket):
+        print(said)
+
+
+def after(ticket):
+    """Who goes on now, so that nobody has to look it up. The step is finished already: nothing here may fail it."""
+    try:
+        me, c = call("GET", "/v1/me")["name"], call("GET", f"/v1/cases/{ticket['case_id']}")
+        now = {t["id"]: t for t in c["tickets"]}
+        mine = now[ticket["id"]]
+        if mine["state"] == "review":
+            return f"Next: {reviewer(mine)} reviews it on the web page: {page('review')}"
+        if c["state"] == "done":
+            return f"That was the last step. The whole run: {page('cases/' + c['id'])}"
+        lines = []
+        for t in c["tickets"]:
+            if ticket["id"] not in t["needs"] or t["state"] not in ("ready", "approval", "blocked"):
+                continue
+            line = f"Next: {t['id']} {t['title']}, "
+            whom = t["assignee"] or " or ".join(t.get("candidates") or [])
+            if t["state"] == "blocked":
+                left = [n for n in t["needs"] if n in now and now[n]["state"] not in ("done", "skipped")]
+                line += f"when {', '.join(left)} is finished too"
+            elif t["state"] == "approval":
+                line += f"after a person has approved it on the web page: {page('review')}"
+            elif not whom or me in (t["assignee"], *(t.get("candidates") or [])):
+                line += ("for this user" if whom else "for anyone") + f": batonlane take {t['id']}"
+            else:
+                line += f"for {whom}. They find it by asking their own agent what is next, or on the web page"
+            lines.append(line)
+        return "\n".join(lines)
+    except (Fail, KeyError, TypeError):
+        return ""
 
 
 def answer_to(qid, patience):
@@ -916,6 +1035,7 @@ def main():
     s.add_argument("--wait", type=int, default=100, help="seconds to wait for the confirmation (default 100)")
     s.add_argument("--can", help="what this machine can do, comma separated")
     cmd("whoami", whoami, "who you are and what you hold")
+    cmd("guide", guide, "for a new user: what is waiting, what they can start, and what to say")
     for name, fn, help_ in (
         ("next", next_, "take the next ticket you can do"),
         ("take", take, "take one ticket by id"),

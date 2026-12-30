@@ -113,6 +113,8 @@ label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; fo
 .find { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 16px; } .find .icon { position: absolute; left: 10px; top: 9px; color: var(--soft); } .find input { flex: 0 1 420px; padding-left: 36px; }
 .say { display: flex; gap: 10px; align-items: center; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 6px 6px 6px 12px; margin: 8px 0; }
 .say code { flex: 1; overflow-wrap: anywhere; font: inherit; } .say.command code { font: 13px/1.6 var(--mono); }
+.elsewhere { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); } .elsewhere summary { font-weight: 550; } #own-way .icon { vertical-align: -2px; } #connected:not(.soft) { color: var(--good); font-weight: 550; } #connected .icon { vertical-align: -2px; }
+.g-switch.tools { margin: 4px 0 0; } #set-up h3, #set-up ~ .panel h3 { margin-top: 2px; }
 
 /* --- tables and logs --- */
 .table { padding: 0; } table { border-collapse: collapse; width: 100%; }

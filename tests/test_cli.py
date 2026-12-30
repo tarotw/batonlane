@@ -110,7 +110,12 @@ def test_login_keeps_the_token_private_and_warns_about_approval(user, batonlane,
 
 
 def test_install_for_all_three_tools(site, api, tmp_path):
+    state = tmp_path / "state"
     env = {**os.environ, "BATONLANE_INSTALL_HOME": str(tmp_path), "BATONLANE_URL": site}
+    env["BATONLANE_STATE_DIR"] = str(state)
+    command = (
+        tmp_path / ".opencode/commands/batonlane.md"
+    )  # in a project; at home it is .config/opencode/commands
     for _ in range(2):  # a second run is an update
         r = subprocess.run(
             [sys.executable, "-"],
@@ -126,6 +131,33 @@ def test_install_for_all_three_tools(site, api, tmp_path):
             SKILL / "SKILL.md"
         ).read_text()
     assert "permissions.allow" in r.stdout and "login --url" in r.stdout
+    assert "$ARGUMENTS" in command.read_text() and str(command) in r.stdout
+    assert json.loads((state / "config.json").read_text()) == {
+        "url": site
+    }  # an agent can start the login itself
+
+
+def test_installing_keeps_what_others_wrote(site, api, tmp_path):
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("BATONLANE_INSTALL_HOME", "BATONLANE_STATE_DIR", "XDG_CONFIG_HOME")
+    }
+    env.update(HOME=str(tmp_path), USERPROFILE=str(tmp_path), BATONLANE_URL=site)
+    command, login = tmp_path / ".config/opencode/commands/batonlane.md", tmp_path / ".batonlane/config.json"
+    for path, text in ((command, "my own command"), (login, '{"url": "x", "token": "t"}')):
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+    r = subprocess.run(
+        [sys.executable, "-"],
+        input=api.get("/install.py").text,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "left as it is" in r.stdout and command.read_text() == "my own command"
+    assert json.loads(login.read_text())["token"] == "t"
 
 
 def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, tmp_path, user, monkeypatch):
@@ -161,6 +193,7 @@ def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, t
         assert r.returncode == code, r.stdout + r.stderr
         return r.stdout + r.stderr
 
+    assert "not connected yet. Run: batonlane login --url" in batonlane("guide", code=1)
     said = batonlane("login", "--url", site, "--wait", "0")
     code = said.split("/#/connect/")[1].split()[0]
     assert "Not confirmed yet" in said and code in batonlane(
@@ -170,6 +203,8 @@ def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, t
     said = batonlane("login", "--url", site)
     assert "Logged in as alice (scopes: work)" in said and "batonlane_" not in said  # no secret on the screen
 
+    said = batonlane("guide")
+    assert "CONNECTED as alice" in said and "- cli-flow: d\n    build=" in said and site + "/#/review" in said
     assert "ask the user for:\n- build=" in batonlane("start", "cli-flow", code=1)
     assert "cli-flow" in batonlane("start", "nope", code=1)
     said = batonlane("start", "cli-flow", "build=B7")
@@ -181,10 +216,46 @@ def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, t
         assert os.access(home / base / "skills/cli-runner/scripts/go.sh", os.X_OK) or os.name != "posix"
     assert "already have it" in batonlane("skills", "--install", "cli-runner")
     assert "[x] cli-runner" in batonlane("skills")
-    batonlane("done", "--summary", "ran")
+    ticket = re.search(r"T-\d+", said)[0]
+    assert "you hold it in this tool" in next(
+        x for x in batonlane("guide").splitlines() if f"- {ticket} " in x
+    )
+    assert re.search(
+        r"Next: T-\d+ Call, for anyone: batonlane take T-", batonlane("done", "--summary", "ran")
+    )
     assert "DONE BY HAND" in batonlane("next", "--case", case)
 
     own = home / ".claude/skills/my-own"
     own.mkdir()
     (own / "SKILL.md").write_text("---\nname: my-own\ndescription: Mine\n---\n")
     assert "Published my-own" in batonlane("skills", "--publish", "my-own")
+
+
+def test_done_says_who_goes_on(user, batonlane):
+    ann, bob = user(scopes=["work", "approve"]), user(scopes=["work", "approve"])
+    steps = [
+        {"key": "a", "title": "A", "assignee": ann.name, "gate": {"after": True}, "reviewers": [bob.name]},
+        {"key": "b", "title": "B", "assignee": ann.name},
+        {"key": "c", "title": "C", "needs": ["b"], "assignee": bob.name},
+        {"key": "d", "title": "D", "needs": ["b"], "gate": {"before": True}},
+        {"key": "e", "title": "E", "needs": ["a", "b"]},
+        {"key": "f", "title": "F", "needs": ["b"], "assignee": ann.name},
+    ]
+    c = ann("POST", "/cases", {"title": "next", "steps": steps}, 201)
+    ids = {t["key"]: t["id"] for t in c["tickets"]}
+    me = batonlane(ann)
+
+    def finish(key):
+        me("take", ids[key])
+        return me("done", "--summary", "x")
+
+    assert f"Next: {bob.name} reviews it on the web page: " in finish("a")
+    said = finish("b")
+    assert (
+        f"{ids['c']} C, for {bob.name}." in said and f"{ids['d']} D, after a person has approved it" in said
+    )
+    assert f"{ids['e']} E, when {ids['a']} is finished too" in said
+    assert f"{ids['f']} F, for this user: batonlane take {ids['f']}" in said
+    alone = ann("POST", "/cases", {"title": "one", "steps": [{"key": "a", "title": "Only"}]}, 201)
+    me("take", alone["tickets"][0]["id"])
+    assert "That was the last step. The whole run: " in me("done", "--summary", "x")

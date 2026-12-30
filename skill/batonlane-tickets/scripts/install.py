@@ -5,6 +5,7 @@
 
 The files go to ~/.agents/skills/batonlane-tickets, which Codex and OpenCode read. Claude Code reads
 ~/.claude/skills/batonlane-tickets, which becomes a link to it, or a copy where links are not allowed.
+OpenCode also gets the command /batonlane, because it does not show skills when you type a slash.
 """
 
 import io
@@ -18,6 +19,16 @@ import urllib.request
 from pathlib import Path
 
 URL = "@BATONLANE_URL@"
+MARK = "<!-- Written by Batonlane's installer, which replaces it on every update. -->"
+COMMAND = f"""---
+description: "Batonlane: what is next, start a workflow, or how it works"
+---
+{MARK}
+Use the batonlane-tickets skill for this. What the user wants: $ARGUMENTS
+
+If nothing stands after "What the user wants:", run its `guide` command and tell the user in their own language what
+waits for them, which workflows they can start, and what they can say.
+"""
 
 
 def main():
@@ -46,9 +57,16 @@ def main():
         claude_dir.symlink_to(main_dir, target_is_directory=True)
     except OSError:
         shutil.copytree(main_dir, claude_dir)
+    command = opencode_command(home)
+    remember(url)
     script = main_dir / "scripts" / "batonlane.py"
     print(
         f"Installed the batonlane-tickets skill.\n  {main_dir}  (Codex, OpenCode)\n  {claude_dir}  (Claude Code)"
+    )
+    print(
+        f"  {command}  (the command /batonlane in OpenCode)"
+        if command
+        else "  /batonlane in OpenCode: left as it is"
     )
     rules = json.dumps([f"Bash(python3 {x} *)" for x in allowed(claude_dir)])
     print(
@@ -57,6 +75,37 @@ def main():
     print(f"  {rules}")
     print("Codex blocks the network by default. Its settings are in references/setup.md, next to SKILL.md.")
     print(f'Next, log in:\n  {Path(sys.executable).name} "{script}" login --url {url}')
+    print("Then open a new session of your tool. Skills and commands are read when it starts.")
+
+
+def remember(url):
+    """The server's address, so that an agent can start the login by itself. A login that is there already stays."""
+    folder = Path(os.environ.get("BATONLANE_STATE_DIR") or Path.home() / ".batonlane")
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with open(folder / "config.json", "x", encoding="utf-8") as f:
+            json.dump({"url": url.rstrip("/")}, f)
+    except OSError:
+        pass
+
+
+def opencode_command(home):
+    """Where the command was written. None if there is one that somebody else wrote, or the folder is closed."""
+    if os.environ.get(
+        "BATONLANE_INSTALL_HOME"
+    ):  # a project keeps its commands in another place than a person
+        base = home / ".opencode"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "opencode"
+    path = base / "commands" / "batonlane.md"
+    try:
+        if path.exists() and MARK not in path.read_text(encoding="utf-8"):
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(COMMAND, encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return path
 
 
 def allowed(claude_dir):

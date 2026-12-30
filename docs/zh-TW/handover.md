@@ -67,7 +67,7 @@ gunzip -c batonlane-images.tar.gz | docker load
 1. [備份](install.md#備份還原與升級)，在裡面 `git pull` 新的 bundle。
 2. **重新建立映像**，因為多了 `openpyxl` 和 `pypdf` 兩個套件。照上面的方式帶進去，再執行平常的 `up`。
 3. 前面有 nginx 或 Ingress 的話，把上傳大小上限改成 30 MB，否則超過 1 MB 的檔案會被擋下。
-4. 請每個人在自己的電腦重新執行一次「連接自己的 agent」頁面上的安裝指令，更新 skill。舊的 skill 仍然能用，但不會上傳檔案。已封存的工作流，舊的 skill 也不會列出來。
+4. 請每個人在自己的電腦重新執行一次「從自己的 agent 執行」頁面上的安裝指令，更新 skill。OpenCode 會多一個 `/batonlane` 指令，要開新的對話才看得到。舊的 skill 仍然能用，但不會上傳檔案。已封存的工作流，舊的 skill 也不會列出來。
 5. 已經建好的工作流按「修改」，點流程圖的**開始**，把文字欄位改成檔案，或直接在訪談裡說「規格書要用上傳的」。
 
 執行時，server 只會連到你設定的地方：資料庫、模型、LDAP、skill 的 git、webhook、MCP。網頁不會載入外部資源。
@@ -205,7 +205,7 @@ export BATONLANE_STATE_DIR=~/.batonlane-bob       # carol 用 ~/.batonlane-carol
 python3 $S login --url http://localhost:8080      # 在另一個無痕視窗用 bob 登入並確認
 ```
 
-Codex 和 Claude Code 的設定見[接上 agent](agents.md#3-各工具的設定)。
+給使用者看的說明在[從 OpenCode 執行工作流](opencode.md)。Codex 和 Claude Code 的設定見[接上 agent](agents.md#3-各工具的設定)。
 
 ### 用 OpenCode 2.x 的話
 

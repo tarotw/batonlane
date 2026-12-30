@@ -103,7 +103,9 @@ def test_from_a_sentence_to_a_running_case(folder, page_as, user):  # noqa: F811
     page.get_by_role("link", name="首頁").click()
     mine = page.locator("[data-mine]", has_text="頁面流程 B42")  # other tests may have left her work too
     expect(mine).to_contain_text("輪到你了")
-    mine.get_by_text("改用我自己的 agent").click()
+    expect(mine.locator("details", has_text="改用我自己的 agent")).to_have_attribute(
+        "open", ""
+    )  # the only way
     expect(mine).to_contain_text(re.compile(r"用 Batonlane 接手 T-\d+"))
 
 
@@ -145,10 +147,38 @@ def test_confirming_an_agent(api, page_as):
     page.get_by_role("button", name="Yes, connect it").click()
     expect(page.get_by_role("status")).to_contain_text("It is connected")
     assert api.post("/v1/device/token", json={"device_code": ask["device_code"]}).status_code == 200
-    page.get_by_role("link", name="Connect your own agent").click()
+    page.get_by_role("link", name="Use your own agent").click()
     page.reload()
     page.get_by_role("button", name="Disconnect codex on laptop").first.click()
     expect(page.locator("main")).to_contain_text("Nothing is connected yet")
+
+
+def test_running_from_opencode(api, site, user, page_as):
+    """The page explains it, and gives a sentence that can be pasted as it is."""
+    lead = user(scopes=["work", "approve"])
+    source = "name: oc-flow\ntitle: From OpenCode\ndescription: d\ninputs: [build, {name: spec, type: file}]\nsteps: [{key: a, title: A}]\n"
+    assert lead.api.post("/v1/workflows", content=source, headers=lead.headers).status_code == 201
+    user(scopes=["approve"])("POST", "/workflows/oc-flow/1/activate")
+    page = page_as("bob", "agents")
+    main = page.locator("main")
+    expect(page.locator("#set-up")).to_contain_text(f"curl -fsSL {site}/install.py | python3 -")
+    expect(page.locator("#set-up")).to_contain_text("/batonlane")
+    page.get_by_label("Workflow", exact=True).select_option("oc-flow")
+    expect(page.locator("#say-start code")).to_have_text(
+        "Use Batonlane to start the workflow oc-flow, build: …, spec: (path of the file)"
+    )
+    page.get_by_role("button", name="Codex", exact=True).click()
+    expect(main).to_contain_text("Codex cannot reach localhost")
+    expect(page.get_by_label("Workflow", exact=True)).to_have_value("oc-flow")
+    expect(page.locator("#set-up")).not_to_contain_text("type /batonlane")
+    page.get_by_role("button", name="OpenCode", exact=True).click()
+
+    page.goto(site + "/#/workflows/oc-flow")
+    page.get_by_text("Run it from OpenCode or another agent").click()
+    page.get_by_label("build", exact=True).fill("B7")
+    expect(page.locator(".elsewhere code")).to_contain_text("oc-flow, build: B7, spec: (path of the file)")
+    page.locator(".elsewhere a").click()
+    expect(page.locator("h1")).to_have_text("Use your own agent")
 
 
 def test_signing_in_and_out(site, page_as):
