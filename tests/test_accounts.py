@@ -28,6 +28,7 @@ def test_groups_decide_what_someone_may_do(sign_in):
         "scopes": ["work"],
         "projects": ["*"],
         "human": True,
+        "max_file": 25 * 1024 * 1024,
     }
     assert bob.get("/v1/me").json()["scopes"] == ["approve", "work"]
     assert "not in a group" in sign_in("carol", status=403).said

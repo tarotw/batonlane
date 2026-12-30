@@ -12,6 +12,7 @@
 | **P4** | Kubernetes | Manifest is valid. **Never deployed.** Backup and restore were tried with Docker |
 | **P5** | LDAP sign-in, tokens that expire | Pass in tests with a real OpenLDAP and with an Active Directory domain served by Samba, also over TLS. **Not tried with Microsoft's own server** |
 | **P5** | Retention | Not started |
+| **P6** | Files and other fields | Automated tests pass, with a real browser, the command line, a fake model and an upgrade from the tables before. **Not tried with a real model, in an OpenCode session or with real systems** |
 | **P6** | Building a workflow on the page, starting it, handing it over | Pass in automated browser tests, with the fixed questions and with a fake model |
 | **P6** | The interview with a real model | [Tried with Claude](builder.md#the-language-model) playing the model and the employees, on the real page: 11 workflows built. **Not tried with a company model or with real people.** Run `llm_check --hard` in your network |
 | **P6** | Promised results, reviewers, reminders, options, skill versions, suggestions | Pass in automated tests. **Not tried with a real agent or a real chat webhook** |

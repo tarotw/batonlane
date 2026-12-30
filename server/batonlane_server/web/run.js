@@ -130,6 +130,8 @@ function attachButton(box) {
   const input = h("input", { type: "file", hidden: true, multiple: true, onchange: () => guard(async () => {
     const id = R.r.id, list = [...input.files];
     input.value = "";
+    const large = list.map(tooLarge).find(Boolean);
+    if (large) return note(large, true);
     for (const f of list) {
       const a = await (await api("PUT", "/runs/" + id + "/files/" + encodeURIComponent(f.name), f)).json();
       if (!runHere(id)) return;
@@ -142,7 +144,9 @@ function attachButton(box) {
 }
 
 const argument = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 1));
-const args = (x) => h("dl", { class: "args" }, Object.entries(x.args).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "text" }, argument(v)))));
+/* A file that the agent passes on is an id in what it sends. People want to see its name. */
+const named = (v) => (typeof v === "string" ? v.replace(/^batonlane-(?:file|text):(A-\d+)$/, (all, id) => { const a = R.case.artifacts.find((f) => f.id === id); return a ? a.name + " (" + id + ")" : all; }) : Array.isArray(v) ? v.map(named) : v);
+const args = (x) => h("dl", { class: "args" }, Object.entries(x.args).map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "text" }, argument(named(v))))));
 const system = (x) => (x.system ? [h("b", {}, x.system), " ", x.label] : t(x.label));
 
 /* One line per tool the agent used. What went out and what came back is one click away. */
@@ -185,11 +189,27 @@ const waits = (x) => ["asked", "unknown"].includes(x.state) && !x.decided_by;
 /* What the page needs from the person right now. Drawn again only when that changes, so nothing they typed is lost. */
 function drawAsk() {
   const root = document.getElementById("run-ask"), { r } = R;
-  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id, R.leaving || false]);
+  const key = JSON.stringify([lang, r.id, r.state, r.calls.filter(waits).map((x) => [x.n, x.state]), r.handoff, R.ticket.state, R.ticket.lease_owner, r.state === "done" && nextStep()?.id, R.leaving || false, needsFilling() && [r.filling, R.ticket.answers]]);
   if (root.dataset.key === key) return void root.querySelectorAll("button").forEach((b) => (b.disabled = false));
   root.dataset.key = key;
-  root.replaceChildren(...[R.leaving && !["done", "left"].includes(r.state) && (R.leaving === "back" ? backCard() : leavingCard()), r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
+  root.replaceChildren(...[needsFilling() && fillCard(), R.leaving && !["done", "left"].includes(r.state) && (R.leaving === "back" ? backCard() : leavingCard()), r.state === "confirming" ? confirmCard(r.calls.filter(waits)) : r.state === "review" ? handoffForm(r.handoff) : r.state === "done" ? finished() : r.state === "left" ? elsewhere()
     : r.state === "problem" ? h("div", { class: "actions" }, h("button", { type: "button", class: "go", onclick: () => tell("/again") }, t("Try again"))) : null].filter(Boolean));
+}
+/* The fields of the step: before the agent begins, and again if something is still missing when it waits. */
+const needsFilling = () => ["asking", "review", "problem"].includes(R.r.state) && (R.r.filling || lacks(R.ticket));
+function fillCard(changing) {
+  const x = R.ticket, id = R.r.id, go = h("button", { class: "go" }, t(R.r.filling ? "Send it, and begin" : "Send it"));
+  const form = askForm(x.asks, changing ? "refill" : "fill", { had: x.answers, last: x.previous?.artifacts || [] });
+  return h("form", { class: changing ? "" : "panel confirm", id: changing ? null : "run-fill", onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    await guard(async () => {
+      if (!(await tell("/fill", { values: await form.read() })) || !runHere(id)) return;
+      const [ticket, c] = await Promise.all([get("/tickets/" + x.id), get("/cases/" + R.case.id)]);
+      if (runHere(id)) { Object.assign(R, { ticket, case: c }); later(drawStep); later(drawAsk); }
+    });
+    go.disabled = false;
+  } }, !changing && [h("h2", {}, t(R.r.filling ? "First, this is needed from you" : "Still needed from you")), R.r.filling && h("p", { class: "soft" }, t("The agent begins when you have sent it."))], form.nodes, h("div", { class: "actions" }, go));
 }
 function confirmCard(list) {
   const why = h("textarea", { id: "run-why", rows: 1, maxlength: 2000, "aria-label": t("Why not? The agent takes it into account."), placeholder: t("Why not? The agent takes it into account.") });
@@ -258,14 +278,15 @@ function handForm(c, x) {
   const attach = names.map((name, i) => ({ name, file: h("input", { type: "file", id: `${at}-f${i}`, multiple: !name || name.includes("*") }), link: h("input", { type: "url", id: `${at}-l${i}`, "data-keep": true, placeholder: "https://…", "aria-label": t("Or a link") }) }));
   const target = h("select", { id: at + "-to" }, ways.map((s) => h("option", { value: s.id }, wayBack(s)))), why = h("textarea", { id: at + "-why", rows: 2, maxlength: 4000 });
   // Whatever happens, the step is held only for this moment.
-  const hold = async (work, done) => {
+  const hold = async (work, done, first) => {
     form.querySelectorAll("button").forEach((b) => (b.disabled = true));
     let lease = null;
     try {
+      const ready = await first?.(); // what is missing is said before the step is taken
       ({ lease } = await (await api("POST", path + "/claim", { takeover: x.state === "running" })).json());
-      const text = await work(lease);
+      const text = await work(lease, ready);
       flash = text ?? done;
-      form.querySelectorAll("textarea, input").forEach((e) => { if (e.type !== "radio") e.value = ""; else e.checked = false; });
+      form.querySelectorAll("textarea, input").forEach((e) => { if (["radio", "checkbox"].includes(e.type)) e.checked = false; else e.value = ""; });
       await show(true);
       scrollTo({ top: 0 });
     } catch (e) {
@@ -275,18 +296,22 @@ function handForm(c, x) {
       problem.replaceChildren(h("p", { class: "message bad" }, e.message));
     }
   };
+  const asks = askForm(x.asks, at + "-a", { had: x.answers, last: c.artifacts.filter((a) => x.supersedes && a.ticket_id === x.supersedes && !a.replaced) });
   const fits = (name, own) => (!name.includes("*") ? name : own); // a file with a fixed name gets it, whatever it is called on this machine
   const form = h("form", { class: "hand quote", onsubmit: (e) => {
     e.preventDefault();
-    hold(async (lease) => {
+    const large = attach.flatMap((a) => [...a.file.files]).map(tooLarge).find(Boolean);
+    if (large) return problem.replaceChildren(h("p", { class: "message bad" }, large));
+    hold(async (lease, values) => {
+      if (x.asks.length) await api("POST", path + "/fill", { lease, values });
       for (const a of attach) {
         for (const f of a.file.files) await api("PUT", path + "/files/" + encodeURIComponent(a.name ? fits(a.name, f.name) : f.name) + "?lease=" + encodeURIComponent(lease), f);
         if (a.link.value.trim()) await api("POST", path + "/links", { lease, name: a.name ? a.name.replace(/\*/g, "link") : a.link.value.trim().slice(0, 200), uri: a.link.value.trim() });
       }
       await api("POST", path + "/done", { lease, handoff: { summary: summary.value.trim() }, result: picked_(result) || null });
-    }, t("{id} is finished.", { id: x.title }));
+    }, t("{id} is finished.", { id: x.title }), () => asks.read());
   } }, h("p", {}, h("b", {}, t(x.by === "person" ? "This step is done by hand. Write down the result when you are finished." : "Write down the result"))),
-    result, h("label", { for: at }, t("What was done and what came out")), summary, x.deliver && h("p", { class: "small soft" }, t("Left for the next step") + ": " + x.deliver),
+    asks.nodes, result, h("label", { for: at }, t("What was done and what came out")), summary, x.deliver && h("p", { class: "small soft" }, t("Left for the next step") + ": " + x.deliver),
     attach.map((a) => h("div", { class: "attach" }, h("label", { for: a.file.id }, a.name ? t("Attach {name}", { name: a.name }) : t("Attach a file, if there is one")), h("div", { class: "row" }, a.file, h("span", { class: "small soft" }, t("Or a link")), a.link))),
     problem, h("div", { class: "actions" }, h("button", { class: "go" }, t("Finish this step"))),
     ways.length > 0 && h("details", { "data-k": "back" + x.id }, h("summary", { class: "small" }, t("Send it back to an earlier step")), field(t("Back to whom?"), target), field(t("What is wrong?"), why),
@@ -355,7 +380,7 @@ function drawStep() {
   if (!R || !root) return;
   const { ticket: x, case: c, r } = R;
   drawRail();
-  const own = c.artifacts.filter((a) => a.ticket_id === x.id), before = c.tickets.filter((s) => x.needs.includes(s.id) && s.handoff);
+  const own = filesOf(c, x.id), first = filesOf(c, null), before = c.tickets.filter((s) => x.needs.includes(s.id) && s.handoff);
   const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.k));
   root.replaceChildren(
     h("div", { class: "panel" }, h("h2", {}, t("The step")), h("p", { class: "row" }, state(x.state), x.skill && h("span", { class: "chip skill" }, x.skill)),
@@ -363,6 +388,8 @@ function drawStep() {
       x.deliver && h("p", { class: "small text" }, t("Left for the next step") + ": " + x.deliver), x.outputs.length > 0 && h("p", { class: "small text" }, t("Must be attached: {list}", { list: x.outputs.join(", ") })),
       c.goal && h("p", { class: "small text soft" }, t("What this is about") + ": " + c.goal),
       Object.keys(c.inputs).length > 0 && h("p", { class: "small text" }, Object.entries(c.inputs).map(([k, v]) => k.replace(/_/g, " ") + ": " + v).join("\n"))),
+    given(x) ? h("div", { class: "panel" }, given(x), !["done", "left", "thinking", "confirming"].includes(r.state) && !needsFilling() && h("details", { "data-k": "refill" }, h("summary", { class: "small" }, t("Change what was given")), fillCard(true))) : "",
+    first.length ? h("div", { class: "panel" }, h("h2", {}, t("Files given at the start")), files(first)) : "",
     own.length ? h("div", { class: "panel" }, h("h2", {}, t("Files of this step")), files(own)) : "",
     before.length ? h("div", { class: "panel" }, h("h2", {}, t("From the steps before")), before.map((b) => h("details", { "data-k": b.id, open: before.length === 1 }, h("summary", {}, b.title + (b.worked_by ? " · " + b.worked_by : "")), handoff(b.handoff), files(c.artifacts.filter((a) => a.ticket_id === b.id))))) : "",
     r.usage.calls ? h("p", { class: "small soft" }, t("Model calls: {n}, tokens: {k} thousand", { n: r.usage.calls, k: Math.round((r.usage.input + r.usage.output) / 1000) })) : "");

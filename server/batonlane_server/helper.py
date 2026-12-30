@@ -17,7 +17,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from . import agent, catalog, config, db, llm, service, work, workflow
+from . import agent, catalog, config, db, llm, reading, service, work, workflow
 from .errors import BatonlaneError, Conflict, Invalid, NotFound, Unavailable
 from .service import Actor
 
@@ -213,7 +213,9 @@ def _brief(case: dict) -> dict:
     """A case without empty fields, so that more of it fits."""
     keep = {k: v for k, v in case.items() if v not in (None, "", [], {})}
     for part in ("tickets", "artifacts", "questions"):
-        keep[part] = [{k: v for k, v in x.items() if v not in (None, "", [], {})} for x in case[part]]
+        keep[part] = [
+            {k: v for k, v in x.items() if v not in (None, "", [], {}) and k != "asks"} for x in case[part]
+        ]
     return keep
 
 
@@ -242,11 +244,12 @@ def _readers(actor: Actor) -> list:
         """
         return told(lambda: _json(_brief(service.context(actor, id))))
 
-    def read_file(id: str) -> str:
-        """The text of an attached file. Of a long one, the beginning and the end.
+    def read_file(id: str, start: int | None = None) -> str:
+        """The text of an attached file, also of Excel, Word, PowerPoint and PDF. Of a long one, the beginning and the end.
 
         Args:
             id: Such as A-7.
+            start: To read a long file in parts: the character to begin at.
         """
 
         def read() -> str:
@@ -254,9 +257,12 @@ def _readers(actor: Actor) -> list:
             if a["uri"]:
                 return f"{a['name']} is a link, which only the workstation can open: {a['uri']}"
             data = bytes(a["content"])
-            if b"\0" in data[:8000]:
-                return f"{a['name']} is not a text file ({len(data)} bytes)"
-            text = data.decode("utf-8", "replace")
+            text = reading.text_of(a["name"], data)
+            if text is None:
+                return f"{a['name']} has no text that can be read here ({len(data)} bytes)"
+            if start is not None:
+                part = text[max(0, start) : max(0, start) + agent.MAX_TEXT]
+                return f"{a['name']}, characters {start} to {start + len(part)} of {len(text)}:\n{part}"
             if len(text) > agent.MAX_TEXT:  # what went wrong is usually at the end
                 text = f"{text[:3000]}\n(… {len(text) - agent.MAX_TEXT} characters left out …)\n{text[3000 - agent.MAX_TEXT :]}"
             return f"{a['name']}:\n{text}"
@@ -307,7 +313,7 @@ def _readers(actor: Actor) -> list:
         rows = []
         for w in _workflows():
             wf = workflow.parse(w["source"])
-            rows.append({"name": wf.name, "description": wf.description, "inputs": wf.inputs, "steps": [s.title for s in wf.steps]})  # fmt: skip
+            rows.append({"name": wf.name, "description": wf.description, "inputs": [i.model_dump(exclude_defaults=True) for i in wf.inputs], "steps": [s.title for s in wf.steps]})  # fmt: skip
         if words.strip():
             found = catalog.match(
                 words,
@@ -379,7 +385,11 @@ def _command(actor: Actor, ticket: dict | None, p: Proposal) -> list[str]:
         found = next((w for w in _workflows() if w["name"] == target), None)
         if not found:
             raise Invalid(f"there is no active workflow '{target}'")
-        return ["start", target, *(f"{i}=…" for i in workflow.parse(found["source"]).inputs)]
+        return [
+            "start",
+            target,
+            *(f"{i.name}={'@' if i.type == 'file' else ''}…" for i in workflow.parse(found["source"]).inputs),
+        ]
     try:
         if p.action == "fetch":
             service.get_artifact(actor, target)

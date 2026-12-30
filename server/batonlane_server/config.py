@@ -17,7 +17,9 @@ POOL_SIZE = int(os.environ.get("BATONLANE_DB_POOL", "10"))
 REMIND_HOURS = float(os.environ.get("BATONLANE_REMIND_HOURS", "24"))
 
 MAX_LEASE_SECONDS = 24 * 3600
-MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
+# One uploaded or attached file. Files are in the database, so something much larger is better kept as a link.
+MAX_ARTIFACT_BYTES = int(float(os.environ.get("BATONLANE_MAX_FILE_MB", "25")) * 1024 * 1024)
+MAX_WAITING_UPLOADS = 200  # of one person: uploaded, and not used for anything yet
 MAX_WAIT_SECONDS = 25
 
 # --- signing in with the company directory. Off until BATONLANE_LDAP_URL is set. ---

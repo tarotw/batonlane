@@ -67,6 +67,7 @@ def _tick_forever(stop: threading.Event) -> None:
             service.expire_leases,
             service.run_schedules,
             service.remind,
+            service.drop_uploads,
             runs.tidy,
             following.look,
             lambda: service.send_outbox(_post_webhook),
@@ -179,12 +180,16 @@ class AgainIn(BaseModel):
     mode: Literal["llm", "guided"] | None = None
 
 
+# A list is for several files or options. A file is the id of an upload, or a link.
+Values = dict[str, str | int | float | bool | list[str] | None]
+
+
 class CaseIn(BaseModel):
     project: Slug = "default"
     title: str = Field(min_length=1, max_length=200)
     goal: str = Field(default="", max_length=4000)
     workflow: str | None = None
-    inputs: dict[str, str | int | float | bool] = {}
+    inputs: Values = {}
     steps: list[Step] | None = None
     external_ref: str | None = Field(default=None, max_length=200)
     trial: int | None = None  # a version of the workflow to try. Only the starter sees the case
@@ -200,6 +205,10 @@ class ClaimIn(BaseModel):
 
 class LeaseIn(BaseModel):
     lease: str
+
+
+class FillIn(LeaseIn):
+    values: Values
 
 
 class NoteIn(LeaseIn):
@@ -272,6 +281,10 @@ class RunIn(BaseModel):
     takeover: bool = False
 
 
+class RunFillIn(BaseModel):
+    values: Values
+
+
 class RunSayIn(BaseModel):
     text: str = Field(min_length=1, max_length=50_000)  # people paste logs
 
@@ -296,7 +309,7 @@ class ScheduleIn(BaseModel):
     workflow: str
     project: Slug = "default"
     title: str = Field(min_length=1, max_length=200)
-    inputs: dict[str, str | int | float | bool] = {}
+    inputs: Values = {}
     enabled: bool = True
 
 
@@ -341,6 +354,7 @@ def _web_file(name: str, kind: str) -> None:
 
 
 _web_file("builder.js", "text/javascript")
+_web_file("asks.js", "text/javascript")
 _web_file("graph.js", "text/javascript")
 _web_file("run.js", "text/javascript")
 _web_file("review.js", "text/javascript")
@@ -408,7 +422,8 @@ def device_token(b: DeviceTokenIn):
 
 @app.get("/v1/me")
 def me(a: Me):
-    return {"name": a.name, "scopes": sorted(a.scopes), "projects": a.projects, "human": a.human}
+    return {"name": a.name, "scopes": sorted(a.scopes), "projects": a.projects, "human": a.human,
+            "max_file": config.MAX_ARTIFACT_BYTES}  # fmt: skip
 
 
 @app.get("/v1/device/{code}")
@@ -628,6 +643,12 @@ def run_say(a: Me, rid: str, b: RunSayIn):
     return runs.say(a, rid, b.text)
 
 
+@app.post("/v1/runs/{rid}/fill")
+def run_fill(a: Me, rid: str, b: RunFillIn):
+    """What the person entered and uploaded for this step. The agent goes on with it."""
+    return runs.fill(a, rid, b.values)
+
+
 @app.post("/v1/runs/{rid}/again")
 def run_again(a: Me, rid: str):
     return runs.again(a, rid)
@@ -674,6 +695,11 @@ def heartbeat(a: Me, tid: str, b: LeaseIn):
 def note(a: Me, tid: str, b: NoteIn):
     service.note(a, tid, b.lease, b.text)
     return {"ok": True}
+
+
+@app.post("/v1/tickets/{tid}/fill")
+def fill(a: Me, tid: str, b: FillIn):
+    return {"answers": service.fill(a, tid, b.lease, b.values)}
 
 
 @app.post("/v1/tickets/{tid}/done")
@@ -745,6 +771,12 @@ async def _upload(request: Request) -> bytes:
         if len(body) > config.MAX_ARTIFACT_BYTES:
             raise HTTPException(413, "file is too large, attach a link instead")
     return bytes(body)
+
+
+@app.put("/v1/uploads/{name}", status_code=201)
+async def add_upload(a: Me, name: str, request: Request):
+    """A file for the start of a workflow or for a field of a step. The answer has the id to give there."""
+    return await run_in_threadpool(service.add_upload, a, name[:200], await _upload(request))
 
 
 @app.get("/v1/artifacts/{aid}")
@@ -831,7 +863,12 @@ def reviews(a: Me):
 
 
 def _about(source: str) -> dict:
-    return workflow.parse(source).model_dump(include={"title", "description", "inputs", "steps"})
+    wf = workflow.parse(source)
+    # `inputs` stays a list of names, which clients from before there were other fields rely on.
+    return wf.model_dump(include={"title", "description", "steps"}) | {
+        "inputs": [i.name for i in wf.inputs],
+        "fields": [dict(i) for i in wf.inputs],
+    }
 
 
 @app.post("/v1/workflows/{name}/{version}/review", status_code=201)

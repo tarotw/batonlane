@@ -57,9 +57,8 @@ def test_done_waits_for_what_was_promised(case):
 def test_names_are_filled_in_and_are_not_expressions():
     wf = workflow.parse("name: x\ninputs: [v]\nsteps: [{key: a, title: A, outputs: ['r[{{v}}].md']}]")
     assert workflow.render(wf, {"v": "1.2"})[0].outputs == ["r[1.2].md"]
-    assert workflow.Draft.model_validate({"steps": [step("a", outputs=["{{build}}.log"])]}).inputs == [
-        "build"
-    ]
+    found = workflow.Draft.model_validate({"steps": [step("a", outputs=["{{build}}.log"])]}).inputs
+    assert [i.name for i in found] == ["build"]
     with pytest.raises(Invalid):
         workflow.parse("name: x\nsteps: [{key: a, title: A, outputs: ['']}]")
 

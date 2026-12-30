@@ -16,12 +16,14 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
 from psycopg.types.json import Jsonb
 
-from . import config, db, workflow
+from . import asks, config, db, workflow
+from .asks import Ask
 from .errors import Conflict, Forbidden, Invalid, NotFound
 from .workflow import Step
 
@@ -32,7 +34,10 @@ TICKET_COLUMNS = """id, case_id, key, title, instructions, state, requires, reso
   gate_after, assignee, feedback, supersedes, attempts, max_attempts, not_before, lease_owner, lease_platform,
   lease_expires_at, handoff, worked_by, created_at, updated_at, skill, by, deliver, outputs,
   reviewer, approvers, reviewers, judged, candidates, results, result, only_if_step, only_if_results, unused, routes,
-  skill_version"""
+  skill_version, asks, answers"""
+# Fields of a step that only a person can fill in, and that are still empty.
+UNFILLED = """EXISTS (SELECT 1 FROM jsonb_array_elements(t.asks) a
+  WHERE (a->>'required')::boolean AND NOT t.answers ? (a->>'name'))"""
 # Since when a ticket has been waiting for a person. A deferred one starts to wait when its time has come.
 SINCE = "greatest(t.updated_at, t.not_before)"
 
@@ -262,13 +267,13 @@ def _insert_tickets(
         tid = c.execute(
             """INSERT INTO tickets(case_id, key, title, instructions, state, requires, resources, priority,
                  gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
-                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes)
-               VALUES (%s,%s,%s,%s,'blocked',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes, asks)
+               VALUES (%s,%s,%s,%s,'blocked',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (case_id, s.key, s.title, s.instructions, s.requires, s.resources, s.priority,
              s.gate.before, s.gate.after, *_who(s, actor), s.max_attempts, s.skill, s.by, s.deliver, s.outputs,
              _first_judge(s.gate.before, s.approvers, s.reviewers), s.approvers, s.reviewers, s.results,
              s.only_if.step if s.only_if else None, s.only_if.results if s.only_if else [],
-             Jsonb([x.model_dump() for x in s.rework])),
+             Jsonb([x.model_dump() for x in s.rework]), Jsonb([dict(a) for a in s.asks])),
         ).fetchone()["id"]  # fmt: skip
         for n in dict.fromkeys(s.needs):
             if n not in ids:
@@ -312,15 +317,8 @@ def create_case(
                     if trial is None
                     else f"no workflow {workflow_name}@{trial}"
                 )
-            steps = workflow.render(workflow.parse(row["source"]), inputs)
-            if trial is not None:
-                alone = {
-                    "assignee": workflow.STARTER,
-                    "gate": workflow.Gate(),
-                    "approvers": [],
-                    "reviewers": [],
-                }
-                steps = [s.model_copy(update=alone) for s in steps]
+            wf = workflow.parse(row["source"])
+            inputs = asks.check_all(wf.inputs, inputs, old_way=True)
             label = f"{workflow_name}@{row['version']}"
         row = c.execute(
             """INSERT INTO cases(project, title, goal, workflow, inputs, external_ref, created_by, trial_of)
@@ -343,6 +341,18 @@ def create_case(
             if not actor.sees(old["project"], old["trial_of"]):
                 raise Conflict("external_ref is already used")
             return old["id"]
+        if workflow_name:
+            inputs = _take_files(c, actor, row["id"], None, wf.inputs, inputs)
+            c.execute("UPDATE cases SET inputs=%s WHERE id=%s", (Jsonb(inputs), row["id"]))
+            steps = workflow.render(wf, inputs)
+            if trial is not None:
+                alone = {
+                    "assignee": workflow.STARTER,
+                    "gate": workflow.Gate(),
+                    "approvers": [],
+                    "reviewers": [],
+                }
+                steps = [s.model_copy(update=alone) for s in steps]
         _event(c, row["id"], None, "case.created", actor, {"title": title, "workflow": label})
         _insert_tickets(c, actor, row["id"], steps, {})
         _advance(c, row["id"], actor)
@@ -586,7 +596,7 @@ def claim(
                   AND (s.trial_of IS NULL OR s.trial_of=%(me)s)
                   AND (%(case)s::text IS NULL OR t.case_id=%(case)s)
                   AND CASE WHEN %(id)s::text IS NULL THEN t.requires <@ %(caps)s::text[] ELSE t.id=%(id)s END
-                  AND (t.by IS DISTINCT FROM 'person' OR NOT %(alone)s)
+                  AND NOT (%(alone)s AND (t.by IS NOT DISTINCT FROM 'person' OR {UNFILLED}))
                   AND NOT EXISTS ({_BUSY})
                 ORDER BY t.priority, (t.assignee IS NULL), t.seq
                 LIMIT 1 FOR UPDATE OF t SKIP LOCKED""",
@@ -629,7 +639,7 @@ def claim(
 def _why_not(c, actor: Actor, ticket_id: str) -> str:
     t = c.execute(
         f"""SELECT t.state, t.assignee, t.candidates, t.by, t.lease_owner, t.not_before, t.not_before > now() AS early, s.project, s.trial_of,
-              ARRAY({_BUSY}) AS busy FROM tickets t JOIN cases s ON s.id=t.case_id WHERE t.id=%s""",
+              ARRAY({_BUSY}) AS busy, {UNFILLED} AS unfilled FROM tickets t JOIN cases s ON s.id=t.case_id WHERE t.id=%s""",
         (ticket_id,),
     ).fetchone()
     if not t or not actor.sees(t["project"], t["trial_of"]):
@@ -645,6 +655,8 @@ def _why_not(c, actor: Actor, ticket_id: str) -> str:
         return f"{ticket_id} is for one of: {', '.join(t['candidates'])}"
     if t["by"] == "person" and (actor.platform or "").endswith("-runner"):
         return f"{ticket_id} is done by hand, so an unattended worker cannot take it"
+    if t["unfilled"] and (actor.platform or "").endswith("-runner"):
+        return f"{ticket_id} asks for something that a person has to give, so an unattended worker cannot take it"
     if t["early"]:
         return f"{ticket_id} is deferred until {t['not_before'].isoformat()}"
     if t["busy"]:
@@ -675,6 +687,36 @@ def _missing(c, t: dict) -> list[str]:
     return [o for o in t["outputs"] if not there(o)]
 
 
+def fill(actor: Actor, ticket_id: str, lease: str, given: dict) -> dict:
+    """What the person enters or uploads at a step. Can be done in parts, and again to correct it."""
+    with db.tx() as c:
+        t = _held(c, actor, ticket_id, lease)
+        fields = [Ask.model_validate(a) for a in t["asks"]]
+        if odd := set(given) - {a.name for a in fields}:
+            raise Invalid(f"{ticket_id} does not ask for: {', '.join(sorted(odd))}")
+        try:
+            values = asks.check_all([a.model_copy(update={"required": False}) for a in fields], given)
+        except Invalid as e:
+            raise Invalid(f"{ticket_id}: {e}") from None
+        values = _take_files(c, actor, t["case_id"], ticket_id, fields, values)
+        answers = {**t["answers"], **values}
+        # An empty answer takes back one that nobody has to give.
+        for a in fields:
+            if a.name in given and a.name not in values and not a.required:
+                answers.pop(a.name, None)
+                _replace_files(c, ticket_id, a.name)
+        c.execute("UPDATE tickets SET answers=%s WHERE id=%s", (Jsonb(answers), ticket_id))
+        if values:
+            text = "\n".join(f"{a.called}: {values[a.name]}" for a in fields if a.name in values)
+            _event(c, t["case_id"], ticket_id, "ticket.filled", actor, {"text": text})
+        return answers
+
+
+def unfilled(ticket: dict) -> list[str]:
+    """What a step still has to get from a person before it can be finished."""
+    return [a["name"] for a in ticket["asks"] if a["required"] and a["name"] not in ticket["answers"]]
+
+
 def complete(
     actor: Actor, ticket_id: str, lease: str, handoff: dict, skill_version: str | None = None,
     result: str | None = None,
@@ -689,6 +731,11 @@ def complete(
             raise Invalid(
                 f"{ticket_id} is not finished: nothing is attached as {', '.join(missing)}. Attach each one under "
                 "that name first. If it cannot be made, use ask or fail and say why"
+            )
+        if missing := unfilled(t):
+            raise Invalid(
+                f"{ticket_id} is not finished: a person still has to give {', '.join(missing)}. Ask the user, never make it "
+                f"up. Then: batonlane fill {missing[0]}=... (a file: {missing[0]}=@path)"
             )
         if t["results"] and result not in t["results"]:
             raise Invalid(
@@ -784,12 +831,12 @@ def _send_back(c, actor: Actor, t: dict, target_id: str, reason: str) -> list[st
         copy[old] = c.execute(
             """INSERT INTO tickets(case_id, key, title, instructions, state, requires, resources, priority,
                  gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
-                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes,
+                 reviewer, approvers, reviewers, results, only_if_step, only_if_results, routes, asks,
                  supersedes, feedback)
                SELECT case_id, key, title, instructions, 'blocked', requires, resources, priority,
                  gate_before, gate_after, assignee, candidates, max_attempts, skill, by, deliver, outputs,
                  CASE WHEN gate_before THEN approvers[1] ELSE reviewers[1] END, approvers, reviewers, results,
-                 only_if_step, only_if_results, routes, id, %s FROM tickets WHERE id=%s RETURNING id""",
+                 only_if_step, only_if_results, routes, asks, id, %s FROM tickets WHERE id=%s RETURNING id""",
             (f"Sent back from {ticket_id} by {actor.name}: {reason}", old),
         ).fetchone()["id"]
     for old, new in copy.items():
@@ -984,6 +1031,82 @@ def close_suggestion(actor: Actor, suggestion_id: int) -> None:
 # --- artifacts ------------------------------------------------------------------------------------
 
 
+def add_upload(actor: Actor, name: str, content: bytes) -> dict:
+    """Keep a file until a case or a step takes it. Only its owner can use it."""
+    actor.need("work")
+    if len(content) > config.MAX_ARTIFACT_BYTES:
+        raise Invalid(f"files over {config.MAX_ARTIFACT_BYTES // 2**20} MiB must be given as a link")
+    with db.tx() as c:
+        n = c.execute("SELECT count(*) AS n FROM uploads WHERE owner=%s", (actor.name,)).fetchone()["n"]
+        if n >= config.MAX_WAITING_UPLOADS:
+            raise Conflict(f"{n} of your uploads are not used yet. They are deleted after a day")
+        return c.execute(
+            """INSERT INTO uploads(owner, name, content, size, sha256) VALUES (%s,%s,%s,%s,%s)
+               RETURNING id, name, size""",
+            (actor.name, name, content, len(content), hashlib.sha256(content).hexdigest()),
+        ).fetchone()
+
+
+def drop_uploads() -> int:
+    """Delete what was uploaded and then not used."""
+    with db.tx() as c:
+        return c.execute("DELETE FROM uploads WHERE created_at < now() - interval '1 day'").rowcount
+
+
+def _replace_files(c, ticket_id: str | None, field: str) -> None:
+    if ticket_id:
+        c.execute("UPDATE artifacts SET replaced=true WHERE ticket_id=%s AND input=%s", (ticket_id, field))
+
+
+def _take_files(
+    c, actor: Actor, case_id: str, ticket_id: str | None, fields: list[Ask], values: dict
+) -> dict:
+    """The values with every file attached to the case, or to the step, and written as `name (A-7)`.
+
+    A file is an upload of this person, one that this case already has, or a link.
+    """
+    done = dict(values)
+    for f in fields:
+        if f.type != "file" or f.name not in values:
+            continue
+        _replace_files(c, ticket_id, f.name)
+        said = []
+        for ref in values[f.name]:
+            into = "INSERT INTO artifacts(case_id, ticket_id, input, name, uri, content, size, sha256, created_by)"
+            back = "RETURNING id, name, uri, size, sha256"
+            at = (case_id, ticket_id, f.name)
+            if ref.startswith("U-") and ref[2:].isdigit():
+                row = c.execute(
+                    f"""WITH u AS (DELETE FROM uploads WHERE id=%s AND owner=%s RETURNING *)
+                        {into} SELECT %s,%s,%s, name, NULL, content, size, sha256, owner FROM u {back}""",
+                    (ref, actor.name, *at),
+                ).fetchone()
+            elif ref.startswith("A-") and ref[2:].isdigit():
+                row = c.execute(
+                    f"""{into} SELECT %s,%s,%s, name, uri, content, size, sha256, %s FROM artifacts
+                        WHERE id=%s AND case_id=%s {back}""",
+                    (*at, actor.name, ref, case_id),
+                ).fetchone()
+            else:
+                name = ref.split("?")[0].rstrip("/\\").replace("\\", "/").rpartition("/")[2] or ref
+                row = c.execute(
+                    f"{into} VALUES (%s,%s,%s,%s,%s,NULL,NULL,NULL,%s) {back}",
+                    (*at, unquote(name)[:200], ref, actor.name),
+                ).fetchone()
+            if not row:
+                raise Invalid(
+                    f"'{f.name}': there is no uploaded file {ref}. It may be older than a day. Upload it again"
+                )
+            if f.accept and not row["uri"] and not row["name"].lower().endswith(tuple(f.accept)):
+                raise Invalid(
+                    f"'{f.name}' takes files that end with {', '.join(f.accept)}, not {row['name']}"
+                )
+            _event(c, case_id, ticket_id, "artifact.added", actor, {**row, "input": f.name})
+            said.append(f"{row['uri'] or row['name']} ({row['id']})")
+        done[f.name] = ", ".join(said)
+    return done
+
+
 def add_artifact(
     actor: Actor,
     ticket_id: str,
@@ -1051,9 +1174,11 @@ def get_ticket(actor: Actor, ticket_id: str) -> dict:
         ).fetchall()[::-1]
         # A ticket that was sent back starts from what the earlier version produced.
         t["previous"] = t["supersedes"] and {
-            **c.execute("SELECT id, handoff FROM tickets WHERE id=%s", (t["supersedes"],)).fetchone(),
+            **c.execute(
+                "SELECT id, handoff, answers FROM tickets WHERE id=%s", (t["supersedes"],)
+            ).fetchone(),
             "artifacts": c.execute(
-                "SELECT id, name, uri FROM artifacts WHERE ticket_id=%s ORDER BY created_at",
+                "SELECT id, name, uri, input FROM artifacts WHERE ticket_id=%s AND NOT replaced ORDER BY created_at, id",
                 (t["supersedes"],),
             ).fetchall(),
         }
@@ -1123,14 +1248,15 @@ def context(actor: Actor, case_id: str) -> dict:
         tickets = c.execute(
             """SELECT id, key, title, state, assignee, gate_before, gate_after, lease_owner, lease_platform, handoff, worked_by, supersedes,
                  requires, resources, feedback, skill, by, deliver, outputs, reviewer, approvers, reviewers, judged,
-                 candidates, results, result, only_if_step, only_if_results, unused, routes, skill_version,
+                 candidates, results, result, only_if_step, only_if_results, unused, routes, skill_version, asks, answers,
                  ARRAY(SELECT needs_id FROM ticket_deps WHERE ticket_id=tickets.id ORDER BY 1) AS needs
                FROM tickets WHERE case_id=%s ORDER BY seq""",
             (case_id,),
         ).fetchall()
         case["artifacts"] = c.execute(
-            """SELECT a.id, a.ticket_id, a.name, a.uri, a.size, t.state='superseded' AS outdated
-               FROM artifacts a JOIN tickets t ON t.id=a.ticket_id WHERE a.case_id=%s ORDER BY a.created_at, a.id""",
+            """SELECT a.id, a.ticket_id, a.name, a.uri, a.size, a.input, a.replaced,
+                 a.replaced OR coalesce(t.state='superseded', false) AS outdated
+               FROM artifacts a LEFT JOIN tickets t ON t.id=a.ticket_id WHERE a.case_id=%s ORDER BY a.created_at, a.id""",
             (case_id,),
         ).fetchall()
         case["questions"] = c.execute(

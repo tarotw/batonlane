@@ -19,7 +19,7 @@ FILES = sorted((EXAMPLES / "workflows").glob("*.yaml"))
 def test_an_example_can_be_started(path):
     wf = workflow.parse(path.read_text(encoding="utf-8"))
     assert wf.name == path.stem and wf.description
-    assert len(workflow.render(wf, dict.fromkeys(wf.inputs, "x"))) == len(wf.steps)
+    assert len(workflow.render(wf, {i.name: "x" for i in wf.inputs})) == len(wf.steps)
     for page in ("README.md", "README.zh-TW.md"):
         assert f"(workflows/{path.name})" in (EXAMPLES / page).read_text(encoding="utf-8")
 

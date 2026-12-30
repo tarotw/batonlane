@@ -21,13 +21,13 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from . import catalog, config, llm
+from .asks import Ask, check_names
 from .errors import Invalid
 from .workflow import (
     ANYONE,
     OTHER,
     SLUG,
     STARTER,
-    VAR,
     Draft,
     OnlyIf,
     Route,
@@ -78,6 +78,7 @@ class Change(BaseModel):
     assignee: str | None = None
     deliver: str | None = None
     outputs: list[str] | None = None
+    asks: list[Ask] | None = None
     approve_before: bool | None = None
     review_after: bool | None = None
     approvers: list[str] | None = None
@@ -86,7 +87,7 @@ class Change(BaseModel):
     only_if: OnlyIf | None = None
     always: bool | None = None  # takes `only_if` away
     rework: list[Route] | None = None
-    inputs: list[str] | None = None
+    inputs: list[Ask] | None = None
     topic: Literal["inputs", "gates", "rework", "confidential"] | None = None
     summary: str | None = Field(default=None, max_length=1000)
 
@@ -180,7 +181,7 @@ def apply(draft: Draft, changes: list[Change], skills: list[dict]) -> Draft:
             if c.title is not None:
                 data["title"] = c.title.strip()[:100]
             if c.inputs is not None:
-                data["inputs"] = c.inputs
+                data["inputs"] = _same(data["inputs"], c.inputs)
         elif c.op == "settle":
             if not c.topic:
                 wrong.append(f"settle needs a topic: {', '.join(TOPICS)}")
@@ -260,6 +261,12 @@ def to_ask(draft: Draft, settled: set[str], proposed: dict[str, str]) -> list[di
     return [p for p in open_points(draft, settled) if p["kind"] not in proposed]
 
 
+def _same(old: list, new: list[Ask]) -> list[Ask]:
+    """The new list. A field that is only named in it stays what it was, so that a file does not turn into a text."""
+    had = {a.name: a for a in map(Ask.model_validate, old)}
+    return [had.get(a.name, a) if a.model_fields_set == {"name"} else a for a in new]
+
+
 def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: list[str]) -> None:
     key = c.key or slug(c.title or "") or f"step-{len(steps) + 1}"
     if not re.fullmatch(SLUG, key):
@@ -275,6 +282,8 @@ def _step(steps: dict, c: Change, known: set[str], skills: list[dict], wrong: li
     for name in ("title", "instructions", "needs", "deliver", "outputs"):
         if (value := getattr(c, name)) is not None:
             s[name] = value
+    if c.asks is not None:
+        s["asks"] = _same(s["asks"], c.asks)
     if c.by:
         s["by"] = c.by
         if c.by == "person":
@@ -364,6 +373,9 @@ How to interview:
 - Ask ONE short, concrete question per turn, about the first item under OPEN POINTS that you cannot settle yourself.
 - Before asking, use what the person already said. If one answer settles several points, change them all at once.
 - Do not accept a vague answer. If "test it" could mean three things, ask which, and offer them as options.
+- Ask what the person has in their hands when the work starts, and at each step that people do: a file (which format?), a number,
+  a date, one of a few choices? People upload files on the page. Write down a file as a file, never as a text field for its
+  name, its path or its content.
 - Look for the hidden parts: what starts the work, what is checked before going on, the moment someone else takes over,
   and what happens when things turn out differently: is a step then left out, done again, or is it all over?
 - When the person says "it depends", "if", "unless" or "otherwise", ask for every way it can turn out, and what happens then.
@@ -407,11 +419,13 @@ Answer with one JSON object and nothing else:
 CHANGES = """
 Each change is one of these. Leave out the fields that stay the same.
 {{"op": "workflow", "name": "short-ascii-name", "title": "what colleagues call it, in their language",
-  "description": "what it is for and what starts it", "inputs": ["build"]}}
+  "description": "what it is for and what starts it",
+  "inputs": ["build", {{"name": "spec", "label": "Test specification", "type": "file", "accept": [".pdf", ".docx"]}}]}}
 {{"op": "step", "key": "short-ascii-key", "title": "...", "instructions": "what to do", "needs": ["key of a step that must be finished first"], "by": "agent" or "person",
   "skill": "a name from SKILLS", "gap": "what skill is missing", "assignee": "{starter}", "{anyone}", an account name, or
   "bob, eva" for whoever of them is free,
   "deliver": "what the next step must find: files, links, numbers, decisions",
+  "asks": [{{"name": "bench_log", "label": "Log of the bench", "type": "file", "many": true}}],
   "outputs": ["report.md"], "approvers": ["account"], "reviewers": ["account", "a second account"],
   "results": ["passed", "some failed"], "only_if": {{"step": "key", "results": ["some failed"]}},
   "rework": [{{"to": "key of an earlier step", "when": "what is wrong then"}}]}}
@@ -426,8 +440,15 @@ About the fields:
   once that this means them. "{anyone}" is whoever is free, out of everyone. If only a few may do it, ask for their names.
   For a named colleague you need their account. Nothing runs without a person: if something should happen by itself, say so.
 - Write {{{{name}}}} in a title or instructions for what differs each time, such as {{{{build}}}}.
-- "inputs": what whoever starts it has to fill in, such as the build. Names have no spaces. Settle "inputs" only if
-  nothing differs from one time to the next.
+- "inputs": what whoever starts it has to fill in or upload. All steps can use it. Send the whole list each time. Settle "inputs"
+  only if nothing differs from one time to the next.
+- "asks", of a step: the same, but for what exists only once the work has come to this step, such as a log from the bench or a
+  number read off a screen. Whoever does the step gives it. Do not ask at a step again for what is in "inputs".
+- A field in "inputs" or "asks" is a plain name for one line of text, or has a "name" without spaces, a "label" in the person's
+  words, and a "type": "text", "lines" (a longer text), "number", "date", "choice" with "options", or "file" (an upload, or a
+  link). "accept" lists the endings of the files, if only some fit. "many": true allows several files or options. "required": false
+  if it may be left out. "help" is one short sentence for whoever fills it in, such as where to find the file. "asks" is for
+  what a person brings into the step, "outputs" for what the step makes.
 - "outputs": names of files or links that must be attached, or the step cannot be finished. Use it when the person
   names a concrete result, with * for the part that varies, such as "log-*.txt". Everything else goes in "deliver".
 - gates: "approvers" say yes before the step starts, for a step that touches equipment, money or other people. "reviewers"
@@ -458,7 +479,7 @@ KINDS = {
     "how": "which skill does this step, or is it done by hand",
     "who": "who takes this step",
     "deliver": "someone else goes on after this step: what must they find",
-    "inputs": "what differs each time and is filled in at the start, such as a build number (topic to settle)",
+    "inputs": "what differs each time and is filled in or uploaded at the start, such as a build number or a specification file (topic to settle)",
     "gates": "which steps need a person's approval before, or a review after, and who decides (topic to settle)",
     "rework": "what can turn out differently: which step is then done again, which steps are left out, or is it over (topic to settle)",
     "confidential": "which steps handle confidential data, and where it may be stored (topic to settle)",
@@ -624,7 +645,7 @@ SAY = {
         "who_why": "Nothing has to wait for someone else",
         "deliver": "Someone else goes on after step {n}, “{title}”. What do they need to find? For example a file, a link or a number.",
         "deliver_short": "A short summary, with links to the files", "deliver_why": "Then the next person can start without asking",
-        "inputs": "What is different each time you do this? Whoever starts it fills that in, and every step sees it. For example: build, customer.",
+        "inputs": "What is different each time you do this? Whoever starts it fills that in or uploads it, and every step sees it. For example: build, customer, specification (file).",
         "inputs_none": "Nothing, it is always the same", "inputs_do": "work_item", "inputs_why": "One field that says what it is about this time",
         "gates": "Where must a person look before it goes on?\n{steps}\nWrite “before 3” to approve before step 3 starts, “after 2” to review the result of step 2.",
         "gates_none": "Nowhere", "gates_do": "after {last}", "gates_why": "Someone sees the result before it counts as finished",
@@ -660,7 +681,7 @@ SAY = {
         "who_why": "不用等別人",
         "deliver": "第 {n} 步「{title}」做完會換人接手。接手的人需要看到什麼？例如檔案、連結或數字。",
         "deliver_short": "簡短摘要，加上檔案連結", "deliver_why": "接手的人不用再回頭問",
-        "inputs": "每次執行時，有哪些資料不一樣？開始的人會先填好，後面每一步都看得到。例如：build 編號、客戶。",
+        "inputs": "每次執行時，有哪些資料不一樣？開始的人會先填好或上傳，後面每一步都看得到。例如：build 編號、客戶、規格書（檔案）。",
         "inputs_none": "沒有，每次都一樣", "inputs_do": "要處理的對象", "inputs_why": "只填一欄，說明這次處理的是什麼",
         "gates": "哪些地方要先給人看過才能繼續？\n{steps}\n「3 前」表示第 3 步開始前要核准，「2 後」表示第 2 步的結果要審核。",
         "gates_none": "都不用", "gates_do": "{last} 後", "gates_why": "結果有人看過才算完成",
@@ -804,10 +825,14 @@ def _understand(iv: Interview, asked: str, text: str, say: dict) -> tuple[list[C
     if kind == "inputs":
         if text == say["inputs_none"]:
             return [Change(op="settle", topic="inputs")], None
-        names = [re.sub(r"\s+", "_", x.strip()) for x in re.split(r"[,，、;；\n]", text) if x.strip()]
-        if not names or any(len(n) > 40 or not VAR.fullmatch("{{" + n + "}}") for n in names):
+        fields = [_field(x) for x in re.split(r"[,，、;；\n]", text) if x.strip()]
+        try:
+            check_names(fields)
+        except ValueError:
             return [], unclear
-        return [Change(op="workflow", inputs=names), Change(op="settle", topic="inputs")], None
+        if not fields or any(len(f.name) > 40 for f in fields):
+            return [], unclear
+        return [Change(op="workflow", inputs=fields), Change(op="settle", topic="inputs")], None
     if kind == "rework":
         settle = Change(op="settle", topic="rework")
         if text == say["rework_none"]:
@@ -833,6 +858,30 @@ def _understand(iv: Interview, asked: str, text: str, say: dict) -> tuple[list[C
     if kind == "name":
         return [Change(op="workflow", title=text[:100], name=short_name(text))], None
     return [], None
+
+
+IN_WORDS = {
+    "file": r"files?|uploads?|檔案?|文件|附件|上傳",
+    "number": r"numbers?|數字|數值",
+    "date": r"dates?|日期",
+    "lines": r"long text|長文字|多行文字",
+}
+
+
+def _field(text: str) -> Ask:
+    """What someone wrote as `specification (file)`. Without the brackets, a name such as `log 檔` says it too."""
+    text = text.strip()
+    name, _, kind = re.fullmatch(r"(.*?)(\s*[(（]([^()（）]*)[)）])?", text, re.DOTALL).groups()
+    said = kind.strip() if kind else ""
+    found = next((k for k, words in IN_WORDS.items() if re.fullmatch(words, said, re.IGNORECASE)), None)
+    if said and not found:
+        name = text  # some other remark
+    elif not said and re.search(r"(?:檔案?|附件|\bfiles?)$", name, re.IGNORECASE):
+        found = "file"
+    plain = re.sub(r"\s+", "_", name.strip())
+    if not found:
+        return Ask(name=plain)
+    return Ask(name=plain, label=name.strip() if name.strip() != plain else "", type=found)
 
 
 def _before(draft: Draft, key: str, at: dict[str, Step]) -> set[str]:

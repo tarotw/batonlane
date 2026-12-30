@@ -45,7 +45,9 @@ spec:
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
-metadata: { name: batonlane-server }
+metadata:
+  name: batonlane-server
+  annotations: { nginx.ingress.kubernetes.io/proxy-body-size: 30m }   # uploads. ingress-nginx refuses more than 1 MB by default
 spec:
   tls: [{ hosts: [batonlane.example.com], secretName: batonlane-tls }]
   rules:

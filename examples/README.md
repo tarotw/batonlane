@@ -9,6 +9,7 @@ and `bob` used below.
 | [bug-fix](workflows/bug-fix.yaml) | Sending work back with a reason | reproduce → fix → check |
 | [release](workflows/release.yaml) | Steps side by side, a question with buttons, an approval, a step done by hand | notes + tests + docs → publish |
 | [disk-report](workflows/disk-report.yaml) | A script as an unattended worker, without AI | measure → judge |
+| [spec-check](workflows/spec-check.yaml) | A file and a choice at the start, a log and a number at a step | limits → measure → judge |
 | [regression](workflows/regression.yaml) | A longer test cycle that needs a worker with a certain ability | plan → cases → run → report |
 | [build-check](workflows/build-check.yaml) | Every step [on the web page](../docs/en/web-steps.md), with three made-up systems. Needs a language model | run → triage → report |
 
@@ -84,6 +85,6 @@ belongs [in a container](../docs/en/agents.md#6-unattended-workers).
 
 ## What was tried
 
-All workflows here except `regression` and `build-check` were run from start to end on the Docker demo, by a program that typed the commands
+All workflows here except `regression`, `build-check` and `spec-check` were run from start to end on the Docker demo, by a program that typed the commands
 and clicked the buttons. The sentences for the agent were not tried with a real agent.
 `build-check` runs in the automated tests, with a made-up model.

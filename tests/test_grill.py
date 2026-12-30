@@ -49,7 +49,7 @@ def test_a_whole_interview_without_a_model():
     assert kinds(iv) == [] and turn.reply.message == say["done"]
     d = iv.draft
     assert d.title == "Build 回歸測試" and re.fullmatch("wf-[0-9a-f]{6}", d.name)
-    assert d.inputs == ["build_編號", "客戶"]
+    assert [i.name for i in d.inputs] == ["build_編號", "客戶"]
     assert [(s.approvers, s.reviewers) for s in d.steps] == [
         ([], []),
         (["bob"], []),
@@ -87,7 +87,7 @@ def change(**kw):
 def test_changes_are_checked_against_the_catalog_and_the_graph():
     draft = grill.apply(Draft(), [change(op="step", title="Plan it"), change(op="step", title="Run on {{build}}")], SKILLS)  # fmt: skip
     assert [(s.key, s.needs) for s in draft.steps] == [("plan-it", []), ("run-on-build", ["plan-it"])]
-    assert draft.inputs == ["build"]
+    assert [i.name for i in draft.inputs] == ["build"]
     for bad, reason in [
         (change(op="step", key="plan-it", skill="planner"), "closest: test-planner"),
         (change(op="step", key="plan-it", needs=["run-on-build"]), "cycle"),

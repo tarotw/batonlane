@@ -162,7 +162,9 @@ You talk to your agent as usual. It runs the commands. (`batonlane` stands for `
 | "What should I work on next?" | `batonlane next` | You hold the ticket. Nobody else can take it |
 | "Take T-12" | `batonlane take T-12` | The same, for one ticket |
 | "Save that finding" | `batonlane note "…"` | Kept on the ticket, even if this session is lost |
-| "Attach the report" | `batonlane attach report.md` | The next worker can fetch it. Up to 5 MiB; use `--uri` for more |
+| "Attach the report" | `batonlane attach report.md` | The next worker can fetch it. Up to 25 MB; use `--uri` for more |
+| "Start with this specification" | `batonlane start spec-check build=B7 spec=@spec.pdf` | The file goes with the work, and every step can get it |
+| "Here is the log" | `batonlane fill log=@run.log loss=3.2` | Gives what the step asks you for |
 | "It's finished" | `batonlane done -f handoff.json` | Later steps are released, or a person reviews it first |
 | "I am stuck, what now?" | `batonlane consult "…"` | Batonlane's own agent looks at the whole case and gives advice |
 | "Ask the lead which build" | `batonlane ask "…"` | The question appears on the dashboard. The ticket waits |

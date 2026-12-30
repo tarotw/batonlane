@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from .asks import Ask, check_names
 from .errors import Invalid
 
 SLUG = r"^[a-z0-9][a-z0-9._-]{0,63}$"
@@ -67,6 +68,7 @@ class Step(BaseModel):
     gap: str = Field(default="", max_length=1000)  # the skill that is missing, for whoever could write it
     deliver: str = Field(default="", max_length=2000)  # what the next step must find when it starts
     outputs: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(default=[], max_length=20)
+    asks: list[Ask] = Field(default=[], max_length=30)  # what whoever does it fills in or uploads
     # Who decides, one after the other: accounts, `a, b` for either of two, or @other. Empty: anyone who may approve.
     approvers: list[Judge] = Field(default=[], max_length=5)  # before it starts
     reviewers: list[Judge] = Field(default=[], max_length=5)  # of the result
@@ -100,6 +102,10 @@ class Step(BaseModel):
             )
         if len(set(self.results)) != len(self.results):
             raise ValueError("the results of a step must be different from each other")
+        try:
+            check_names(self.asks)
+        except ValueError as e:
+            raise ValueError(f"step '{self.key}': {e}") from None
         if len(self.results) == 1:
             raise ValueError("a step with results needs at least two, or there is nothing to tell apart")
         return self
@@ -150,11 +156,25 @@ def short_name(title: str) -> str:
     return "wf-" + hashlib.sha256(title.encode()).hexdigest()[:6]
 
 
+def _apart(inputs: list[Ask], steps: list[Step]) -> None:
+    """{{name}} has to mean one thing."""
+    names = {i.name for i in inputs}
+    if both := next((a.name for s in steps for a in s.asks if a.name in names), None):
+        raise ValueError(
+            f"'{both}' is asked for at the start and again at a step. Give one of them another name"
+        )
+
+
 class Workflow(Steps):
     name: str = Field(pattern=SLUG)
     title: str = Field(default="", max_length=100)  # what people call it, in their language
     description: str = ""
-    inputs: list[str] = []
+    inputs: list[Ask] = []
+
+    @model_validator(mode="after")
+    def _names(self):
+        _apart(self.inputs, self.steps)
+        return self
 
 
 class Draft(Steps):
@@ -163,7 +183,7 @@ class Draft(Steps):
     name: str = Field(default="", pattern=SLUG + "|^$")
     title: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=2000)
-    inputs: list[str] = Field(default=[], max_length=50)
+    inputs: list[Ask] = Field(default=[], max_length=50)
     steps: list[Step] = Field(default=[], max_length=200)
 
     @model_validator(mode="after")
@@ -174,11 +194,12 @@ class Draft(Steps):
             for s in self.steps
             for v in VAR.findall(" ".join([s.title, s.instructions, s.deliver, *s.outputs]))
         ]
-        self.inputs = list(dict.fromkeys([*self.inputs, *used]))
+        have = {i.name for i in self.inputs} | {a.name for s in self.steps for a in s.asks}
+        self.inputs = [*self.inputs, *(Ask(name=v) for v in dict.fromkeys(used) if v not in have)]
         if self.title.strip() and not self.name:
             self.name = short_name(self.title.strip())
-        if bad := [i for i in self.inputs if not VAR.fullmatch("{{" + i + "}}")]:
-            raise ValueError(f"input names use letters, digits and _ only: {', '.join(bad)}")
+        check_names(self.inputs)
+        _apart(self.inputs, self.steps)
         return self
 
 
@@ -212,15 +233,19 @@ def fill(text: str, inputs: dict) -> str:
 
 
 def render(wf: Workflow, inputs: dict) -> list[Step]:
-    if missing := [i for i in wf.inputs if i not in inputs]:
+    """The steps with the values in place. `inputs`: name and text of what was filled in at the start."""
+    if missing := [i.name for i in wf.inputs if i.required and i.name not in inputs]:
         raise Invalid(f"missing workflow input(s): {', '.join(missing)}")
+    values = {i.name: "-" for i in wf.inputs} | inputs  # what is optional and was left out
+    # Nobody knows yet what will be filled in at a later step, so its text says where to look.
+    values |= {a.name: f"({a.called}: {s.title})" for s in wf.steps for a in s.asks}
     return [
         s.model_copy(
             update={
-                "title": fill(s.title, inputs)[:200],
-                "instructions": fill(s.instructions, inputs),
-                "deliver": fill(s.deliver, inputs),
-                "outputs": [fill(o, inputs) for o in s.outputs],
+                "title": " ".join(fill(s.title, values).split())[:200],
+                "instructions": fill(s.instructions, values),
+                "deliver": fill(s.deliver, values),
+                "outputs": [fill(o, values)[:200] for o in s.outputs],
             }
         )
         for s in wf.steps

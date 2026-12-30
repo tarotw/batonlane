@@ -170,7 +170,7 @@ def test_connecting_in_the_browser_and_starting_a_workflow(api, company, site, t
     said = batonlane("login", "--url", site)
     assert "Logged in as alice (scopes: work)" in said and "batonlane_" not in said  # no secret on the screen
 
-    assert "ask the user for: build" in batonlane("start", "cli-flow", code=1)
+    assert "ask the user for:\n- build=" in batonlane("start", "cli-flow", code=1)
     assert "cli-flow" in batonlane("start", "nope", code=1)
     said = batonlane("start", "cli-flow", "build=B7")
     assert "Run B7" in said and "SKILL TO USE\ncli-runner" in said and "NEXT STEP\nThe log" in said

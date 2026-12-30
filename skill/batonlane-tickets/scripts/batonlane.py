@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ICON = {"done": "x", "skipped": "-", "superseded": "~", "running": ">"}
 
 
@@ -195,6 +195,21 @@ def only_when(t):
     )
 
 
+def field_text(a):
+    """One thing to ask the user for, and how to give it."""
+    kind = {"file": "file", "lines": "longer text", "number": "number", "date": "date, as 2026-12-30"}.get(
+        a["type"], ""
+    )
+    if a["type"] == "choice":
+        kind = ("any of: " if a["many"] else "one of: ") + " | ".join(a["options"])
+    elif a["type"] == "file":
+        kind = ("files" if a["many"] else "file") + (f" ({', '.join(a['accept'])})" if a["accept"] else "")
+    more = [kind, "" if a["required"] else "may be left out", a["help"]]
+    label = f" {a['label']}" if a["label"] else ""
+    more = "; ".join(x for x in more if x)
+    return f"{a['name']}={'@path' if a['type'] == 'file' else '...'}{label}" + (f" ({more})" if more else "")
+
+
 def case_text(c, full=False, skip=None):
     n = 100_000 if full else 1200
     lines = [f"CASE {c['id']} [{c['state']}] {c['title']}"]
@@ -220,11 +235,15 @@ def case_text(c, full=False, skip=None):
             lines.append(f"      {clip(h['summary'], n)}")
             for k in ("decisions", "next", "risks"):
                 lines += [f"      {k}: {clip(x, n)}" for x in h.get(k, [])]
+        if t["id"] != skip:
+            lines += [f"      {k}: {clip(x, n)}" for k, x in (t.get("answers") or {}).items()]
     files = [a for a in c["artifacts"] if full or not a["outdated"]]
     if files:
         lines.append("\nFILES")
         lines += [
-            f"{a['id']} {a['name']} (from {a['ticket_id']})" + (f" {a['uri']}" if a["uri"] else "")
+            f"{a['id']} {a['name']} ({'from ' + a['ticket_id'] if a['ticket_id'] else 'given at the start'}"
+            + (f", {a['input']})" if a.get("input") else ")")
+            + (f" {a['uri']}" if a["uri"] else "")
             for a in files
         ]
     if c["questions"]:
@@ -275,6 +294,13 @@ def ticket_text(t):
     lines.append(f"\nINSTRUCTIONS\n{t['instructions'] or '(none beyond the title)'}")
     if t.get("deliver"):
         lines.append(f"\nLEAVE THIS FOR THE NEXT STEP\n{t['deliver']}")
+    if t.get("asks"):
+        given = t.get("answers") or {}
+        lines.append("\nFILLED IN BY THE USER AT THIS STEP")
+        lines += [f"- {a['label'] or a['name']}: {given[a['name']]}" for a in t["asks"] if a["name"] in given]
+        if left := [a for a in t["asks"] if a["name"] not in given]:
+            lines.append("Ask the user for these, never make them up. Then: batonlane fill NAME=VALUE ...")
+            lines += [f"- {field_text(a)}" for a in left]
     if t.get("outputs"):
         lines.append(
             "\nATTACH THESE, OR THE TICKET CANNOT BE FINISHED (* stands for anything)\n"
@@ -482,6 +508,65 @@ def attach(args):
     print(f"Attached {r['id']} {r['name']} to {tid}.")
 
 
+def given(fields, pairs):
+    """name=value for every field. For a file, @path or a path uploads it, and a link stays a link."""
+    if bad := [p for p in pairs if "=" not in p]:
+        raise Fail(f"write inputs as name=value, not '{bad[0]}'")
+    kinds = {a["name"]: a for a in fields}
+    values, paths = {}, {}
+    for name, value in (p.split("=", 1) for p in pairs):
+        a = kinds.get(name)
+        if a and a["type"] == "file":
+            path = Path(value.removeprefix("@")).expanduser()
+            if path.is_file():
+                paths[name, len(values.setdefault(name, []))] = path
+                value = str(path)
+            elif value.startswith("@") or not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]+://|\\\\|[UA]-\d+$", value):
+                raise Fail(f"there is no file {path}")
+            values.setdefault(name, []).append(value)
+        elif a and a["type"] == "choice" and a["many"]:
+            values[name] = [*values[name], value] if name in values else value if "," in value else [value]
+        else:
+            values[name] = value
+    # Only when all of them exist, so that a typing error does not leave half of them on the server.
+    for (name, i), path in paths.items():
+        values[name][i] = upload(path)
+    return values
+
+
+def upload(path):
+    name = urllib.parse.quote(path.name, safe="")
+    return call("PUT", f"/v1/uploads/{name}", raw=path.read_bytes(), timeout=300)["id"]
+
+
+def fill(args):
+    """What the user gave for the fields of this step."""
+    tid, lease = held(args.ticket)
+    fields = call("GET", f"/v1/tickets/{tid}").get("asks")
+    if not fields:
+        raise Fail(f"{tid} asks for nothing. Attach a file with: batonlane attach FILE")
+    r = call(
+        "POST", f"/v1/tickets/{tid}/fill", {"lease": lease, "values": given(fields, args.values)}, ticket=tid
+    )
+    print(f"Filled in on {tid}:\n" + "\n".join(f"- {k}: {v}" for k, v in r["answers"].items()))
+
+
+def fields_of(name):
+    """What an active workflow asks for at the start. A server from before there were types only has names."""
+    w = next((w for w in call("GET", "/v1/workflows") if w["name"] == name and w["state"] == "active"), None)
+    about = (w or {}).get("about") or {}
+    plain = {
+        "label": "",
+        "type": "text",
+        "required": True,
+        "many": False,
+        "options": [],
+        "accept": [],
+        "help": "",
+    }
+    return about.get("fields") or [{**plain, "name": n} for n in about.get("inputs", [])]
+
+
 def save_as(aid, name):
     """The name the file was attached under. The server sent it, so it may not pick a folder or replace a file."""
     name = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', "_", name).lstrip(".").rstrip(". ")[:150]
@@ -613,7 +698,7 @@ def rework(args):
 def new(args):
     body = {"title": args.title, "goal": args.goal, "project": args.project, "external_ref": args.ref}
     if args.workflow:
-        body.update(workflow=args.workflow, inputs=dict(i.split("=", 1) for i in args.input))
+        body.update(workflow=args.workflow, inputs=given(fields_of(args.workflow), args.input))
     elif args.steps:
         body["steps"] = json.loads(Path(args.steps).read_text(encoding="utf-8"))
     else:
@@ -630,16 +715,20 @@ def start(args):
         raise Fail(
             f"no active workflow '{args.workflow}'. There are: {', '.join(x['name'] for x in rows) or 'none'}"
         )
-    bad = [i for i in args.inputs if "=" not in i]
-    if bad:
-        raise Fail(f"write inputs as name=value, not '{bad[0]}'")
-    inputs = dict(i.split("=", 1) for i in args.inputs)
-    missing = [i for i in w["about"]["inputs"] if i not in inputs]
-    if missing:
+    fields = fields_of(args.workflow)
+    names = {i.partition("=")[0] for i in args.inputs}
+    if missing := [a for a in fields if a["required"] and a["name"] not in names]:
+        rest = [a for a in fields if not a["required"] and a["name"] not in names]
         raise Fail(
-            f"ask the user for: {', '.join(missing)}. Then: batonlane start {args.workflow} {missing[0]}=..."
+            "ask the user for:\n"
+            + "\n".join(f"- {field_text(a)}" for a in missing + rest)
+            + f"\nThen: batonlane start {args.workflow} "
+            + " ".join(f"{a['name']}={'@path' if a['type'] == 'file' else '...'}" for a in missing)
         )
-    title = args.title or " ".join([args.workflow, *inputs.values()])[:200]
+    about = [Path(i.partition("=")[2].lstrip("@")).name if a["type"] == "file" else i.partition("=")[2]
+             for i in args.inputs for a in fields if a["name"] == i.partition("=")[0]]  # fmt: skip
+    inputs = given(fields, args.inputs)
+    title = args.title or " ".join(" ".join([args.workflow, *about]).split())[:200]
     c = call("POST", "/v1/cases", {"title": title, "goal": w["about"]["description"][:4000],
                                    "project": args.project, "workflow": args.workflow, "inputs": inputs})  # fmt: skip
     r = call("POST", "/v1/claim", {**claim_body(args), "case": c["id"]})
@@ -774,7 +863,7 @@ def workflows(args):
             f"{w['name']}@{w['version']} [{w['state']}] by {w['created_by']}"
             + (f": {clip(w['about']['description'], 160)}" if w.get("about") else "")
             + (
-                f" (asks for: {', '.join(w['about']['inputs'])})"
+                f" (asks for: {', '.join(asked_for(w['about']))})"
                 if w.get("about") and w["about"]["inputs"]
                 else ""
             )
@@ -782,6 +871,11 @@ def workflows(args):
         )
         or "None.",
     )
+
+
+def asked_for(about):
+    files = {a["name"] for a in about.get("fields", []) if a["type"] == "file"}
+    return [f"{i} (file)" if i in files else i for i in about["inputs"]]
 
 
 def seconds(text):
@@ -845,6 +939,10 @@ def main():
     s.add_argument("file", nargs="?")
     s.add_argument("--uri")
     s.add_argument("--name")
+    s = cmd("fill", fill, "enter what the user gave for this step", ticket=True)
+    s.add_argument(
+        "values", nargs="+", metavar="NAME=VALUE", help="for a file: NAME=@path, more than once for several"
+    )
     s = cmd("fetch", fetch, "download an attached file")
     s.add_argument("id")
     s.add_argument("-o", "--output")

@@ -55,6 +55,9 @@ batonlane.example.com {
 }
 ```
 
+The proxy has to let uploads of 30 MB through. nginx takes only 1 MB unless you set `client_max_body_size 30m;`, and Caddy needs nothing.
+The limit for one file is `BATONLANE_MAX_FILE_MB`, 25 by default.
+
 Caddy gets a public certificate when the name is reachable from the internet. On an internal network, use your
 company's certificate (`tls cert.pem key.pem`). Three paths need no login: `/metrics`, `/install.py` and
 `/skill.tar.gz`. Keep the server on an internal network, or block those paths at the proxy.

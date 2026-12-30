@@ -118,11 +118,11 @@ function review(d) {
         d.asked.length > 0 && [h("h2", {}, t("What you asked for")), h("div", { class: "panel" }, d.asked.map((x) => h("div", { class: "step row" }, h("a", { href: "#/workflows/" + encodeURIComponent(x.name) }, called(x)), h("span", { class: "state review" }, t("Waiting for {who}", { who: reviewing(x.reviewer) })))))]]];
 }
 function stepReview(x) {
-  const before = x.case.tickets.filter((s) => x.needs.includes(s.id) && s.handoff), made = x.case.artifacts.filter((a) => a.ticket_id === x.id);
+  const before = x.case.tickets.filter((s) => x.needs.includes(s.id) && s.handoff), made = filesOf(x.case, x.id);
   const head = { approval: "“{title}” is about to start", review: "{who} finished “{title}”", waiting: "“{title}” has a question", failed: "“{title}” failed" }[x.state];
   return h("article", { class: "panel", "data-ticket": x.id },
     h("div", { class: "row" }, h("h3", {}, t(head, { title: x.title, who: x.worked_by || t("Someone") })), waited(x), h("a", { class: "small push", href: "#/cases/" + x.case_id }, x.case.title)),
-    x.state === "review" && [h("div", { class: "quote" }, h("p", { class: "key" }, t("Result")), x.result && turnedOut(x), handoff(x.handoff)), x.deliver && h("p", { class: "small text soft" }, t("Left for the next step") + ": " + x.deliver)],
+    x.state === "review" && [h("div", { class: "quote" }, h("p", { class: "key" }, t("Result")), x.result && turnedOut(x), handoff(x.handoff)), given(x), x.deliver && h("p", { class: "small text soft" }, t("Left for the next step") + ": " + x.deliver)],
     x.state === "waiting" && h("div", { class: "quote" }, h("p", { class: "key" }, t("Question")), text(x.question)),
     x.state === "failed" && h("div", { class: "quote" }, h("p", { class: "key" }, t("Why it failed")), text(x.failure || t("Nothing was written down."))),
     files(made, x.state === "review"),
@@ -130,7 +130,7 @@ function stepReview(x) {
       ? h("div", { class: "quote" }, h("p", { class: "key" }, t("What will be done")), text(x.instructions || t("No further instructions.")))
       : x.instructions && h("details", { "data-k": "i" + x.id }, h("summary", { class: "small" }, t("What was asked for")), text(x.instructions)),
     before.length > 0 && h("details", { "data-k": "b" + x.id, open: x.state === "approval" }, h("summary", { class: "small" }, t("Finished before this")),
-      before.map((b) => h("div", { class: "quote" }, h("p", { class: "key" }, b.title + (b.worked_by ? " · " + b.worked_by : "")), handoff(b.handoff), files(x.case.artifacts.filter((a) => a.ticket_id === b.id))))),
+      before.map((b) => h("div", { class: "quote" }, h("p", { class: "key" }, b.title + (b.worked_by ? " · " + b.worked_by : "")), handoff(b.handoff), given(b), files(filesOf(x.case, b.id))))),
     decide({ ...x, back: waysBack(x.case, x) }));
 }
 
@@ -138,14 +138,14 @@ function stepReview(x) {
 
 const gates = (s) => [s.gate.before && judges(s.approvers) + "：" + t("approves before it starts"), s.gate.after && judges(s.reviewers) + "：" + t("reviews the result")].filter(Boolean).join("\n") || t("nobody has to");
 const howDone = (s) => s.skill || t(s.gap ? "By hand, a skill is missing" : s.by === "person" ? "By hand" : s.by === "agent" ? "The agent itself" : "Not decided");
-const FACETS = [["Title", (s) => s.title], ["How it is done", howDone], ["Who does it", (s) => who(s.assignee)], ["Who decides", gates], ["Handed on", (s) => s.deliver], ["Must be attached", (s) => s.outputs.join(", ")], ["Instructions", (s) => s.instructions],
+const FACETS = [["Title", (s) => s.title], ["How it is done", howDone], ["Who does it", (s) => who(s.assignee)], ["Who decides", gates], ["Handed on", (s) => s.deliver], ["Asked for", (s) => fieldsOf(s.asks)], ["Must be attached", (s) => s.outputs.join(", ")], ["Instructions", (s) => s.instructions],
   ["Comes after", (s, all) => s.needs.map((n) => (all.find((x) => x.key === n) || { title: n }).title).join(", ")], ["Ways this can turn out", (s) => (s.results || []).join(" / ")], ["Only done when", (s, all) => (s.only_if ? t("“{step}” ended with: {results}", { step: (all.find((x) => x.key === s.only_if.step) || { title: s.only_if.step }).title, results: s.only_if.results.join(" / ") }) : "")],
   ["Goes back to an earlier step", (s, all) => (s.rework || []).map((r) => (all.find((x) => x.key === r.to) || { title: r.to }).title + "：" + r.when).join("\n")], ["Equipment", (s) => s.resources.join(", ")]];
 function changesOf(before, after) {
   const old = Object.fromEntries(before.steps.map((s) => [s.key, s]));
   const steps = Object.fromEntries(after.steps.map((s) => [s.key, old[s.key] ? FACETS.map(([label, f]) => [label, f(old[s.key], before.steps), f(s, after.steps)]).filter(([, a, b]) => a !== b) : "new"]));
   const gone = before.steps.filter((s) => !(s.key in steps));
-  const whole = [["Name", (w) => w.title], ["Description", (w) => w.description], ["Asked for at the start", (w) => w.inputs.join(", ")]].map(([label, f]) => [label, f(before), f(after)]).filter(([, a, b]) => a !== b);
+  const whole = [["Name", (w) => w.title], ["Description", (w) => w.description], ["Asked for at the start", (w) => fieldsOf(w.fields)]].map(([label, f]) => [label, f(before), f(after)]).filter(([, a, b]) => a !== b);
   return { steps, gone, whole, n: gone.length + whole.length + Object.values(steps).reduce((n, x) => n + (x === "new" ? 1 : x.length), 0) };
 }
 const wasNow = (list) => h("dl", { class: "changes" }, list.map(([label, a, b]) => h("div", {}, h("dt", {}, t(label)), h("dd", { class: "text" }, h("del", {}, a || t("nothing")), " → ", h("ins", {}, b || t("nothing"))))));
@@ -163,7 +163,7 @@ function changeReview(r) {
     h("p", { class: "soft" }, c ? t("{n} changes. Until you pass it, everyone goes on with the version from before.", { n: c.n }) : t("If you pass it, everyone can run it.")),
     r.note && h("div", { class: "quote" }, h("p", { class: "key" }, t("What {who} says about it", vars)), text(r.note)),
     c ? c.whole.length > 0 && h("div", { class: "quote" }, wasNow(c.whole)) : r.about.description && text(r.about.description),
-    h("div", { class: "stage alone" }, graph("change-" + r.name + r.version, r.about.steps, { inputs: r.about.inputs, diffs: c && c.steps, routes: routesOf(r.about.steps), film: () => preview(r.about.steps, r.about.inputs) })),
+    h("div", { class: "stage alone" }, graph("change-" + r.name + r.version, r.about.steps, { inputs: r.about.fields, diffs: c && c.steps, routes: routesOf(r.about.steps), film: () => preview(r.about.steps, r.about.fields) })),
     h("details", { open: true, "data-k": "steps" + r.name + r.version }, h("summary", {}, t("Every step in detail")), flow(r.about.steps, null, c && c.steps)),
     c && c.gone.length > 0 && h("div", { class: "quote" }, h("p", { class: "key" }, t("Steps that are taken out")), h("ul", {}, c.gone.map((s) => h("li", {}, h("del", {}, s.title))))),
     me.human && h("details", { "data-k": "try" + r.name + r.version }, h("summary", {}, t("Try it yourself first")), starter(r, true)),
@@ -198,7 +198,11 @@ const SERVER_ZH = [
   [/^this token does not have the '(.+)' scope$/, "你沒有「$1」權限。"], [/^there is already a workflow '(.+)', by (.+)\. Choose another name$/, "已經有同名的工作流「$1」，作者是 $2。請換一個名稱。"], [/^the draft changed in the meantime$/, "草稿剛剛被改過了，請再試一次。"], [/^Batonlane is still working on your last answer$/, "Batonlane 還在處理你的上一個回答。"],
   [/^You already have (\d+) steps open here.*$/, "你已經同時打開 $1 個步驟。請先完成或交還其中一個。"], [/^the agent is still working, or waits for your decision$/, "agent 還在做，或正在等你決定。"], [/^the agent is not working$/, "agent 現在沒有在執行。"], [/^these are not the actions that wait for you.*$/, "等你決定的動作已經不同了，請再看一次。"], [/^A change in another system is on its way.*$/, "正在更動其他系統，請等它完成。"], [/^there is nothing to repeat$/, "沒有可以重試的動作。"],
   [/^(\S+) is '(.+)' and has nothing to approve$/, "這一步已經有人處理了，現在不需要核准。"], [/^(\S+) is '(.+)' and has no open question$/, "這個問題已經有人回答了。"], [/^\S+ is your own work, so someone else has to decide$/, "這是你自己做的，要由別人決定。"], [/^\S+ is for (.+) to decide$/, "這要由 $1 決定。"], [/^\S+ is already held by ([^ ]+).*$/, "這一步已經由 $1 接手。"], [/^\S+ is assigned to (.+)$/, "這一步是指派給 $1 的。"], [/^cannot \S+ \S+ while it is '.+'$/, "這一步的狀態已經改變，不能這樣做。"], [/^you no longer hold .+$/, "這一步已經不在你手上了。"], [/^\S+ is '.+', not ready$/, "這一步現在還不能開始。"], [/^\S+ is not open$/, "這次執行已經結束了。"],
-  [/^\S+ is not finished: nothing is attached as (.+?)\. Attach.*$/, "還不能完成：缺少檔案 $1。請先附上。"], [/^missing workflow input\(s\): (.+)$/, "請填寫：$1。"], [/^a workflow needs a name and at least one step$/, "工作流需要名稱和至少一個步驟。"], [/^this conversation is too long.*$/, "對話太長了。請先完成，或直接在頁面上修改。"], [/^this token cannot use project '(.+)'$/, "你不能使用專案「$1」。"],
+  [/^\S+ is not finished: nothing is attached as (.+?)\. Attach.*$/, "還不能完成：缺少檔案 $1。請先附上。"], [/^missing workflow input\(s\): (.+)$/, "請填寫：$1。"],
+  [/^(?:T-\d+: )?'(.+)' has to be a number.*$/, "「$1」要填數字。"], [/^(?:T-\d+: )?'(.+)' has to be a date.*$/, "「$1」要填日期，例如 2026-12-30。"], [/^(?:T-\d+: )?'(.+)' has to be (?:some|one) of: (.+)$/, "「$1」要從這些選項裡選：$2。"], [/^(?:T-\d+: )?'(.+)' is a file: upload it.*$/, "「$1」要上傳檔案，或貼上檔案的連結。"],
+  [/^'(.+)' takes files that end with (.+), not (.+)$/, "「$1」只收 $2 的檔案，$3 不符。"], [/^'(.+)': there is no uploaded file.*$/, "「$1」的檔案已經失效，請重新上傳。"], [/^\S+ is not finished: a person still has to give (.+?)\. Ask.*$/, "還不能完成：請先提供 $1。"], [/^files over (\d+) MiB must be.*$/, "檔案超過 $1 MB，請放到共用空間，再貼連結。"], [/^file is too large.*$/, "檔案太大，請放到共用空間，再貼連結。"],
+  [/^.*'(.+)' is a choice, so it needs at least two options$/, "「$1」是選項，至少要有兩個選項。"], [/^.*'(.+)': accept lists endings of files.*$/, "「$1」的檔案格式要寫副檔名，例如 .pdf。"], [/^.*there are two inputs called '(.+)'$/, "有兩個欄位都叫「$1」，請改掉其中一個。"], [/^.*'(.+)' is asked for at the start and again at a step.*$/, "「$1」在開始時和步驟裡都要求了，請把其中一個改名。"],
+  [/^a workflow needs a name and at least one step$/, "工作流需要名稱和至少一個步驟。"], [/^this conversation is too long.*$/, "對話太長了。請先完成，或直接在頁面上修改。"], [/^this token cannot use project '(.+)'$/, "你不能使用專案「$1」。"],
   [/^The account or the password is wrong\.$/, "帳號或密碼不正確。"], [/^Your account is fine, but you are not in a group.*$/, "帳號沒問題，但你不在可以使用 Batonlane 的群組裡。"], [/^this code does not exist.*$/, "這個代碼不存在、用過了，或已經過期。"],
   [/^\S+ is not finished: say how it turned out.*One of: (.+)$/, "還不能完成：請先選結果是哪一種（$1）。"], [/^\S+ is for one of: (.+)$/, "這一步是給 $1 其中一人做的。"], [/^you already decided about \S+\. A second.*$/, "你已經同意過了，要由第二個人決定。"], [/^\S+ cannot be skipped, because.*$/, "這一步不能跳過，因為後面要做什麼會看它的結果。"], [/^\S+ is not an earlier step of \S+$/, "不能退回到那一步。"],
   [/^there is no account called: (.+)\. A step for them.*$/, "公司裡沒有這個帳號：$1。指派給它的步驟會永遠等不到人，請先改成正確的帳號。"], [/^this step has several possible results.*$/, "請先選結果是哪一種。"], [/^only a result can be sent back.*$/, "只有做完的結果才能退回較早的步驟。"],

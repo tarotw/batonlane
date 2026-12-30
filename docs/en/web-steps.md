@@ -25,7 +25,10 @@ handed to Claude Code, Codex or OpenCode, and back: it is the same ticket.
 5. At the end you get the result to read and correct. The button says what happens next: go on with the next step, hand it to a
    colleague, or send it for review.
 
-**Attach a file** adds one from your machine to the step, and the agent can read it if it is text.
+**Attach a file** adds one from your machine to the step, and the agent can read text, PDF, `.xlsx`, `.docx` and `.pptx`.
+
+**When the step needs something from you**, such as a log, the page first shows [the fields](builder.md#files-and-fields). The agent begins
+once they are filled in. You can change them later.
 
 **Long work**, such as a test that runs all night, needs nobody at the page. The page shows what the step waits for. Close it, and
 the agent goes on by itself when the work is over. If something then has to be approved, it waits for you.
@@ -103,6 +106,10 @@ explains every field:
   model calls. After ten questions in a row without an answer, or after `hours`, the agent is told so. The answers have to be JSON objects.
 - You decide what counts as `read`. If a tool changes anything, make it `confirm`.
 - A change to the file counts at once. With a mistake in it, no step that needs a connection starts, and the page says why.
+
+**A tool that takes a file:** the agent writes the id of the file into the argument, and Batonlane puts the content there before it calls the
+MCP server: base64 for `batonlane-file:A-7`, text for `batonlane-text:A-7`. So a tool needs no more than a string argument. Only files of the
+same case can be sent, and the approval card shows the id.
 
 **A system that has only an API** needs a small MCP server in front. With an OpenAPI description that is a few lines, using
 [FastMCP](https://gofastmcp.com/integrations/openapi) (`FastMCP.from_openapi`). Offer few tools, with names and descriptions that a

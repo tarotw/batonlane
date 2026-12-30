@@ -154,7 +154,9 @@ sequenceDiagram
 | 「接下來做什麼？」 | `batonlane next` | ticket 歸你，別人拿不到 |
 | 「我要接手 T-12」 | `batonlane take T-12` | 同上，但指定某一張 |
 | 「把這個發現記下來」 | `batonlane note "…"` | 存在 ticket 上，session 斷了也還在 |
-| 「附上報告」 | `batonlane attach report.md` | 下一個人可以下載。上限 5 MiB，更大的用 `--uri` 附連結 |
+| 「附上報告」 | `batonlane attach report.md` | 下一個人可以下載。上限 25 MB，更大的用 `--uri` 附連結 |
+| 「用這份規格開始」 | `batonlane start spec-check build=B7 spec=@spec.pdf` | 檔案跟著工作流走，每一步都拿得到 |
+| 「這是量到的 log」 | `batonlane fill log=@run.log loss=3.2` | 填好這一步要你提供的資料 |
 | 「做完了」 | `batonlane done -f handoff.json` | 後面的步驟可以開始，或先由人審核 |
 | 「卡住了，怎麼辦？」 | `batonlane consult "…"` | Batonlane 自己的 agent 會看過整個 case 再給建議 |
 | 「問主管要用哪一版」 | `batonlane ask "…"` | 問題出現在 dashboard，ticket 先停住 |

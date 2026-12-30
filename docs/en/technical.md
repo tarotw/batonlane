@@ -153,7 +153,9 @@ Each server does this every 5 seconds. No leader is needed.
 name: regression                 # a-z 0-9 . _ -
 title: Regression                # optional. What people see, in any language
 description: Regression for a new build
-inputs: [build]                  # required when a case is created. In any language, without spaces
+inputs:                          # given when a case is created. Names in any language, without spaces
+  - build                        # a line of text, required
+  - { name: spec, label: Specification, type: file, accept: [.pdf], many: true, required: false, help: The released one }
 steps:
   - key: plan                    # unique in the file
     title: Plan the regression for {{build}}
@@ -173,6 +175,7 @@ steps:
     by: agent                    # person: done by hand, runners skip it
     gap: ""                      # a skill that is missing, listed on the Skills page
     deliver: Link to the logs    # what the next step must find
+    asks: [{ name: loss, type: number }]   # what whoever does it gives. type: text, lines, number, date, choice (with options), file
     outputs: ["log-*.txt"]       # must be attached under these names, or `done` is refused
     approvers: [leo]             # who agrees before it starts, one after the other. Switches on `gate.before`
     reviewers: [nina, "mia, @other"]   # who accepts the result: nina first, then mia or anyone who did not do it
@@ -185,7 +188,7 @@ steps:
     only_if: { step: run, results: [passed] }   # else it is left out, and so is what waits only for it
 ```
 
-- `{{name}}` is replaced by text. There are no expressions. A missing input is refused.
+- `{{name}}` is replaced by text. There are no expressions. A missing input is refused if it is required, and written as `-` if not. A file becomes `name (A-7)`.
 - Duplicate keys, unknown `needs`, cycles and unknown fields are refused when the file is saved.
 - Saving always makes a new draft version. A case keeps the version it started with.
 - `*` in `outputs` stands for anything, and upper and lower case are the same. Files and links both count. Batonlane checks
@@ -228,7 +231,9 @@ The server also publishes an interactive description at `/docs`.
 | `GET /tickets?state=&mine=`, `GET /tickets/{id}` | any | `state` may be repeated |
 | `POST /tickets/{id}/heartbeat` | lease | Renews it |
 | `POST /tickets/{id}/note` | lease | `text` |
-| `PUT /tickets/{id}/files/{name}?lease=` | lease | The file as the body, up to 5 MiB |
+| `PUT /uploads/{name}` | work | The file as the body, up to `BATONLANE_MAX_FILE_MB` (25). Answers with `U-…`, the value of a file field in `inputs` or `values`. Only for whoever uploaded it, and deleted after a day if unused |
+| `POST /tickets/{id}/fill` | lease | `values` for the `asks` of the step. A file field takes `U-…`, a link, or an `A-…` of the same case, also as a list |
+| `PUT /tickets/{id}/files/{name}?lease=` | lease | The file as the body, with the same limit |
 | `POST /tickets/{id}/links` | lease | `name`, `uri` |
 | `POST /tickets/{id}/done` | lease | `handoff`: `summary` (required), `decisions`, `next`, `risks`. Optional `skill_version`. 422 with the names while `outputs` are missing |
 | `POST /tickets/{id}/ask` | lease | `text`, and `options`: up to 6 likely answers |
@@ -264,7 +269,8 @@ The server also publishes an interactive description at `/docs`.
 | `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/calls/{n}` | person, own | What you have open; one with its messages, calls and `live` text; the whole result of one call |
 | `POST /runs/{id}/say`, `/stop`, `/again` | person, own | `text`, also while it works; stop it; try again after a problem |
 | `POST /runs/{id}/decide` | person, own | `decisions`: for every waiting call `n`, `do` (`yes`, `no`, or `already` after an unknown outcome) and `reason` |
-| `PUT /runs/{id}/files/{name}` | person, own | The file as the body, up to 5 MiB |
+| `POST /runs/{id}/fill` | person, own | `values`, as above. The agent begins once everything required is there |
+| `PUT /runs/{id}/files/{name}` | person, own | The file as the body, with the same limit |
 | `POST /runs/{id}/done`, `/leave` | person, own | `handoff`: finish the step; `text`: give it back |
 
 Without a login: `/.well-known/jwks.json`, `/healthz`, `/readyz`, `/metrics`, `/` (dashboard), `/install.py`, `/skill.tar.gz`, `/docs`.
@@ -296,7 +302,8 @@ The schema is in [`schema.sql`](../../server/batonlane_server/schema.sql) and is
 | Table | Holds |
 |---|---|
 | `cases`, `tickets`, `ticket_deps` | The work and its order. A check constraint ties `running` to having a lease |
-| `questions`, `artifacts` | Questions with answers; files and links |
+| `questions`, `artifacts` | Questions with answers; files and links. Without `ticket_id`: given at the start |
+| `uploads` | Files that are uploaded and not used yet, for a day |
 | `events` | The audit trail |
 | `workflows`, `schedules`, `resources` | Templates by version, cron entries, equipment |
 | `workflow_reviews` | Who asked whom to pass which version, and the answer |
